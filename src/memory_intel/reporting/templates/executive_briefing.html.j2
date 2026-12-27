@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} — {{ snapshot_id }}</title>
+  <style>
+    :root {
+      --bg-canvas: #f7f8fa;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f4f8;
+      --border-hairline: #dde2e8;
+      --border-strong: #c2cbd6;
+      --ink-navy: #051c2c;
+      --ink-primary: #132a42;
+      --ink-secondary: #486581;
+      --ink-muted: #64748b;
+      --accent-cobalt: #2251ff;
+      --accent-export: #0f766e;
+      --accent-import: #334e68;
+      --accent-ochre: #9a6700;
+      --accent-ochre-bg: #fdf6e7;
+      --accent-ochre-text: #5c3d00;
+      --accent-crimson: #b42318;
+      --accent-crimson-bg: #fef3f2;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: "Segoe UI", Inter, system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      font-size: 13px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .font-editorial {
+      font-family: Georgia, "Times New Roman", Times, serif;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums lining-nums;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    .synthetic-ribbon {
+      background-color: var(--accent-ochre-bg);
+      color: var(--accent-ochre-text);
+      border-bottom: 2px solid var(--accent-ochre);
+      padding: 9px 24px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      text-align: center;
+    }
+
+    .top-bar {
+      background-color: var(--ink-navy);
+      color: #ffffff;
+      border-bottom: 2px solid var(--accent-cobalt);
+      padding: 20px 28px;
+    }
+
+    .top-bar-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+    }
+
+    .brand-eyebrow {
+      font-size: 10px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #9fb3c8;
+      margin-bottom: 6px;
+    }
+
+    .doc-title {
+      font-family: Georgia, "Times New Roman", Times, serif;
+      font-size: 26px;
+      font-weight: 400;
+      line-height: 1.2;
+      margin: 0;
+      color: #ffffff;
+      letter-spacing: -0.01em;
+    }
+
+    .doc-subtitle {
+      font-size: 12px;
+      color: #cbd5e1;
+      margin: 6px 0 0 0;
+    }
+
+    .top-bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-print {
+      background-color: #ffffff;
+      color: var(--ink-navy);
+      border: 1px solid #cbd5e1;
+      border-radius: 2px;
+      padding: 7px 14px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+    }
+
+    .btn-print:hover {
+      background-color: #eef2f6;
+    }
+
+    .page-shell {
+      max-width: 1080px;
+      margin: 24px auto 48px auto;
+      padding: 0 20px;
+    }
+
+    .meta-strip {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 2px;
+      padding: 12px 18px;
+      margin-bottom: 18px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px 18px;
+      font-size: 11px;
+    }
+
+    .meta-item .label {
+      display: block;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-muted);
+      font-size: 9px;
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+
+    .meta-item .value {
+      color: var(--ink-navy);
+      font-weight: 600;
+      word-break: break-all;
+    }
+
+    .toc-box {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-left: 3px solid var(--ink-navy);
+      border-radius: 2px;
+      padding: 14px 18px;
+      margin-bottom: 20px;
+    }
+
+    .toc-title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--ink-secondary);
+      font-weight: 700;
+      margin: 0 0 8px 0;
+    }
+
+    .toc-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 4px 16px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      font-size: 11px;
+    }
+
+    .toc-grid a {
+      color: var(--ink-primary);
+      text-decoration: none;
+    }
+
+    .toc-grid a:hover {
+      color: var(--accent-cobalt);
+      text-decoration: underline;
+    }
+
+    section.paper {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 2px;
+      padding: 20px 24px;
+      margin-bottom: 16px;
+      break-inside: avoid;
+    }
+
+    .section-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px 16px;
+      border-bottom: 1px solid var(--border-hairline);
+      padding-bottom: 9px;
+      margin-bottom: 14px;
+    }
+
+    .section-header h2 {
+      font-family: Georgia, "Times New Roman", Times, serif;
+      font-size: 18px;
+      font-weight: 400;
+      color: var(--ink-navy);
+      margin: 0;
+      line-height: 1.25;
+    }
+
+    .section-num {
+      color: var(--ink-muted);
+      font-size: 13px;
+      margin-right: 8px;
+    }
+
+    .badge {
+      display: inline-block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 2px;
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-subtle);
+      color: var(--ink-primary);
+      white-space: nowrap;
+    }
+
+    .badge-observed {
+      background-color: #f0f7f6;
+      border-color: #b8dcd8;
+      color: var(--accent-export);
+    }
+
+    .badge-calculated {
+      background-color: #eef2f6;
+      border-color: #b8c4d0;
+      color: var(--ink-primary);
+    }
+
+    .badge-estimated {
+      background-color: var(--accent-ochre-bg);
+      border-color: #e5cfa0;
+      color: var(--accent-ochre);
+    }
+
+    .badge-interpretation {
+      background-color: #f5f3f7;
+      border-color: #d8d2e1;
+      color: #4a3f5c;
+    }
+
+    .badge-synthetic {
+      background-color: var(--accent-ochre-bg);
+      border-color: #d4a74b;
+      color: var(--accent-ochre-text);
+    }
+
+    .badge-crimson {
+      background-color: var(--accent-crimson-bg);
+      border-color: #f3c6c2;
+      color: var(--accent-crimson);
+    }
+
+    .badges-group {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .kpi-card {
+      border: 1px solid var(--border-hairline);
+      border-top: 2px solid var(--ink-navy);
+      background-color: var(--bg-canvas);
+      padding: 12px 14px;
+      border-radius: 2px;
+    }
+
+    .kpi-card.export {
+      border-top-color: var(--accent-export);
+    }
+
+    .kpi-card.import {
+      border-top-color: var(--accent-import);
+    }
+
+    .kpi-card.cobalt {
+      border-top-color: var(--accent-cobalt);
+    }
+
+    .kpi-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-secondary);
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .kpi-value {
+      font-family: Georgia, "Times New Roman", Times, serif;
+      font-size: 22px;
+      color: var(--ink-navy);
+      line-height: 1.15;
+    }
+
+    .kpi-sub {
+      font-size: 10px;
+      color: var(--ink-muted);
+      margin-top: 4px;
+    }
+
+    .chart-frame {
+      border: 1px solid var(--border-hairline);
+      background-color: #ffffff;
+      padding: 10px 12px 6px 12px;
+      margin: 12px 0;
+      border-radius: 2px;
+    }
+
+    .chart-canvas {
+      width: 100%;
+      height: 260px;
+    }
+
+    .chart-canvas.tall {
+      height: 290px;
+    }
+
+    .callout {
+      border: 1px solid #e5cfa0;
+      border-left: 3px solid var(--accent-ochre);
+      background-color: var(--accent-ochre-bg);
+      color: var(--accent-ochre-text);
+      padding: 9px 12px;
+      font-size: 11px;
+      margin: 10px 0;
+      border-radius: 2px;
+    }
+
+    .callout-crimson {
+      border-color: #f3c6c2;
+      border-left-color: var(--accent-crimson);
+      background-color: var(--accent-crimson-bg);
+      color: var(--accent-crimson);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+      margin-top: 8px;
+    }
+
+    thead th {
+      text-align: left;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-secondary);
+      background-color: var(--bg-subtle);
+      border-top: 1px solid var(--border-strong);
+      border-bottom: 1px solid var(--border-strong);
+      padding: 7px 8px;
+      font-weight: 600;
+    }
+
+    thead th.num, tbody td.num {
+      text-align: right;
+    }
+
+    tbody td {
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border-hairline);
+      vertical-align: top;
+      color: var(--ink-primary);
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 1px solid var(--border-strong);
+    }
+
+    tbody tr.flagged {
+      background-color: var(--accent-crimson-bg);
+    }
+
+    .footnote {
+      font-size: 10px;
+      color: var(--ink-muted);
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border-hairline);
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+    }
+
+    .seal-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      font-size: 11px;
+    }
+
+    .seal-item {
+      border: 1px solid var(--border-hairline);
+      background-color: var(--bg-canvas);
+      padding: 8px 10px;
+      border-radius: 2px;
+    }
+
+    .seal-item .k {
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-muted);
+      font-weight: 600;
+    }
+
+    .seal-item .v {
+      color: var(--ink-navy);
+      word-break: break-all;
+      margin-top: 2px;
+    }
+
+    .footer-note {
+      text-align: center;
+      font-size: 10px;
+      color: var(--ink-muted);
+      margin-top: 20px;
+    }
+
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 12mm 12mm 14mm 12mm;
+      }
+      html, body {
+        background: #ffffff !important;
+        color: #051c2c !important;
+        font-size: 10pt;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .top-bar {
+        background: #ffffff !important;
+        color: #051c2c !important;
+        border-bottom: 2px solid #051c2c !important;
+        padding: 8px 0 12px 0 !important;
+      }
+      .doc-title {
+        color: #051c2c !important;
+        font-size: 20pt !important;
+      }
+      .doc-subtitle, .brand-eyebrow {
+        color: #486581 !important;
+      }
+      .page-shell {
+        max-width: 100% !important;
+        margin: 10px 0 0 0 !important;
+        padding: 0 !important;
+      }
+      section.paper {
+        border: 1px solid #cbd5e1 !important;
+        padding: 12px 14px !important;
+        margin-bottom: 10px !important;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+      .chart-canvas {
+        height: 210px !important;
+      }
+      .chart-canvas.tall {
+        height: 230px !important;
+      }
+      .toc-box {
+        page-break-after: always;
+        break-after: page;
+      }
+      .synthetic-ribbon {
+        border: 1px solid #9a6700 !important;
+        background: #fdf6e7 !important;
+        color: #5c3d00 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      thead {
+        display: table-header-group;
+      }
+    }
+  </style>
+</head>
+<body>
+  {% if is_synthetic %}
+  <div class="synthetic-ribbon" role="alert">
+    SYNTHETIC DATA — DEMO FIXTURE &nbsp;|&nbsp; Offline test observations only; NOT real trade evidence
+  </div>
+  {% endif %}
+
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <div>
+        <div class="brand-eyebrow">Global Memory Industry Intelligence System &middot; Self-Contained Offline Briefing</div>
+        <h1 class="doc-title">{{ title }}</h1>
+        <p class="doc-subtitle">{{ subtitle }}</p>
+      </div>
+      <div class="top-bar-actions no-print">
+        <button type="button" class="btn-print" onclick="window.print()">Print / Save PDF</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-shell">
+    <div class="meta-strip">
+      <div class="meta-item">
+        <span class="label">Snapshot ID</span>
+        <span class="value mono">{{ snapshot_id }}</span>
+      </div>
+      <div class="meta-item">
+        <span class="label">Data Provenance</span>
+        <span class="value">
+          {% if is_synthetic %}
+          <span class="badge badge-synthetic">SYNTHETIC</span>
+          {% else %}
+          <span class="badge badge-observed">{{ data_label }}</span>
+          {% endif %}
+        </span>
+      </div>
+      <div class="meta-item">
+        <span class="label">Manifest SHA-256</span>
+        <span class="value mono">{{ manifest_sha256[:20] }}&hellip;</span>
+      </div>
+      <div class="meta-item">
+        <span class="label">Generated (UTC)</span>
+        <span class="value mono">{{ generated_ts }}</span>
+      </div>
+    </div>
+
+    <nav class="toc-box" aria-label="Briefing contents">
+      <h2 class="toc-title">Contents &mdash; 14 Analytical &amp; Governance Sections</h2>
+      <ul class="toc-grid">
+        <li><a href="#sec-01"><span class="mono">01.</span> Executive Summary &amp; Scope</a></li>
+        <li><a href="#sec-02"><span class="mono">02.</span> Key Trade KPIs</a></li>
+        <li><a href="#sec-03"><span class="mono">03.</span> Trade Trends</a></li>
+        <li><a href="#sec-04"><span class="mono">04.</span> Top Reporters</a></li>
+        <li><a href="#sec-05"><span class="mono">05.</span> Top Partners &amp; Corridors</a></li>
+        <li><a href="#sec-06"><span class="mono">06.</span> Product Taxonomy &amp; HS Baseline</a></li>
+        <li><a href="#sec-07"><span class="mono">07.</span> Re-exports &amp; Unspecified Regimes</a></li>
+        <li><a href="#sec-08"><span class="mono">08.</span> Mirror Comparisons (FOB vs CIF)</a></li>
+        <li><a href="#sec-09"><span class="mono">09.</span> Implied Unit Values &amp; FX Notes</a></li>
+        <li><a href="#sec-10"><span class="mono">10.</span> Validation &amp; Data Quality</a></li>
+        <li><a href="#sec-11"><span class="mono">11.</span> Stale, Blocked &amp; Coverage Diagnostics</a></li>
+        <li><a href="#sec-12"><span class="mono">12.</span> Qualitative Context &amp; Deferred Modules</a></li>
+        <li><a href="#sec-13"><span class="mono">13.</span> Methodology &amp; Formula Summary</a></li>
+        <li><a href="#sec-14"><span class="mono">14.</span> Snapshot Manifest &amp; Reproducibility Seal</a></li>
+      </ul>
+    </nav>
+
+    <!-- Section 01 -->
+    <section class="paper" id="sec-01">
+      <div class="section-header">
+        <h2><span class="section-num mono">01.</span>Executive Summary &amp; Scope</h2>
+        <span class="badges-group">
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          <span class="badge badge-interpretation">INTERPRETATION</span>
+        </span>
+      </div>
+      <p>
+        This self-contained executive briefing reports global memory-semiconductor trade intelligence
+        generated strictly from frozen snapshot <span class="mono">{{ snapshot_id }}</span>.
+        All figures, tables, diagnostics, and interactive charts are embedded offline with
+        <strong>zero external CDN dependencies</strong>.
+      </p>
+      {% if is_synthetic %}
+      <div class="callout">
+        <strong>SYNTHETIC DATA NOTICE:</strong> {{ banner_text }}
+        Do not cite figures in this document as actual market or customs evidence.
+      </div>
+      {% endif %}
+      <p>
+        <strong>Baseline scope:</strong> Harmonized System <span class="mono">HS 854232</span>
+        (memory integrated circuits) with separate tracking for <span class="mono">HS 852351</span>
+        (solid-state non-volatile storage devices / SSDs). Re-exports and re-imports are excluded
+        from headline direct totals by default (Q15) and surfaced separately in Section 07.
+        Usage classification: personal, non-commercial research.
+      </p>
+      <div class="footnote">
+        Provenance tags used throughout this report: <span class="badge badge-observed">OBSERVED</span>
+        direct snapshot records, <span class="badge badge-calculated">CALCULATED</span> deterministic formulas,
+        <span class="badge badge-estimated">ESTIMATED</span> qualified notes/bands,
+        <span class="badge badge-interpretation">INTERPRETATION</span> analytical commentary or qualitative context.
+      </div>
+    </section>
+
+    <!-- Section 02 -->
+    <section class="paper" id="sec-02">
+      <div class="section-header">
+        <h2><span class="section-num mono">02.</span>Key Trade KPIs</h2>
+        <span class="badges-group">
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          <span class="badge badge-calculated">CALCULATED</span>
+        </span>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi-card export">
+          <div class="kpi-label">Direct Exports (USD)</div>
+          <div class="kpi-value tabular">{{ kpis.total_export_usd }}</div>
+          <div class="kpi-sub">Excludes re-exports (Q15)</div>
+        </div>
+        <div class="kpi-card import">
+          <div class="kpi-label">Direct Imports (USD)</div>
+          <div class="kpi-value tabular">{{ kpis.total_import_usd }}</div>
+          <div class="kpi-sub">Nominal USD, CIF basis</div>
+        </div>
+        <div class="kpi-card cobalt">
+          <div class="kpi-label">Net Trade Balance</div>
+          <div class="kpi-value tabular">{{ kpis.net_balance_usd }}</div>
+          <div class="kpi-sub">Exports minus Imports</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Exporter HHI</div>
+          <div class="kpi-value tabular">{{ kpis.hhi }}</div>
+          <div class="kpi-sub">{{ kpis.hhi_classification }} (Top-3: {{ kpis.top3_share_pct }})</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Numeric Coverage</div>
+          <div class="kpi-value tabular">{{ kpis.coverage_pct }}</div>
+          <div class="kpi-sub">{{ kpis.observed_numeric_count }} / {{ kpis.observation_count }} observations</div>
+        </div>
+      </div>
+      <div class="footnote">
+        Source: frozen snapshot <span class="mono">{{ snapshot_id }}</span>. Direct flow count:
+        <span class="mono tabular">{{ kpis.direct_count }}</span> across
+        <span class="mono tabular">{{ kpis.period_count }}</span> period(s).
+        True zeros (<span class="mono">observed_true_zero</span>) are counted separately from missing values.
+      </div>
+    </section>
+
+    <!-- Section 03 -->
+    <section class="paper" id="sec-03">
+      <div class="section-header">
+        <h2><span class="section-num mono">03.</span>Trade Trends</h2>
+        <span class="badges-group">
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          <span class="badge badge-observed">OBSERVED</span>
+        </span>
+      </div>
+      <div class="chart-frame">
+        <div id="chart-trend" class="chart-canvas" role="img" aria-label="Direct exports and imports by period chart"></div>
+      </div>
+      {% if monthly_trend %}
+      <table>
+        <thead>
+          <tr>
+            <th>Period</th>
+            <th class="num">Direct Exports (USD)</th>
+            <th class="num">Direct Imports (USD)</th>
+            <th class="num">Net Balance (USD)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in monthly_trend %}
+          <tr>
+            <td class="mono">{{ row.period_key }}</td>
+            <td class="num tabular">{{ fmt_usd(row.export_usd) }}</td>
+            <td class="num tabular">{{ fmt_usd(row.import_usd) }}</td>
+            <td class="num tabular">{{ fmt_usd(row.net_usd) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="footnote">No numeric direct-flow period observations available in this snapshot.</p>
+      {% endif %}
+    </section>
+
+    <!-- Section 04 -->
+    <section class="paper" id="sec-04">
+      <div class="section-header">
+        <h2><span class="section-num mono">04.</span>Top Reporters</h2>
+        <span class="badges-group">
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          <span class="badge badge-observed">OBSERVED</span>
+        </span>
+      </div>
+      <div class="chart-frame">
+        <div id="chart-reporters" class="chart-canvas" role="img" aria-label="Top reporting economies horizontal bar chart"></div>
+      </div>
+      {% if top_reporters %}
+      <table>
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Reporter</th>
+            <th class="num">Exports (USD)</th>
+            <th class="num">Imports (USD)</th>
+            <th class="num">Total Direct (USD)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rep in top_reporters %}
+          <tr>
+            <td class="mono">{{ rep.code }}</td>
+            <td>{{ rep.name }}</td>
+            <td class="num tabular">{{ fmt_usd(rep.export_usd) }}</td>
+            <td class="num tabular">{{ fmt_usd(rep.import_usd) }}</td>
+            <td class="num tabular"><strong>{{ fmt_usd(rep.total_usd) }}</strong></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="footnote">No reporter totals available in this snapshot.</p>
+      {% endif %}
+    </section>
+
+    <!-- Section 05 -->
+    <section class="paper" id="sec-05">
+      <div class="section-header">
+        <h2><span class="section-num mono">05.</span>Top Partners &amp; Corridors</h2>
+        <span class="badges-group">
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          <span class="badge badge-observed">OBSERVED</span>
+        </span>
+      </div>
+      <div class="two-col">
+        <div>
+          <h3 class="font-editorial" style="font-size:14px;margin:0 0 6px 0;color:#051c2c;">Leading Bilateral Corridors</h3>
+          {% if top_corridors %}
+          <table>
+            <thead>
+              <tr>
+                <th>Reporter &rarr; Partner</th>
+                <th>Flow</th>
+                <th class="num">Value (USD)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for c in top_corridors %}
+              <tr>
+                <td>{{ c.reporter }} (<span class="mono">{{ c.reporter_code }}</span>) &rarr; {{ c.partner }} (<span class="mono">{{ c.partner_code }}</span>)</td>
+                <td class="mono">{{ c.flow }}</td>
+                <td class="num tabular">{{ fmt_usd(c.value_usd) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% else %}
+          <p class="footnote">No mappable bilateral corridors in this snapshot.</p>
+          {% endif %}
+        </div>
+        <div>
+          <h3 class="font-editorial" style="font-size:14px;margin:0 0 6px 0;color:#051c2c;">Non-Mappable Aggregates (Side Rail)</h3>
+          {% if non_mappable_list %}
+          <table>
+            <thead>
+              <tr>
+                <th>Entity / Aggregate</th>
+                <th class="num">Value (USD)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for nm in non_mappable_list %}
+              <tr>
+                <td>{{ nm.label }}</td>
+                <td class="num tabular">{{ fmt_usd(nm.value_usd) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% else %}
+          <p class="footnote">No non-mappable aggregate entries (World, Areas nes, Confidential) recorded.</p>
+          {% endif %}
+          <div class="footnote">
+            Aggregates such as <span class="mono">World</span>, <span class="mono">Areas, nes</span>,
+            and <span class="mono">Confidential</span> are strictly isolated from bilateral corridors
+            and map joins to avoid double counting.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 06 -->
+    <section class="paper" id="sec-06">
+      <div class="section-header">
+        <h2><span class="section-num mono">06.</span>Product Taxonomy &amp; HS Baseline</h2>
+        <span class="badges-group">
+          <span class="badge badge-observed">OBSERVED</span>
+          <span class="badge badge-estimated">ESTIMATED</span>
+        </span>
+      </div>
+      <p>
+        Taxonomy version <span class="mono">{{ taxonomy_version }}</span> anchors on the HS 2022
+        comparable baseline. At the 6-digit level, <span class="mono">HS 854232</span> combines DRAM,
+        NAND/Flash, and other memory integrated circuits; national 8/10-digit splits (HSK, HTS10, CCC,
+        JP_STAT) are stored alongside without silent blending. <span class="mono">HS 852351</span> (SSDs)
+        remains strictly separated.
+      </p>
+      {% if product_rows %}
+      <table>
+        <thead>
+          <tr>
+            <th>Product Code</th>
+            <th>Description</th>
+            <th class="num">Rows</th>
+            <th class="num">Exports (USD)</th>
+            <th class="num">Imports (USD)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in product_rows %}
+          <tr>
+            <td class="mono">{{ p.code }}</td>
+            <td>{{ p.description }}</td>
+            <td class="num tabular">{{ p.count }}</td>
+            <td class="num tabular">{{ fmt_usd(p.export_usd) }}</td>
+            <td class="num tabular">{{ fmt_usd(p.import_usd) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      <div class="footnote">
+        Pre-2022 observations are flagged as pre-break series whenever present; HBM is rarely
+        isolated even in national 10-digit schedules.
+      </div>
+    </section>
+
+    <!-- Section 07 -->
+    <section class="paper" id="sec-07">
+      <div class="section-header">
+        <h2><span class="section-num mono">07.</span>Re-exports &amp; Unspecified Regimes</h2>
+        <span class="badges-group">
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          <span class="badge badge-observed">OBSERVED</span>
+        </span>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Excluded Re-export / Re-import Rows</div>
+          <div class="kpi-value tabular">{{ reexport_count }}</div>
+          <div class="kpi-sub">Kept separate per Q15</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Re-export / Re-import Value</div>
+          <div class="kpi-value tabular">{{ reexport_value_usd }}</div>
+          <div class="kpi-sub">Not added to headline exports</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Unspecified / Mixed Regime Rows</div>
+          <div class="kpi-value tabular">{{ unspecified_regime_count }}</div>
+          <div class="kpi-sub">Badged explicitly in tables</div>
+        </div>
+      </div>
+      <p class="footnote">
+        Per locked decision Q15, explicit <span class="mono">re_export</span> and
+        <span class="mono">re_import</span> flows are excluded from direct headline trade totals
+        by default. Opt-in access is available via <span class="mono">include_reexports=true</span>
+        in the Trade Explorer and CSV/JSON exporters.
+      </p>
+    </section>
+
+    <!-- Section 08 -->
+    <section class="paper" id="sec-08">
+      <div class="section-header">
+        <h2><span class="section-num mono">08.</span>Mirror Comparisons (FOB vs CIF)</h2>
+        <span class="badges-group">
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          <span class="badge badge-calculated">CALCULATED</span>
+        </span>
+      </div>
+      <p>
+        Strict 8-key mirror matching compares exporter FOB declarations against partner importer
+        CIF declarations without silent reconciliation or freight subtraction.
+        Trigger threshold: <span class="mono">|sym_pct_diff| &ge; 10.0%</span>.
+        Currently <strong class="tabular">{{ mirror_flagged_count }}</strong> of
+        <strong class="tabular">{{ mirror_rows | length }}</strong> mirror pair(s) exceed the trigger.
+      </p>
+      <div class="chart-frame">
+        <div id="chart-mirror" class="chart-canvas tall" role="img" aria-label="Mirror comparison symmetric percentage difference chart"></div>
+      </div>
+      {% if mirror_rows %}
+      <table>
+        <thead>
+          <tr>
+            <th>Pair</th>
+            <th>Period</th>
+            <th>Product</th>
+            <th class="num">Reporter (USD)</th>
+            <th class="num">Partner (USD)</th>
+            <th class="num">Sym % Diff</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in mirror_rows %}
+          <tr class="{% if m.exceeds_trigger %}flagged{% endif %}">
+            <td class="mono">{{ m.reporter_entity_id or '?' }} &rarr; {{ m.partner_entity_id or '?' }}</td>
+            <td class="mono">{{ m.period_key }}</td>
+            <td class="mono">{{ m.product_equivalence_key }}</td>
+            <td class="num tabular">{{ fmt_usd(m.reporter_value_usd) }} <span class="mono">({{ m.reporter_basis or 'FOB' }})</span></td>
+            <td class="num tabular">{{ fmt_usd(m.partner_value_usd) }} <span class="mono">({{ m.partner_basis or 'CIF' }})</span></td>
+            <td class="num tabular"><strong>{{ fmt_pct(m.sym_pct_diff) }}</strong></td>
+            <td>
+              {% if m.exceeds_trigger %}
+              <span class="badge badge-crimson">TRIGGER &ge;10%</span>
+              {% else %}
+              <span class="badge badge-observed">{{ m.compatibility_status or 'ok' }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="footnote">No mirror comparison records in this snapshot.</p>
+      {% endif %}
+      <div class="footnote">
+        Formula: <span class="mono">200 * (A - B) / (|A| + |B|)</span>. Any freight/insurance band
+        is informational only and never subtracted from observed trade values.
+      </div>
+    </section>
+
+    <!-- Section 09 -->
+    <section class="paper" id="sec-09">
+      <div class="section-header">
+        <h2><span class="section-num mono">09.</span>Implied Unit Values &amp; FX Notes</h2>
+        <span class="badges-group">
+          <span class="badge badge-calculated">CALCULATED</span>
+          <span class="badge badge-estimated">ESTIMATED</span>
+        </span>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Valid Unit Values</div>
+          <div class="kpi-value tabular">{{ unit_valid_count }}</div>
+          <div class="kpi-sub">Positive qty, consistent unit</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Suppressed Unit Values</div>
+          <div class="kpi-value tabular">{{ unit_suppressed_count }}</div>
+          <div class="kpi-sub">Qty &le; 0, missing, or mixed unit</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">FX Rate Rows Loaded</div>
+          <div class="kpi-value tabular">{{ fx_rate_count }}</div>
+          <div class="kpi-sub">ECB/BIS period-average USD</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Missing FX Rows</div>
+          <div class="kpi-value tabular">{{ incompatible_currency_count }}</div>
+          <div class="kpi-sub">Marked incompatible_currency</div>
+        </div>
+      </div>
+      {% if unit_value_rows %}
+      <table>
+        <thead>
+          <tr>
+            <th>Period</th>
+            <th>Reporter</th>
+            <th>Product</th>
+            <th class="num">Qty / Unit</th>
+            <th class="num">Implied USD/Unit</th>
+            <th>Guard Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in unit_value_rows %}
+          <tr>
+            <td class="mono">{{ r.period_key }}</td>
+            <td>{{ r.reporter_name_native or r.reporter_code_native }}</td>
+            <td class="mono">{{ r.product_code_native }}</td>
+            <td class="num tabular">{{ r.quantity_1 if r.quantity_1 is not none else '—' }} <span class="mono">{{ r.quantity_1_unit or '' }}</span></td>
+            <td class="num tabular">
+              {% if r.unit_value_valid and r.implied_unit_value_usd is not none %}
+                ${{ "%.2f"|format(r.implied_unit_value_usd) }}
+              {% else %}
+                &mdash;
+              {% endif %}
+            </td>
+            <td class="mono">{{ 'valid' if r.unit_value_valid else (r.unit_value_suppress_reason or 'suppressed') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      <div class="footnote">
+        Implied unit values are <strong>never</strong> contract ASPs and never convert between
+        <span class="mono">kg</span> and <span class="mono">pieces</span>. Missing FX rates are
+        never carried forward.
+      </div>
+    </section>
+
+    <!-- Section 10 -->
+    <section class="paper" id="sec-10">
+      <div class="section-header">
+        <h2><span class="section-num mono">10.</span>Validation &amp; Data Quality</h2>
+        <span class="badges-group">
+          <span class="badge badge-observed">OBSERVED</span>
+        </span>
+      </div>
+      <p>
+        All 21 validation rules (<span class="mono">VR-01</span>&ndash;<span class="mono">VR-21</span>)
+        executed during snapshot construction. Recorded validation issues:
+        <strong class="tabular">{{ validation_issues | length }}</strong>.
+        Quarantined records pending maintainer review:
+        <strong class="tabular">{{ quarantine_count }}</strong>.
+      </p>
+      {% if validation_issues %}
+      <table>
+        <thead>
+          <tr>
+            <th>Rule</th>
+            <th>Severity</th>
+            <th>Observation ID</th>
+            <th>Message</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for v in validation_issues[:20] %}
+          <tr>
+            <td class="mono">{{ v.rule_id }}</td>
+            <td class="mono">{{ v.severity or 'warning' }}</td>
+            <td class="mono">{{ v.observation_id or '—' }}</td>
+            <td>{{ v.message or v.detail or '' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="footnote">Zero validation issues recorded in this snapshot.</p>
+      {% endif %}
+      <div class="footnote">
+        Configured thresholds: annual-vs-months <span class="mono">&ge; 5.0%</span> (12 complete months only),
+        mirror <span class="mono">&ge; 10.0%</span>, extreme change <span class="mono">&ge; 50%</span> MoM /
+        <span class="mono">&ge; 100%</span> YoY on values <span class="mono">&ge; $1M</span>.
+      </div>
+    </section>
+
+    <!-- Section 11 -->
+    <section class="paper" id="sec-11">
+      <div class="section-header">
+        <h2><span class="section-num mono">11.</span>Stale, Blocked &amp; Coverage Diagnostics</h2>
+        <span class="badges-group">
+          <span class="badge badge-observed">OBSERVED</span>
+        </span>
+      </div>
+      <div class="two-col">
+        <div>
+          <h3 class="font-editorial" style="font-size:14px;margin:0 0 6px 0;color:#051c2c;">Observation Status Distribution (17-State Enum)</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th class="num">Count</th>
+                <th>Category</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for st, cnt in status_breakdown %}
+              <tr>
+                <td class="mono">{{ st }}</td>
+                <td class="num tabular">{{ cnt }}</td>
+                <td>{% if st in non_numeric_statuses %}non-numeric (never 0){% elif st == 'observed_true_zero' %}true zero{% else %}numeric / diagnostic{% endif %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <h3 class="font-editorial" style="font-size:14px;margin:0 0 6px 0;color:#051c2c;">Source Coverage &amp; Access State</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Source ID</th>
+                <th class="num">Observations</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for src, cnt in source_breakdown %}
+              <tr>
+                <td class="mono">{{ src }}</td>
+                <td class="num tabular">{{ cnt }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% if stale_sources %}
+          <div class="callout">
+            <strong>Stale Sources Retained:</strong> <span class="mono">{{ stale_sources | join(', ') }}</span>
+          </div>
+          {% endif %}
+          {% if blocked_sources %}
+          <div class="callout">
+            <strong>Blocked Sources (Gate 1 / Key-Gated):</strong> <span class="mono">{{ blocked_sources | join(', ') }}</span>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 12 -->
+    <section class="paper" id="sec-12">
+      <div class="section-header">
+        <h2><span class="section-num mono">12.</span>Qualitative Context &amp; Deferred Modules</h2>
+        <span class="badges-group">
+          <span class="badge badge-interpretation">INTERPRETATION</span>
+          <span class="badge badge-estimated">ESTIMATED</span>
+        </span>
+      </div>
+      <p>
+        Qualitative sources (<strong class="tabular">{{ qual_sources | length }}</strong> catalogued;
+        <strong class="tabular">{{ qual_items_count }}</strong> item(s) in snapshot) are strictly
+        isolated from quantitative trade totals. Official X API v2 (<span class="mono">qual_x_api_v2</span>)
+        remains <strong>BLOCKED</strong> until a paid tier and <span class="mono">X_BEARER_TOKEN</span>
+        are explicitly approved.
+        {% if leads %}
+        Unverified discovery leads (excluded from production):
+        {% for lead in leads %}<span class="mono">{{ lead.name }}</span> ({{ lead.status }}){% if not loop.last %}, {% endif %}{% endfor %}.
+        {% endif %}
+      </p>
+      {% if deferred_modules %}
+      <table>
+        <thead>
+          <tr>
+            <th>Deferred Module</th>
+            <th>Status</th>
+            <th>Rationale</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for mod in deferred_modules %}
+          <tr>
+            <td><strong>{{ mod.name or mod.module_id }}</strong></td>
+            <td class="mono">{{ mod.status or 'deferred_post_v1' }}</td>
+            <td>{{ mod.rationale or mod.missing_data_note or 'Deferred to Phase 8 post-V1 expansion.' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </section>
+
+    <!-- Section 13 -->
+    <section class="paper" id="sec-13">
+      <div class="section-header">
+        <h2><span class="section-num mono">13.</span>Methodology &amp; Formula Summary</h2>
+        <span class="badges-group">
+          <span class="badge badge-calculated">CALCULATED</span>
+        </span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Metric / Rule</th>
+            <th>Formula / Expression</th>
+            <th>Guard &amp; Invalid State</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for f in formulas %}
+          <tr>
+            <td><strong>{{ f.name }}</strong></td>
+            <td class="mono">{{ f.expression }}</td>
+            <td>{{ f.guard }} <span class="mono">[{{ f.status_when_invalid }}]</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="footnote">
+        Full documentation: <span class="mono">docs/08_research_methodology.md</span>,
+        <span class="mono">docs/04_formula_catalog.md</span>, and
+        <span class="mono">docs/05_validation_spec.md</span>.
+      </div>
+    </section>
+
+    <!-- Section 14 -->
+    <section class="paper" id="sec-14">
+      <div class="section-header">
+        <h2><span class="section-num mono">14.</span>Snapshot Manifest &amp; Reproducibility Seal</h2>
+        <span class="badges-group">
+          <span class="badge badge-calculated">CALCULATED</span>
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+        </span>
+      </div>
+      <div class="seal-grid">
+        <div class="seal-item"><div class="k">Snapshot ID</div><div class="v mono">{{ snapshot_id }}</div></div>
+        <div class="seal-item"><div class="k">Snapshot Created (UTC)</div><div class="v mono">{{ snapshot_created_ts }}</div></div>
+        <div class="seal-item"><div class="k">Manifest SHA-256</div><div class="v mono">{{ manifest_sha256 }}</div></div>
+        <div class="seal-item"><div class="k">Software Version</div><div class="v mono">{{ versions.software_version }}</div></div>
+        <div class="seal-item"><div class="k">Schema Version</div><div class="v mono">{{ versions.schema_version }}</div></div>
+        <div class="seal-item"><div class="k">Methodology Version</div><div class="v mono">{{ versions.methodology_version }}</div></div>
+        <div class="seal-item"><div class="k">Taxonomy Version</div><div class="v mono">{{ versions.taxonomy_version }}</div></div>
+        <div class="seal-item"><div class="k">Geo Map Version</div><div class="v mono">{{ versions.geo_map_version }}</div></div>
+        <div class="seal-item"><div class="k">Briefing Generated (UTC)</div><div class="v mono">{{ generated_ts }}</div></div>
+      </div>
+      {% if sorted_vintages %}
+      <table style="margin-top:12px;">
+        <thead>
+          <tr>
+            <th>Source ID</th>
+            <th>Pinned Vintage</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for src, vint in sorted_vintages %}
+          <tr>
+            <td class="mono">{{ src }}</td>
+            <td class="mono">{{ vint }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      <div class="footnote">
+        To reproduce this briefing byte-for-byte, run:
+        <span class="mono">python scripts/cli.py export-briefing --snapshot-id {{ snapshot_id }} --generated-ts {{ generated_ts }}</span>.
+        Apache ECharts 5.6.0 (Apache-2.0) is embedded inline for 100% offline rendering.
+      </div>
+    </section>
+
+    <div class="footer-note">
+      Global Memory Industry Intelligence System &middot; Personal, non-commercial research &middot;
+      Snapshot <span class="mono">{{ snapshot_id }}</span> &middot;
+      Generated <span class="mono">{{ generated_ts }}</span>
+    </div>
+  </main>
+
+  <script id="briefing-chart-data" type="application/json">{{ chart_payload_json | safe }}</script>
+  <script>{{ echarts_js | safe }}</script>
+  <script>
+    (function () {
+      var dataEl = document.getElementById("briefing-chart-data");
+      if (!dataEl || typeof echarts === "undefined") {
+        return;
+      }
+      var payload = JSON.parse(dataEl.textContent || "{}");
+      var charts = [];
+
+      var trendEl = document.getElementById("chart-trend");
+      if (trendEl && payload.trend && payload.trend.periods && payload.trend.periods.length > 0) {
+        var cTrend = echarts.init(trendEl);
+        cTrend.setOption({
+          animation: false,
+          tooltip: { trigger: "axis" },
+          legend: {
+            data: ["Direct Exports ($M)", "Direct Imports ($M)"],
+            textStyle: { color: "#486581", fontSize: 11 },
+            top: 0
+          },
+          grid: { left: 56, right: 16, top: 32, bottom: 28 },
+          xAxis: {
+            type: "category",
+            data: payload.trend.periods,
+            axisLabel: { color: "#486581", fontSize: 10 },
+            axisLine: { lineStyle: { color: "#c2cbd6" } }
+          },
+          yAxis: {
+            type: "value",
+            axisLabel: { color: "#64748b", fontSize: 10, formatter: "${value}M" },
+            splitLine: { lineStyle: { color: "#edf0f4" } }
+          },
+          series: [
+            { name: "Direct Exports ($M)", type: "bar", data: payload.trend.exports, itemStyle: { color: "#0f766e" } },
+            { name: "Direct Imports ($M)", type: "bar", data: payload.trend.imports, itemStyle: { color: "#334e68" } }
+          ]
+        });
+        charts.push(cTrend);
+      } else if (trendEl) {
+        trendEl.innerHTML = "<p style='padding:24px;color:#64748b;font-size:11px;text-align:center;'>No period trend data in snapshot.</p>";
+      }
+
+      var repEl = document.getElementById("chart-reporters");
+      if (repEl && payload.reporters && payload.reporters.names && payload.reporters.names.length > 0) {
+        var cRep = echarts.init(repEl);
+        cRep.setOption({
+          animation: false,
+          tooltip: { trigger: "axis" },
+          grid: { left: 130, right: 24, top: 12, bottom: 26 },
+          xAxis: {
+            type: "value",
+            axisLabel: { color: "#64748b", fontSize: 10, formatter: "${value}M" },
+            splitLine: { lineStyle: { color: "#edf0f4" } }
+          },
+          yAxis: {
+            type: "category",
+            data: payload.reporters.names,
+            axisLabel: { color: "#132a42", fontSize: 10 },
+            axisLine: { lineStyle: { color: "#c2cbd6" } }
+          },
+          series: [
+            { name: "Total Direct ($M)", type: "bar", data: payload.reporters.values, itemStyle: { color: "#051c2c" } }
+          ]
+        });
+        charts.push(cRep);
+      } else if (repEl) {
+        repEl.innerHTML = "<p style='padding:24px;color:#64748b;font-size:11px;text-align:center;'>No reporter rankings in snapshot.</p>";
+      }
+
+      var mirEl = document.getElementById("chart-mirror");
+      if (mirEl && payload.mirror && payload.mirror.labels && payload.mirror.labels.length > 0) {
+        var cMir = echarts.init(mirEl);
+        var mirData = payload.mirror.values.map(function (v, idx) {
+          return {
+            value: v,
+            itemStyle: { color: payload.mirror.triggers[idx] ? "#b42318" : "#0f766e" }
+          };
+        });
+        cMir.setOption({
+          animation: false,
+          tooltip: { trigger: "axis" },
+          grid: { left: 56, right: 16, top: 20, bottom: 64 },
+          xAxis: {
+            type: "category",
+            data: payload.mirror.labels,
+            axisLabel: { color: "#486581", fontSize: 9, rotate: 20 },
+            axisLine: { lineStyle: { color: "#c2cbd6" } }
+          },
+          yAxis: {
+            type: "value",
+            axisLabel: { color: "#64748b", fontSize: 10, formatter: "{value}%" },
+            splitLine: { lineStyle: { color: "#edf0f4" } }
+          },
+          series: [
+            {
+              name: "Symmetric % Diff",
+              type: "bar",
+              data: mirData
+            }
+          ]
+        });
+        charts.push(cMir);
+      } else if (mirEl) {
+        mirEl.innerHTML = "<p style='padding:24px;color:#64748b;font-size:11px;text-align:center;'>No mirror comparisons in snapshot.</p>";
+      }
+
+      window.addEventListener("resize", function () {
+        charts.forEach(function (c) { c.resize(); });
+      });
+    })();
+  </script>
+</body>
+</html>

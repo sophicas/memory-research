@@ -21,6 +21,8 @@ from memory_intel.api.snapshot_reader import SnapshotBundle, SnapshotReader
 from memory_intel.audit.log import AuditLog
 from memory_intel.mirror.engine import MIRROR_JOIN_KEYS
 from memory_intel.orchestration.pipeline import JobRegistry, JobStatus, RefreshOrchestrator
+from memory_intel.reporting.exporters import export_csv, export_json_bytes
+from memory_intel.reporting.html_briefing import render_html_briefing
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 DEFAULT_HOST = "127.0.0.1"
@@ -1062,6 +1064,132 @@ def create_app(
                 ],
             },
         }
+
+    @app.get("/api/briefing/html")
+    def api_briefing_html(
+        snapshot_id: str | None = Query(default=None),
+        generated_ts: str | None = Query(default=None),
+    ) -> Response:
+        bundle = snapshot_reader.load_snapshot(snapshot_id)
+        rows = snapshot_reader.merged_observations(bundle)
+        html = render_html_briefing(
+            bundle,
+            catalog=catalog,
+            rows=rows,
+            generated_ts=generated_ts,
+        )
+        filename = f"memory_intel_briefing_{bundle.snapshot_id or 'none'}.html"
+        return Response(
+            content=html.encode("utf-8"),
+            media_type="text/html; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+            },
+        )
+
+    @app.get("/api/exports/csv")
+    def api_exports_csv(
+        date_from: str | None = Query(default=None),
+        date_to: str | None = Query(default=None),
+        reporter: str | None = Query(default=None),
+        partner: str | None = Query(default=None),
+        flow: str | None = Query(default=None),
+        hs_code: str | None = Query(default=None),
+        product_group: str | None = Query(default=None),
+        source_id: str | None = Query(default=None),
+        valuation_basis: str | None = Query(default=None),
+        status: str | None = Query(default=None),
+        search: str | None = Query(default=None),
+        include_reexports: bool = Query(default=False),
+        bom: bool = Query(default=False),
+        include_caveats_header: bool = Query(default=False),
+        snapshot_id: str | None = Query(default=None),
+        generated_ts: str | None = Query(default=None),
+    ) -> Response:
+        bundle = snapshot_reader.load_snapshot(snapshot_id)
+        rows = snapshot_reader.merged_observations(bundle)
+        filters = {
+            "date_from": date_from,
+            "date_to": date_to,
+            "reporter": reporter,
+            "partner": partner,
+            "flow": flow,
+            "hs_code": hs_code,
+            "product_group": product_group,
+            "source_id": source_id,
+            "valuation_basis": valuation_basis,
+            "status": status,
+            "search": search,
+            "include_reexports": include_reexports,
+        }
+        payload, meta = export_csv(
+            bundle,
+            rows,
+            bom=bom,
+            include_caveats_header=include_caveats_header,
+            filters=filters,
+            generated_ts=generated_ts,
+        )
+        filename = f"memory_intel_trade_{bundle.snapshot_id or 'none'}.csv"
+        return Response(
+            content=payload,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "X-Snapshot-Id": str(meta["snapshot_id"] or "none"),
+                "X-Manifest-Sha256": str(meta["manifest_sha256"]),
+                "X-Row-Count": str(meta["row_count"]),
+                "X-Data-Label": str(meta["data_label"]),
+            },
+        )
+
+    @app.get("/api/exports/json")
+    def api_exports_json(
+        date_from: str | None = Query(default=None),
+        date_to: str | None = Query(default=None),
+        reporter: str | None = Query(default=None),
+        partner: str | None = Query(default=None),
+        flow: str | None = Query(default=None),
+        hs_code: str | None = Query(default=None),
+        product_group: str | None = Query(default=None),
+        source_id: str | None = Query(default=None),
+        valuation_basis: str | None = Query(default=None),
+        status: str | None = Query(default=None),
+        search: str | None = Query(default=None),
+        include_reexports: bool = Query(default=False),
+        snapshot_id: str | None = Query(default=None),
+        generated_ts: str | None = Query(default=None),
+    ) -> Response:
+        bundle = snapshot_reader.load_snapshot(snapshot_id)
+        rows = snapshot_reader.merged_observations(bundle)
+        filters = {
+            "date_from": date_from,
+            "date_to": date_to,
+            "reporter": reporter,
+            "partner": partner,
+            "flow": flow,
+            "hs_code": hs_code,
+            "product_group": product_group,
+            "source_id": source_id,
+            "valuation_basis": valuation_basis,
+            "status": status,
+            "search": search,
+            "include_reexports": include_reexports,
+        }
+        payload = export_json_bytes(
+            bundle,
+            rows,
+            filters=filters,
+            generated_ts=generated_ts,
+        )
+        filename = f"memory_intel_trade_{bundle.snapshot_id or 'none'}.json"
+        return Response(
+            content=payload,
+            media_type="application/json; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+            },
+        )
 
     @app.get("/api/operator/snapshots")
     def api_operator_snapshots() -> dict[str, Any]:
