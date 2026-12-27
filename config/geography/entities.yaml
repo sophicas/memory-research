@@ -3,6 +3,17 @@ status: draft_pending_gate_1
 approved_by: null
 approval_date: null
 
+map_join_config:
+  dataset_file: "assets/geo/ne_50m_admin_0_countries.geojson"
+  primary_geojson_property: "ADM0_A3"
+  fallback_geojson_property: "ISO_A3_EH"
+  forbidden_join_properties:
+    - "ISO_A2"
+  notes: >-
+    Always join mappable entities on ADM0_A3 (falling back to ISO_A3_EH if needed).
+    Never join on ISO_A2: Natural Earth 1:50m assigns ISO_A2="CN-TW" to Taiwan (ADM0_A3="TWN")
+    and ISO_A2="-99" / ISO_A3="-99" to France (ADM0_A3="FRA", ISO_A3_EH="FRA").
+
 entity_categories:
   - id: country
     label: "Countries"

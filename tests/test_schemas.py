@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator, ValidationError
 
+from schema_utils import build_validator, load_schema
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCHEMAS_DIR = REPO_ROOT / "schemas"
 
 EXPECTED_SCHEMAS = (
     "observation.schema.json",
@@ -59,10 +60,7 @@ EXPECTED_RIGHTS_ITEMS = {
 }
 
 
-def _load_schema(name: str) -> dict:
-    path = SCHEMAS_DIR / name
-    assert path.is_file(), f"Missing schema file: {path}"
-    return json.loads(path.read_text(encoding="utf-8"))
+_load_schema = load_schema
 
 
 def _minimal_valid_observation() -> dict:
@@ -161,7 +159,7 @@ def test_source_catalog_and_rights_checklist_counts() -> None:
 
 
 def test_observation_schema_accepts_valid_and_rejects_invalid() -> None:
-    validator = Draft202012Validator(_load_schema("observation.schema.json"))
+    validator = build_validator("observation.schema.json")
     valid = _minimal_valid_observation()
     validator.validate(valid)
 
@@ -179,8 +177,43 @@ def test_observation_schema_accepts_valid_and_rejects_invalid() -> None:
         validator.validate(missing_field)
 
 
+@pytest.mark.parametrize(
+    "bad_dt",
+    [
+        "not-a-datetime",
+        "2026-01-15",
+        "2026-13-01T00:00:00Z",
+        "2026-01-15T25:00:00Z",
+        "2026-01-15T12:00:00",
+    ],
+)
+def test_date_time_format_checker_rejects_invalid_timestamps(bad_dt: str) -> None:
+    obs_validator = build_validator("observation.schema.json")
+    obs = dict(_minimal_valid_observation(), retrieval_ts_utc=bad_dt)
+    with pytest.raises(ValidationError):
+        obs_validator.validate(obs)
+
+    manifest_validator = build_validator("snapshot_manifest.schema.json")
+    manifest = dict(_minimal_valid_manifest(), created_ts=bad_dt)
+    with pytest.raises(ValidationError):
+        manifest_validator.validate(manifest)
+
+
+@pytest.mark.parametrize(
+    "good_dt",
+    [
+        "2026-01-15T06:12:44Z",
+        "2026-01-15T06:12:44.123Z",
+        "2026-01-15T06:12:44+09:00",
+    ],
+)
+def test_date_time_format_checker_accepts_valid_rfc3339(good_dt: str) -> None:
+    obs_validator = build_validator("observation.schema.json")
+    obs_validator.validate(dict(_minimal_valid_observation(), retrieval_ts_utc=good_dt))
+
+
 def test_snapshot_manifest_schema_valid_and_negative() -> None:
-    validator = Draft202012Validator(_load_schema("snapshot_manifest.schema.json"))
+    validator = build_validator("snapshot_manifest.schema.json")
     valid = _minimal_valid_manifest()
     validator.validate(valid)
 
@@ -194,11 +227,16 @@ def test_snapshot_manifest_schema_valid_and_negative() -> None:
         validator.validate(missing_field)
 
 
-def test_qualitative_schema_rejects_unapproved_x_handles() -> None:
-    schema = _load_schema("qualitative_source.schema.json")
-    validator = Draft202012Validator(schema)
+def test_rights_checklist_is_deduplicated_via_external_ref() -> None:
+    for schema_name in ("source_catalog.schema.json", "qualitative_source.schema.json"):
+        schema = load_schema(schema_name)
+        assert schema["properties"]["rights_checklist"] == {"$ref": "rights_checklist.schema.json"}
+        assert "rights_checklist" not in schema.get("$defs", {})
+
+
+def _base_blocked_qualitative_payload() -> dict:
     rights_items = {k: {"status": "denied", "note": "blocked"} for k in EXPECTED_RIGHTS_ITEMS}
-    payload = {
+    return {
         "source_id": "qual_x_test",
         "module": "qualitative",
         "authority_tier": 7,
@@ -212,7 +250,7 @@ def test_qualitative_schema_rejects_unapproved_x_handles() -> None:
         "strict_ui_isolation": True,
         "never_mix_with_numeric_totals": True,
         "approval_status": "blocked",
-        "handles": ["@should_be_rejected"],
+        "handles": [],
         "publisher": "X Corp.",
         "dataset": "Test",
         "url": "https://developer.x.com/",
@@ -252,5 +290,32 @@ def test_qualitative_schema_rejects_unapproved_x_handles() -> None:
             "items": rights_items,
         },
     }
+
+
+def test_qualitative_schema_rejects_unapproved_x_handles() -> None:
+    validator = build_validator("qualitative_source.schema.json")
+    valid = _base_blocked_qualitative_payload()
+    validator.validate(valid)
+
+    bad = dict(valid, handles=["@should_be_rejected"])
+    with pytest.raises(ValidationError):
+        validator.validate(bad)
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"approval_status": "approved"},
+        {"approval_status": "pending_maintainer_approval"},
+        {"retirement_status": "active"},
+        {"tos_allows_automation": True},
+        {"tos_allows_local_retention": True},
+        {"handles": ["@blocked_handle"]},
+    ],
+)
+def test_qualitative_schema_enforces_blocked_status_constraints(override: dict) -> None:
+    validator = build_validator("qualitative_source.schema.json")
+    payload = dict(_base_blocked_qualitative_payload(), access_channel="rss", **override)
     with pytest.raises(ValidationError):
         validator.validate(payload)
+

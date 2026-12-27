@@ -7,7 +7,8 @@ import json
 from pathlib import Path
 
 import yaml
-from jsonschema import Draft202012Validator
+
+from schema_utils import build_validator
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -16,12 +17,8 @@ def _load_yaml(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def _load_schema(name: str) -> dict:
-    return json.loads((REPO_ROOT / "schemas" / name).read_text(encoding="utf-8"))
-
-
 def test_all_quantitative_source_yamls_validate_and_cover_all_modules() -> None:
-    validator = Draft202012Validator(_load_schema("source_catalog.schema.json"))
+    validator = build_validator("source_catalog.schema.json")
     src_files = sorted((REPO_ROOT / "config" / "sources").glob("*.yaml"))
     assert len(src_files) >= 18, "Expected source YAMLs across trade, fx, filings, prices, macro, policy"
 
@@ -38,7 +35,7 @@ def test_all_quantitative_source_yamls_validate_and_cover_all_modules() -> None:
 
 
 def test_all_qualitative_source_yamls_validate_and_x_is_blocked_blank() -> None:
-    validator = Draft202012Validator(_load_schema("qualitative_source.schema.json"))
+    validator = build_validator("qualitative_source.schema.json")
     qual_files = sorted((REPO_ROOT / "config" / "sources" / "qualitative").glob("*.yaml"))
     assert len(qual_files) >= 5
 
@@ -153,6 +150,31 @@ def test_geography_categories_distinct_entities_and_eu_guard() -> None:
             "confidence",
         ):
             assert key in m
+
+
+def test_geojson_joins_on_adm0_a3_including_taiwan_and_france() -> None:
+    entities = _load_yaml(REPO_ROOT / "config" / "geography" / "entities.yaml")
+    join_cfg = entities["map_join_config"]
+    assert join_cfg["primary_geojson_property"] == "ADM0_A3"
+    assert join_cfg["fallback_geojson_property"] == "ISO_A3_EH"
+    assert "ISO_A2" in join_cfg["forbidden_join_properties"]
+
+    geojson_path = REPO_ROOT / join_cfg["dataset_file"]
+    geojson = json.loads(geojson_path.read_text(encoding="utf-8"))
+    by_adm0_a3 = {
+        feat["properties"]["ADM0_A3"]: feat["properties"]
+        for feat in geojson["features"]
+    }
+
+    for entity in entities["entities"]:
+        if entity["mappable"]:
+            iso3 = entity["iso3"]
+            assert iso3 in by_adm0_a3, f"Mappable entity {entity['entity_id']} missing ADM0_A3={iso3}"
+
+    assert by_adm0_a3["TWN"]["ISO_A2"] == "CN-TW"
+    assert by_adm0_a3["TWN"]["NAME"] == "Taiwan"
+    assert by_adm0_a3["FRA"]["ISO_A2"] == "-99"
+    assert by_adm0_a3["FRA"]["ISO_A3_EH"] == "FRA"
 
 
 def test_deferred_modules_and_fx_conventions() -> None:

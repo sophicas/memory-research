@@ -144,7 +144,7 @@
       "type": "string",
       "enum": ["active", "deprecated", "retired", "candidate", "blocked", "deferred"]
     },
-    "rights_checklist": { "$ref": "#/$defs/rights_checklist" }
+    "rights_checklist": { "$ref": "rights_checklist.schema.json" }
   },
   "allOf": [
     {
@@ -152,121 +152,31 @@
         "properties": {
           "access_channel": { "const": "x_api_v2" },
           "approval_status": { "not": { "const": "approved" } }
-        }
+        },
+        "required": ["access_channel", "approval_status"]
       },
       "then": {
         "properties": {
           "handles": { "maxItems": 0 }
         }
       }
-    }
-  ],
-  "$defs": {
-    "checklist_item": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["status", "note"],
-      "properties": {
-        "status": {
-          "type": "string",
-          "enum": [
-            "permitted",
-            "restricted",
-            "ambiguous",
-            "denied",
-            "unresolved",
-            "not_applicable"
-          ]
-        },
-        "note": {
-          "type": "string",
-          "minLength": 1
-        }
-      }
     },
-    "rights_checklist": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "schema_version",
-        "project_usage_classification",
-        "source_terms_note",
-        "decision_status",
-        "unresolved_questions",
-        "reviewer",
-        "review_date",
-        "approval_date",
-        "items"
-      ],
-      "properties": {
-        "schema_version": {
-          "type": "string",
-          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    {
+      "if": {
+        "properties": {
+          "status": { "const": "blocked" }
         },
-        "project_usage_classification": {
-          "type": "string",
-          "const": "personal_non_commercial_research"
-        },
-        "source_terms_note": { "type": "string", "minLength": 1 },
-        "decision_status": {
-          "type": "string",
-          "enum": [
-            "permitted",
-            "restricted",
-            "ambiguous",
-            "denied",
-            "unresolved",
-            "pending_review"
-          ]
-        },
-        "unresolved_questions": {
-          "type": "array",
-          "items": { "type": "string", "minLength": 1 }
-        },
-        "reviewer": { "type": ["string", "null"] },
-        "review_date": { "type": ["string", "null"], "format": "date" },
-        "approval_date": { "type": ["string", "null"], "format": "date" },
-        "items": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "one_off_manual_access",
-            "automated_access",
-            "commercial_internal_research",
-            "local_storage",
-            "retention_of_raw_files",
-            "retention_of_derived_observations",
-            "reuse_in_internal_dashboard",
-            "exported_reports",
-            "internal_distribution",
-            "external_distribution",
-            "attribution",
-            "caching",
-            "backups",
-            "revision_history",
-            "api_use",
-            "rate_limit_compliance"
-          ],
-          "properties": {
-            "one_off_manual_access": { "$ref": "#/$defs/checklist_item" },
-            "automated_access": { "$ref": "#/$defs/checklist_item" },
-            "commercial_internal_research": { "$ref": "#/$defs/checklist_item" },
-            "local_storage": { "$ref": "#/$defs/checklist_item" },
-            "retention_of_raw_files": { "$ref": "#/$defs/checklist_item" },
-            "retention_of_derived_observations": { "$ref": "#/$defs/checklist_item" },
-            "reuse_in_internal_dashboard": { "$ref": "#/$defs/checklist_item" },
-            "exported_reports": { "$ref": "#/$defs/checklist_item" },
-            "internal_distribution": { "$ref": "#/$defs/checklist_item" },
-            "external_distribution": { "$ref": "#/$defs/checklist_item" },
-            "attribution": { "$ref": "#/$defs/checklist_item" },
-            "caching": { "$ref": "#/$defs/checklist_item" },
-            "backups": { "$ref": "#/$defs/checklist_item" },
-            "revision_history": { "$ref": "#/$defs/checklist_item" },
-            "api_use": { "$ref": "#/$defs/checklist_item" },
-            "rate_limit_compliance": { "$ref": "#/$defs/checklist_item" }
-          }
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "approval_status": { "const": "blocked" },
+          "retirement_status": { "const": "blocked" },
+          "tos_allows_automation": { "const": false },
+          "tos_allows_local_retention": { "const": false },
+          "handles": { "maxItems": 0 }
         }
       }
     }
-  }
+  ]
 }
