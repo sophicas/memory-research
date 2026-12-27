@@ -408,13 +408,13 @@ class _PendingTradeAdapterStub(BaseSourceAdapter):
 
 
 class KoreaCustomsAdapter(_PendingTradeAdapterStub):
-    """Korea Customs / data.go.kr stub (requires free DATA_GO_KR_SERVICE_KEY)."""
+    """Korea Customs / data.go.kr dataset 15100475 (requires free DATA_GO_KR_SERVICE_KEY; EXACT USD)."""
 
     source_id = "trade_kr_customs"
     requires_api_key_env = "DATA_GO_KR_SERVICE_KEY"
     default_ext = "xml"
     auth_status_note = "Required free service key (env var: DATA_GO_KR_SERVICE_KEY)"
-    format_status_note = "OpenAPI XML/JSON (HSK 10-digit trade stats)"
+    format_status_note = "OpenAPI XML (dataset 15100475 getNitemtradeList; HSK 10-digit; EXACT USD, NOT thousand USD)"
 
 
 class JapanEStatAdapter(_PendingTradeAdapterStub):

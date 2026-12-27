@@ -7,9 +7,10 @@ import hashlib
 import io
 import json
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from memory_intel.api.snapshot_reader import SnapshotBundle
+if TYPE_CHECKING:
+    from memory_intel.api.snapshot_reader import SnapshotBundle
 
 DEFAULT_SOFTWARE_VERSION = "0.1.0"
 DEFAULT_SCHEMA_VERSION = "1.0.0"

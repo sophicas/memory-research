@@ -37,7 +37,7 @@ def test_setup_ps1_is_zero_admin_py312_and_preserves_env() -> None:
     assert "build-demo-snapshot" in content
     # Must guard .env creation so existing .env is never overwritten
     assert re.search(r"if\s*\(\s*-not\s*\(\s*Test-Path[^\n]*\$EnvTarget", content)
-    assert "-Force:$false" in content or "Copy-Item" in content
+    assert "-Force:$false" in content
 
 
 def test_run_bat_invokes_start_ps1_without_admin() -> None:
