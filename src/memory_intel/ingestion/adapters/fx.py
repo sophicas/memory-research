@@ -1,0 +1,314 @@
+"""FX reference-rate adapters for ECB Data Portal (EXR) and BIS (WS_XRU)."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import xml.etree.ElementTree as ET
+from typing import Any
+
+from memory_intel.ingestion.base import BaseSourceAdapter, FetchResult, utc_now_rfc3339
+from memory_intel.ingestion.errors import AdapterFetchError
+
+
+def _local_name(tag: str) -> str:
+    """Strip XML namespace prefix from an ElementTree tag."""
+    if "}" in tag:
+        return tag.rsplit("}", 1)[1]
+    return tag
+
+
+def _parse_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw or raw in {".", "NaN", "NA"}:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+class ECBFxAdapter(BaseSourceAdapter):
+    """ECB Data Portal Euro Foreign Exchange Reference Rates (EXR) adapter.
+
+    Supports both SDMX-CSV and SDMX-ML GenericData XML payloads.
+    """
+
+    source_id = "fx_ecb"
+    default_min_interval_s = 1.0
+    requires_api_key_env = None
+    default_ext = "csv"
+    base_url = "https://data-api.ecb.europa.eu/service/data/EXR"
+
+    def build_request(
+        self,
+        *,
+        freq: str = "M",
+        currencies: tuple[str, ...] = ("USD",),
+        start_period: str | None = None,
+        end_period: str | None = None,
+        fmt: str = "csvdata",
+    ) -> tuple[str, dict[str, str], dict[str, str]]:
+        curr_key = "+".join(c.upper() for c in currencies)
+        url = f"{self.base_url}/{freq.upper()}.{curr_key}.EUR.SP00.A"
+        params: dict[str, str] = {"format": fmt}
+        if start_period:
+            params["startPeriod"] = start_period
+        if end_period:
+            params["endPeriod"] = end_period
+        accept = "text/csv" if fmt == "csvdata" else "application/xml"
+        return url, params, {"Accept": accept}
+
+    def fetch(
+        self,
+        vintage: str,
+        *,
+        freq: str = "M",
+        currencies: tuple[str, ...] = ("USD",),
+        start_period: str | None = None,
+        end_period: str | None = None,
+        fmt: str = "csvdata",
+        **kwargs: Any,
+    ) -> FetchResult:
+        url, params, headers = self.build_request(
+            freq=freq,
+            currencies=currencies,
+            start_period=start_period,
+            end_period=end_period,
+            fmt=fmt,
+        )
+        response = self._http_get(url, params=params, headers=headers)
+        records = self.parse(response.content, content_type=response.headers.get("Content-Type"))
+        return FetchResult(
+            source_id=self.config.source_id,
+            vintage=vintage,
+            url=url,
+            params=params,
+            http_status=response.status_code,
+            content_type=response.headers.get("Content-Type"),
+            body=response.content,
+            retrieved_at=utc_now_rfc3339(),
+            is_synthetic=self.is_mocked_or_synthetic,
+            records=records,
+        )
+
+    def parse(self, raw_bytes: bytes, **kwargs: Any) -> list[dict[str, Any]]:
+        content_type = (kwargs.get("content_type") or "").lower()
+        text = raw_bytes.decode("utf-8-sig").lstrip()
+        if "xml" in content_type or text.startswith("<"):
+            return self._parse_sdmx_xml(text)
+        return self._parse_sdmx_csv(text)
+
+    def _parse_sdmx_csv(self, text: str) -> list[dict[str, Any]]:
+        reader = csv.DictReader(io.StringIO(text))
+        records: list[dict[str, Any]] = []
+        for row in reader:
+            currency = row.get("CURRENCY") or row.get("currency")
+            period = row.get("TIME_PERIOD") or row.get("time_period")
+            rate = _parse_float(row.get("OBS_VALUE") or row.get("obs_value"))
+            if not currency or not period:
+                continue
+            records.append(
+                {
+                    "source_id": self.config.source_id,
+                    "freq": row.get("FREQ") or row.get("freq") or "M",
+                    "currency": currency.strip().upper(),
+                    "base_currency": (row.get("CURRENCY_DENOM") or "EUR").strip().upper(),
+                    "period": period.strip(),
+                    "rate": rate,
+                    "quote_unit": "currency_per_eur",
+                }
+            )
+        return records
+
+    def _parse_sdmx_xml(self, text: str) -> list[dict[str, Any]]:
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError as exc:
+            raise AdapterFetchError(self.config.source_id, f"Invalid ECB SDMX XML: {exc}") from exc
+
+        records: list[dict[str, Any]] = []
+        for elem in root.iter():
+            if _local_name(elem.tag) != "Series":
+                continue
+            series_keys: dict[str, str] = {}
+            for child in elem:
+                if _local_name(child.tag) == "SeriesKey":
+                    for val in child:
+                        if _local_name(val.tag) == "Value" and val.attrib.get("id"):
+                            series_keys[val.attrib["id"]] = val.attrib.get("value", "")
+            for child in elem:
+                if _local_name(child.tag) != "Obs":
+                    continue
+                period = None
+                obs_value = None
+                for obs_child in child:
+                    lname = _local_name(obs_child.tag)
+                    if lname == "ObsDimension":
+                        period = obs_child.attrib.get("value")
+                    elif lname == "ObsValue":
+                        obs_value = _parse_float(obs_child.attrib.get("value"))
+                currency = series_keys.get("CURRENCY")
+                if not currency or not period:
+                    continue
+                records.append(
+                    {
+                        "source_id": self.config.source_id,
+                        "freq": series_keys.get("FREQ", "M"),
+                        "currency": currency.upper(),
+                        "base_currency": series_keys.get("CURRENCY_DENOM", "EUR").upper(),
+                        "period": period,
+                        "rate": obs_value,
+                        "quote_unit": "currency_per_eur",
+                    }
+                )
+        return records
+
+
+class BISFxAdapter(BaseSourceAdapter):
+    """BIS Bilateral Exchange Rates (WS_XRU) adapter supporting SDMX-CSV and SDMX-JSON."""
+
+    source_id = "fx_bis"
+    default_min_interval_s = 1.0
+    requires_api_key_env = None
+    default_ext = "csv"
+    base_url = "https://stats.bis.org/api/v1/data/WS_XRU"
+
+    def build_request(
+        self,
+        *,
+        freq: str = "M",
+        ref_area: str = "",
+        currency: str = "",
+        collection: str = "A",
+        start_period: str | None = None,
+        end_period: str | None = None,
+        fmt: str = "csv",
+    ) -> tuple[str, dict[str, str], dict[str, str]]:
+        key = f"{freq.upper()}.{ref_area.upper()}.{currency.upper()}.{collection.upper()}"
+        url = f"{self.base_url}/{key}"
+        params: dict[str, str] = {"format": fmt}
+        if start_period:
+            params["startPeriod"] = start_period
+        if end_period:
+            params["endPeriod"] = end_period
+        accept = "text/csv" if fmt == "csv" else "application/json"
+        return url, params, {"Accept": accept}
+
+    def fetch(
+        self,
+        vintage: str,
+        *,
+        freq: str = "M",
+        ref_area: str = "",
+        currency: str = "",
+        collection: str = "A",
+        start_period: str | None = None,
+        end_period: str | None = None,
+        fmt: str = "csv",
+        **kwargs: Any,
+    ) -> FetchResult:
+        url, params, headers = self.build_request(
+            freq=freq,
+            ref_area=ref_area,
+            currency=currency,
+            collection=collection,
+            start_period=start_period,
+            end_period=end_period,
+            fmt=fmt,
+        )
+        response = self._http_get(url, params=params, headers=headers)
+        records = self.parse(response.content, content_type=response.headers.get("Content-Type"))
+        return FetchResult(
+            source_id=self.config.source_id,
+            vintage=vintage,
+            url=url,
+            params=params,
+            http_status=response.status_code,
+            content_type=response.headers.get("Content-Type"),
+            body=response.content,
+            retrieved_at=utc_now_rfc3339(),
+            is_synthetic=self.is_mocked_or_synthetic,
+            records=records,
+        )
+
+    def parse(self, raw_bytes: bytes, **kwargs: Any) -> list[dict[str, Any]]:
+        content_type = (kwargs.get("content_type") or "").lower()
+        text = raw_bytes.decode("utf-8-sig").lstrip()
+        if "json" in content_type or text.startswith("{"):
+            return self._parse_sdmx_json(text)
+        return self._parse_sdmx_csv(text)
+
+    def _parse_sdmx_csv(self, text: str) -> list[dict[str, Any]]:
+        reader = csv.DictReader(io.StringIO(text))
+        records: list[dict[str, Any]] = []
+        for row in reader:
+            currency = row.get("CURRENCY") or row.get("currency")
+            period = row.get("TIME_PERIOD") or row.get("time_period")
+            rate = _parse_float(row.get("OBS_VALUE") or row.get("obs_value"))
+            if not currency or not period:
+                continue
+            records.append(
+                {
+                    "source_id": self.config.source_id,
+                    "freq": row.get("FREQ") or "M",
+                    "ref_area": (row.get("REF_AREA") or "").strip().upper(),
+                    "currency": currency.strip().upper(),
+                    "base_currency": "USD",
+                    "period": period.strip(),
+                    "rate": rate,
+                    "quote_unit": "native_per_usd",
+                }
+            )
+        return records
+
+    def _parse_sdmx_json(self, text: str) -> list[dict[str, Any]]:
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise AdapterFetchError(self.config.source_id, f"Invalid BIS SDMX JSON: {exc}") from exc
+        data_sets = payload.get("dataSets") or []
+        structure = payload.get("structure") or {}
+        dims = structure.get("dimensions") or {}
+        series_dims = dims.get("series") or []
+        obs_dims = dims.get("observation") or []
+        if not data_sets or not obs_dims:
+            return []
+
+        time_values = obs_dims[0].get("values", [])
+        records: list[dict[str, Any]] = []
+        for ds in data_sets:
+            series_map = ds.get("series") or {}
+            for series_key, series_obj in series_map.items():
+                key_indices = [int(x) for x in series_key.split(":")]
+                meta: dict[str, str] = {}
+                for pos, dim_def in enumerate(series_dims):
+                    if pos < len(key_indices):
+                        vals = dim_def.get("values", [])
+                        idx = key_indices[pos]
+                        if idx < len(vals):
+                            meta[dim_def.get("id", f"dim_{pos}")] = str(vals[idx].get("id", ""))
+                for obs_idx_str, obs_arr in (series_obj.get("observations") or {}).items():
+                    obs_idx = int(obs_idx_str)
+                    period = (
+                        str(time_values[obs_idx].get("id", ""))
+                        if obs_idx < len(time_values)
+                        else obs_idx_str
+                    )
+                    rate = _parse_float(obs_arr[0]) if obs_arr else None
+                    records.append(
+                        {
+                            "source_id": self.config.source_id,
+                            "freq": meta.get("FREQ", "M"),
+                            "ref_area": meta.get("REF_AREA", ""),
+                            "currency": meta.get("CURRENCY", ""),
+                            "base_currency": "USD",
+                            "period": period,
+                            "rate": rate,
+                            "quote_unit": "native_per_usd",
+                        }
+                    )
+        return records
