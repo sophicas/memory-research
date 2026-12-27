@@ -98,9 +98,59 @@ class ECBFxAdapter(BaseSourceAdapter):
     def parse(self, raw_bytes: bytes, **kwargs: Any) -> list[dict[str, Any]]:
         content_type = (kwargs.get("content_type") or "").lower()
         text = raw_bytes.decode("utf-8-sig").lstrip()
+        if "json" in content_type or text.startswith("{"):
+            return self._parse_sdmx_json(text)
         if "xml" in content_type or text.startswith("<"):
             return self._parse_sdmx_xml(text)
         return self._parse_sdmx_csv(text)
+
+    def _parse_sdmx_json(self, text: str) -> list[dict[str, Any]]:
+        payload = json.loads(text)
+        if not isinstance(payload, dict):
+            raise AdapterFetchError(self.config.source_id, "Unexpected ECB SDMX JSON root")
+        datasets = payload.get("dataSets") or []
+        structure = payload.get("structure") or {}
+        dims = structure.get("dimensions") or {}
+        series_dims = dims.get("series") or []
+        obs_dims = dims.get("observation") or []
+        if not datasets or not obs_dims:
+            return []
+        obs_values_meta = obs_dims[0].get("values") or []
+        series_map = datasets[0].get("series") or {}
+        records: list[dict[str, Any]] = []
+        for series_key, series_obj in series_map.items():
+            key_indices = [int(p) for p in series_key.split(":")]
+            dim_lookup: dict[str, str] = {}
+            for dim_pos, idx in enumerate(key_indices):
+                if dim_pos < len(series_dims):
+                    dim_id = series_dims[dim_pos].get("id", "")
+                    vals = series_dims[dim_pos].get("values") or []
+                    if 0 <= idx < len(vals):
+                        dim_lookup[dim_id] = str(vals[idx].get("id", ""))
+            currency = (dim_lookup.get("CURRENCY") or "").strip().upper()
+            if not currency:
+                continue
+            observations = series_obj.get("observations") or {}
+            for obs_idx_str, obs_arr in observations.items():
+                obs_idx = int(obs_idx_str)
+                if not (0 <= obs_idx < len(obs_values_meta)):
+                    continue
+                period = str(obs_values_meta[obs_idx].get("id", "")).strip()
+                if not period:
+                    continue
+                rate = _parse_float(obs_arr[0] if isinstance(obs_arr, list) and obs_arr else None)
+                records.append(
+                    {
+                        "source_id": self.config.source_id,
+                        "freq": (dim_lookup.get("FREQ") or "M").strip().upper(),
+                        "currency": currency,
+                        "base_currency": (dim_lookup.get("CURRENCY_DENOM") or "EUR").strip().upper(),
+                        "period": period,
+                        "rate": rate,
+                        "quote_unit": "currency_per_eur",
+                    }
+                )
+        return records
 
     def _parse_sdmx_csv(self, text: str) -> list[dict[str, Any]]:
         reader = csv.DictReader(io.StringIO(text))
