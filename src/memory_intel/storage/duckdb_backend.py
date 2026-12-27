@@ -476,8 +476,14 @@ class DuckDBStorageBackend(StorageBackend):
         metadata = json.loads(meta_path.read_text(encoding="utf-8"))
         file_hashes: dict[str, str] = metadata.get("file_sha256s", {})
 
+        snapshot_root = snapshot_dir.resolve()
         for rel_name, expected_hash in sorted(file_hashes.items()):
-            parquet_path = snapshot_dir / rel_name
+            rel_path = Path(rel_name)
+            if rel_path.is_absolute() or ".." in rel_path.parts:
+                raise StorageError(f"Unsafe snapshot file path rejected: {rel_name!r}")
+            parquet_path = (snapshot_root / rel_path).resolve()
+            if not parquet_path.is_relative_to(snapshot_root):
+                raise StorageError(f"Snapshot file path escapes snapshot directory: {rel_name!r}")
             if not parquet_path.is_file():
                 raise StorageError(f"Missing snapshot table file: {parquet_path}")
             if verify_hashes:
