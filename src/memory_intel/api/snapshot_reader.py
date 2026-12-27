@@ -1,0 +1,189 @@
+"""Read-only snapshot reader backed by Parquet files in the promoted last_good snapshot."""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pyarrow.parquet as pq
+
+from memory_intel.snapshots.builder import (
+    LAST_GOOD_POINTER_FILE,
+    MANIFEST_FILENAME,
+    SnapshotBuilder,
+    safe_resolve_under,
+)
+
+
+def _clean_value(val: Any) -> Any:
+    """Convert NaN/Inf floats and numpy/arrow scalars to JSON-safe Python types."""
+    if val is None:
+        return None
+    if isinstance(val, float):
+        if math.isnan(val) or math.isinf(val):
+            return None
+        return val
+    if isinstance(val, list):
+        return [_clean_value(v) for v in val]
+    if isinstance(val, dict):
+        return {k: _clean_value(v) for k, v in val.items()}
+    return val
+
+
+def _read_parquet_rows(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    table = pq.read_table(path)
+    raw_rows = table.to_pylist()
+    return [{k: _clean_value(v) for k, v in row.items()} for row in raw_rows]
+
+
+@dataclass
+class SnapshotBundle:
+    """In-memory read-only view of the active promoted snapshot."""
+
+    snapshot_id: str | None
+    manifest: dict[str, Any]
+    data_label: str
+    is_synthetic: bool
+    created_ts: str | None
+    observations: list[dict[str, Any]]
+    derived: list[dict[str, Any]]
+    mirror_comparisons: list[dict[str, Any]]
+    validation_issues: list[dict[str, Any]]
+    quarantine_queue: list[dict[str, Any]]
+    fx_rates: list[dict[str, Any]]
+    qualitative_items: list[dict[str, Any]]
+
+    def banner_meta(self) -> dict[str, Any]:
+        return {
+            "snapshot_id": self.snapshot_id,
+            "data_label": self.data_label,
+            "is_synthetic": self.is_synthetic,
+            "created_ts": self.created_ts,
+            "banner_text": (
+                "SYNTHETIC DATA — DEMO FIXTURE. Offline test observations only; NOT real trade evidence."
+                if self.is_synthetic
+                else (
+                    "NO SNAPSHOT LOADED. Build a synthetic demo snapshot or run refresh in /operator."
+                    if self.snapshot_id is None
+                    else f"Snapshot {self.snapshot_id} ({self.data_label})"
+                )
+            ),
+            "stale_sources": list(self.manifest.get("stale_sources") or []),
+            "warnings": list(self.manifest.get("warnings") or []),
+        }
+
+
+class SnapshotReader:
+    """Reads the currently promoted ``last_good`` snapshot with lightweight caching."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.data_dir = Path(data_dir)
+        self.snapshots_dir = self.data_dir / "snapshots"
+        self._cached_id: str | None = None
+        self._cached_bundle: SnapshotBundle | None = None
+
+    def get_last_good_id(self) -> str | None:
+        pointer = self.snapshots_dir / LAST_GOOD_POINTER_FILE
+        if not pointer.is_file():
+            return None
+        val = pointer.read_text(encoding="utf-8").strip()
+        return val or None
+
+    def list_snapshots(self) -> list[dict[str, Any]]:
+        if not self.snapshots_dir.is_dir():
+            return []
+        builder = SnapshotBuilder(self.snapshots_dir)
+        return builder.list_snapshots()
+
+    def load_active(self) -> SnapshotBundle:
+        snap_id = self.get_last_good_id()
+        if snap_id is None:
+            return SnapshotBundle(
+                snapshot_id=None,
+                manifest={},
+                data_label="NO_SNAPSHOT",
+                is_synthetic=False,
+                created_ts=None,
+                observations=[],
+                derived=[],
+                mirror_comparisons=[],
+                validation_issues=[],
+                quarantine_queue=[],
+                fx_rates=[],
+                qualitative_items=[],
+            )
+
+        if self._cached_bundle is not None and self._cached_id == snap_id:
+            return self._cached_bundle
+
+        snap_dir = safe_resolve_under(self.snapshots_dir, snap_id)
+        manifest_path = snap_dir / MANIFEST_FILENAME
+        manifest: dict[str, Any] = {}
+        if manifest_path.is_file():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+        is_synthetic = bool(manifest.get("is_synthetic", False))
+        data_label = str(manifest.get("data_label", "SYNTHETIC" if is_synthetic else "OBSERVED"))
+
+        bundle = SnapshotBundle(
+            snapshot_id=snap_id,
+            manifest=manifest,
+            data_label=data_label,
+            is_synthetic=is_synthetic,
+            created_ts=manifest.get("created_ts"),
+            observations=_read_parquet_rows(snap_dir / "observations_normalized.parquet"),
+            derived=_read_parquet_rows(snap_dir / "trade_observations_derived.parquet"),
+            mirror_comparisons=_read_parquet_rows(snap_dir / "mirror_comparisons.parquet"),
+            validation_issues=_read_parquet_rows(snap_dir / "validation_issues.parquet"),
+            quarantine_queue=_read_parquet_rows(snap_dir / "quarantine_queue.parquet"),
+            fx_rates=_read_parquet_rows(snap_dir / "fx_rates.parquet"),
+            qualitative_items=_read_parquet_rows(snap_dir / "qualitative_items.parquet"),
+        )
+        self._cached_id = snap_id
+        self._cached_bundle = bundle
+        return bundle
+
+    def merged_observations(self, bundle: SnapshotBundle | None = None) -> list[dict[str, Any]]:
+        """Join normalized observations with their derived fields by ``observation_id``."""
+        active = bundle or self.load_active()
+        derived_by_id = {row["observation_id"]: row for row in active.derived if row.get("observation_id")}
+        merged: list[dict[str, Any]] = []
+        for obs in active.observations:
+            oid = obs.get("observation_id")
+            drv = derived_by_id.get(oid, {})
+            canonical_usd = drv.get("canonical_usd_value")
+            if canonical_usd is None:
+                canonical_usd = obs.get("source_usd_value")
+            if canonical_usd is None:
+                canonical_usd = drv.get("derived_usd_value") or obs.get("derived_usd_value")
+
+            merged.append(
+                {
+                    **obs,
+                    "canonical_usd_value": canonical_usd,
+                    "usd_value_source": drv.get("usd_value_source"),
+                    "implied_unit_value_usd": drv.get("implied_unit_value_usd"),
+                    "unit_value_valid": drv.get("unit_value_valid"),
+                    "unit_value_suppress_reason": drv.get("unit_value_suppress_reason"),
+                    "harmonised_product_id": drv.get("harmonised_product_id"),
+                    "concordance_version": drv.get("concordance_version"),
+                    "mapping_confidence": drv.get("mapping_confidence"),
+                    "reporter_entity_id": drv.get("reporter_entity_id"),
+                    "partner_entity_id": drv.get("partner_entity_id"),
+                    "geo_map_version": drv.get("geo_map_version"),
+                    "formula_version": drv.get("formula_version"),
+                    "calculation_confidence": drv.get("calculation_confidence"),
+                    "is_synthetic": active.is_synthetic,
+                    "data_label": active.data_label,
+                }
+            )
+        return merged
+
+    def invalidate(self) -> None:
+        self._cached_id = None
+        self._cached_bundle = None

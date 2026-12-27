@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+:root {
+  --bg-exec: #0b0f17;
+  --bg-exec-panel: #111827;
+  --bg-exec-elevated: #162033;
+  --border-exec: #243248;
+
+  --bg-table: #ffffff;
+  --bg-table-subtle: #f8fafc;
+  --border-table: #e2e8f0;
+  --ink-table: #0f172a;
+  --ink-table-muted: #475569;
+
+  --bg-paper: #faf7f2;
+  --border-paper: #e6dfd3;
+  --ink-paper: #1c1917;
+  --ink-paper-muted: #57534e;
+
+  --accent-primary: #38bdf8;
+  --accent-export: #2dd4bf;
+  --accent-import: #818cf8;
+  --accent-warning: #f59e0b;
+  --accent-danger: #f43f5e;
+  --accent-synthetic: #f59e0b;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.code-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+/* Smooth focus rings for keyboard navigation */
+:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .briefing-paper {
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+}

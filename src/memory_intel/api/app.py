@@ -1,0 +1,1261 @@
+"""Localhost-only FastAPI backend for the Global Memory Industry Intelligence System."""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+import uuid
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from pydantic import BaseModel, Field
+
+from memory_intel.api.catalog_reader import CatalogReader
+from memory_intel.api.snapshot_reader import SnapshotBundle, SnapshotReader
+from memory_intel.audit.log import AuditLog
+from memory_intel.orchestration.pipeline import JobRegistry, JobStatus, RefreshOrchestrator
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8000
+
+_JOB_ID_RE = re.compile(r"^job_[a-zA-Z0-9_-]{4,64}$")
+_NON_MAPPABLE_ENTITIES = frozenset({"WLD", "AREAS_NES", "CONFIDENTIAL", "UNKNOWN", "0", "899"})
+_LOCALHOST_ORIGINS = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+]
+
+
+class RefreshRequest(BaseModel):
+    """Payload for ``POST /api/operator/refresh``."""
+
+    synthetic_fixtures: bool = Field(
+        default=True,
+        description="Must be true while Gate 1 is closed. Live pulls return 403.",
+    )
+    sources: list[str] | None = Field(
+        default=None,
+        description="Optional subset of source_ids to refresh.",
+    )
+
+
+def _compute_hhi(values_by_entity: dict[str, float]) -> dict[str, Any]:
+    positives = {k: v for k, v in values_by_entity.items() if v is not None and v > 0}
+    total = sum(positives.values())
+    if total <= 0 or not positives:
+        return {
+            "hhi": None,
+            "top3_share_pct": None,
+            "classification": "not_computable",
+            "entity_count": 0,
+            "total_usd": 0.0,
+        }
+    shares = sorted((v / total for v in positives.values()), reverse=True)
+    hhi = sum((s * 100.0) ** 2 for s in shares)
+    top3_share = sum(shares[:3]) * 100.0
+    if hhi < 1500:
+        classification = "unconcentrated"
+    elif hhi <= 2500:
+        classification = "moderately_concentrated"
+    else:
+        classification = "highly_concentrated"
+    return {
+        "hhi": round(hhi),
+        "top3_share_pct": round(top3_share, 1),
+        "classification": classification,
+        "entity_count": len(positives),
+        "total_usd": round(total, 2),
+    }
+
+
+def _directory_size_bytes(path: Path) -> int:
+    if not path.exists():
+        return 0
+    return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+
+
+def _is_non_mappable(row: dict[str, Any]) -> bool:
+    code = str(row.get("partner_code_native") or "").strip().upper()
+    entity_id = str(row.get("partner_entity_id") or "").strip().upper()
+    name = str(row.get("partner_name_native") or "").strip().lower()
+    if code in _NON_MAPPABLE_ENTITIES or entity_id in _NON_MAPPABLE_ENTITIES:
+        return True
+    return name in {"world", "areas, nes", "confidential", "unknown"}
+
+
+def _entity_iso3_map(geography: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Build lookup mapping native codes / entity_ids to Natural Earth ADM0_A3 metadata."""
+    lookup: dict[str, dict[str, Any]] = {}
+    for ent in geography.get("entities") or []:
+        eid = str(ent.get("entity_id") or "").strip().upper()
+        iso3 = ent.get("iso3")
+        m49 = ent.get("m49")
+        info = {
+            "entity_id": eid,
+            "name_en": ent.get("name_en", eid),
+            "iso3": iso3,
+            "mappable": bool(ent.get("mappable", False)),
+            "display_zone": ent.get("display_zone", "map" if iso3 else "side_rail"),
+            "category": ent.get("category", "country"),
+        }
+        if eid:
+            lookup[eid] = info
+        if iso3:
+            lookup[str(iso3).strip().upper()] = info
+        if m49:
+            lookup[str(m49).strip()] = info
+    return lookup
+
+
+def _numeric_usd(row: dict[str, Any]) -> float | None:
+    status = str(row.get("quality_status") or "")
+    if status not in {"observed_positive", "observed_true_zero"}:
+        return None
+    val = row.get("canonical_usd_value")
+    if val is None:
+        return 0.0 if status == "observed_true_zero" else None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def _matches_product_group(row: dict[str, Any], product_group: str) -> bool:
+    pg = product_group.strip().lower()
+    code = str(row.get("product_code_native") or "")
+    hid = str(row.get("harmonised_product_id") or "").lower()
+    desc = str(row.get("product_desc_native") or "").lower()
+    if pg in {"memory", "memory_ic", "ic_memory", "hs_854232"}:
+        return code.startswith("854232") or "memory" in hid
+    if pg in {"ssd", "solid_state", "hs_852351"}:
+        return code.startswith("852351") or "ssd" in hid or "solid" in desc
+    if pg in {"dram"}:
+        return "dram" in hid or "dram" in desc
+    if pg in {"nand", "flash"}:
+        return "nand" in hid or "flash" in desc or "nand" in desc
+    return pg in hid or pg in desc or pg in code.lower()
+
+
+def _product_group_label(row: dict[str, Any]) -> str:
+    code = str(row.get("product_code_native") or "")
+    hid = str(row.get("harmonised_product_id") or "")
+    if code.startswith("852351") or "ssd" in hid.lower():
+        return "SSD (HS 852351)"
+    if code.startswith("854232"):
+        return "Memory ICs (HS 854232)"
+    if hid:
+        return hid
+    return f"HS {code}" if code else "Unspecified"
+
+
+def _apply_trade_filters(
+    rows: list[dict[str, Any]],
+    *,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    reporter: str | None = None,
+    partner: str | None = None,
+    flow: str | None = None,
+    hs_code: str | None = None,
+    product_group: str | None = None,
+    source_id: str | None = None,
+    valuation_basis: str | None = None,
+    status: str | None = None,
+    search: str | None = None,
+    include_reexports: bool = True,
+) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    search_q = search.strip().lower() if search and search.strip() else None
+    rep_q = reporter.strip().lower() if reporter and reporter.strip() else None
+    par_q = partner.strip().lower() if partner and partner.strip() else None
+    flow_q = flow.strip().lower() if flow and flow.strip() else None
+    hs_q = hs_code.strip().lower() if hs_code and hs_code.strip() else None
+    src_q = source_id.strip().lower() if source_id and source_id.strip() else None
+    val_q = valuation_basis.strip().lower() if valuation_basis and valuation_basis.strip() else None
+    st_q = status.strip().lower() if status and status.strip() else None
+
+    for row in rows:
+        period = str(row.get("period_key") or "")
+        if date_from and period and period < date_from.strip():
+            continue
+        if date_to and period and period > date_to.strip():
+            continue
+        if not include_reexports and str(row.get("flow_code") or "").lower() in {
+            "re_export",
+            "re_import",
+        }:
+            continue
+        if rep_q:
+            candidates = {
+                str(row.get("reporter_code_native") or "").lower(),
+                str(row.get("reporter_name_native") or "").lower(),
+                str(row.get("reporter_entity_id") or "").lower(),
+            }
+            if not any(rep_q in c for c in candidates):
+                continue
+        if par_q:
+            candidates = {
+                str(row.get("partner_code_native") or "").lower(),
+                str(row.get("partner_name_native") or "").lower(),
+                str(row.get("partner_entity_id") or "").lower(),
+            }
+            if not any(par_q in c for c in candidates):
+                continue
+        if flow_q and str(row.get("flow_code") or "").lower() != flow_q:
+            continue
+        if hs_q and not str(row.get("product_code_native") or "").lower().startswith(hs_q):
+            continue
+        if product_group and product_group.strip() and not _matches_product_group(row, product_group):
+            continue
+        if src_q and str(row.get("source_id") or "").lower() != src_q:
+            continue
+        if val_q:
+            vb = str(row.get("valuation_basis") or "").lower()
+            inc = str(row.get("incoterm_basis") or "").lower()
+            if vb != val_q and inc != val_q:
+                continue
+        if st_q and str(row.get("quality_status") or "").lower() != st_q:
+            continue
+        if search_q:
+            haystack = " ".join(
+                str(row.get(k) or "")
+                for k in (
+                    "observation_id",
+                    "source_id",
+                    "reporter_name_native",
+                    "reporter_code_native",
+                    "partner_name_native",
+                    "partner_code_native",
+                    "product_code_native",
+                    "product_desc_native",
+                    "period_key",
+                    "quality_status",
+                    "notes_caveats",
+                )
+            ).lower()
+            if search_q not in haystack:
+                continue
+        result.append(row)
+    return result
+
+
+def _build_briefing_sections(
+    bundle: SnapshotBundle,
+    rows: list[dict[str, Any]],
+    catalog: CatalogReader,
+    overview_data: dict[str, Any],
+) -> list[dict[str, Any]]:
+    kpis = overview_data["kpis"]
+    data_label = "SYNTHETIC" if bundle.is_synthetic else bundle.data_label
+    qual_sources = catalog.load_qualitative_sources()
+    blocked_sources = [s["source_id"] for s in catalog.load_sources() if s.get("status") == "blocked"]
+    leads = catalog.load_discovery_leads()
+    mirror_flagged = [m for m in bundle.mirror_comparisons if m.get("exceeds_trigger")]
+
+    def lbl(base: str) -> str:
+        return f"SYNTHETIC / {base}" if bundle.is_synthetic else base
+
+    return [
+        {
+            "number": 1,
+            "id": "executive_headline",
+            "title": "Executive Headline & Decision Summary",
+            "label": "SYNTHETIC" if bundle.is_synthetic else "INTERPRETATION",
+            "content": (
+                f"Active snapshot {bundle.snapshot_id or 'none'} records "
+                f"${kpis['total_trade_usd']:,.0f} in valid observed trade flows across "
+                f"{kpis['active_reporters']} reporter(s). "
+                + (
+                    "ALL VALUES ARE SYNTHETIC DEMO FIXTURES — NOT REAL TRADE EVIDENCE."
+                    if bundle.is_synthetic
+                    else "All figures are read-only from the promoted last_good snapshot."
+                )
+            ),
+            "highlights": [
+                f"Exports: ${kpis['export_usd']:,.0f}",
+                f"Imports: ${kpis['import_usd']:,.0f}",
+                f"Mirror discrepancies >=10%: {len(mirror_flagged)}",
+            ],
+        },
+        {
+            "number": 2,
+            "id": "scope_snapshot_seal",
+            "title": "Scope, Taxonomy & Snapshot Reproducibility Seal",
+            "label": lbl("OBSERVED"),
+            "content": (
+                f"HS 2022 baseline covering memory ICs (HS 854232) with SSD (HS 852351) strictly separated. "
+                f"Snapshot ID: {bundle.snapshot_id or 'N/A'}. Created: {bundle.created_ts or 'N/A'}."
+            ),
+            "highlights": [
+                f"Taxonomy version: {bundle.manifest.get('taxonomy_version', '1.0.0')}",
+                f"Geo map version: {bundle.manifest.get('geo_map_version', '1.0.0')}",
+                f"Data label: {data_label}",
+            ],
+        },
+        {
+            "number": 3,
+            "id": "data_coverage_freshness",
+            "title": "Data Coverage, Freshness & Stale Diagnostics",
+            "label": lbl("OBSERVED"),
+            "content": (
+                f"Coverage spans {kpis['period_count']} period(s) with "
+                f"{kpis['stale_sources_count']} stale source(s) and "
+                f"{kpis['quarantine_count']} quarantined item(s)."
+            ),
+            "highlights": [
+                f"Observed rows: {len(rows)}",
+                f"Latest period: {kpis['latest_period'] or 'N/A'}",
+                f"Stale threshold: > 15 days past expected release lag",
+            ],
+        },
+        {
+            "number": 4,
+            "id": "trade_flows_trend",
+            "title": "Global Trade Flows & Monthly Trend",
+            "label": lbl("CALCULATED"),
+            "content": "Monthly bilateral export and import totals aggregated from valid observed_positive and observed_true_zero rows only.",
+            "chart_ref": "monthly_trend",
+            "highlights": [
+                f"Net balance (X - M): ${kpis['net_balance_usd']:,.0f}",
+                "Non-numeric statuses (missing, confidential, blocked, source_error) excluded from sums.",
+            ],
+        },
+        {
+            "number": 5,
+            "id": "top_reporters_concentration",
+            "title": "Top Reporting Economies & Concentration (HHI)",
+            "label": lbl("CALCULATED"),
+            "content": (
+                f"Herfindahl-Hirschman Index (HHI) across reporters is "
+                f"{kpis['hhi'] if kpis['hhi'] is not None else 'N/A'} "
+                f"({kpis['hhi_classification']}), with Top-3 share at "
+                f"{kpis['top3_share_pct'] if kpis['top3_share_pct'] is not None else 'N/A'}%."
+            ),
+            "chart_ref": "top_reporters",
+            "highlights": [
+                "EU aggregate is never summed with individual EU member states.",
+                "Hong Kong, Macau, Taiwan, and Singapore remain strictly distinct.",
+            ],
+        },
+        {
+            "number": 6,
+            "id": "bilateral_corridors",
+            "title": "Key Bilateral Trade Corridors",
+            "label": lbl("OBSERVED"),
+            "content": "Leading reporter-to-partner corridors ranked by valid nominal USD value. Non-mappable partner aggregates are isolated in the side rail.",
+            "chart_ref": "top_corridors",
+            "highlights": [
+                f"Active corridors: {len(overview_data['top_corridors'])}",
+                f"Non-mappable side-rail entries: {len(overview_data['non_mappable_rail'])}",
+            ],
+        },
+        {
+            "number": 7,
+            "id": "product_mix_classification",
+            "title": "Product Composition & Classification Integrity",
+            "label": lbl("OBSERVED"),
+            "content": "HS 854232 combines DRAM, NAND/Flash, and other memory ICs at the 6-digit level; national extensions are preserved alongside without silent blending. SSD (852351) stays separate.",
+            "highlights": [
+                "Pre-2022 series separated as pre-break when present.",
+                "Implied unit values are NOT contract ASPs.",
+            ],
+        },
+        {
+            "number": 8,
+            "id": "unit_values_fx",
+            "title": "Implied Unit Values & FX Conversion Audit",
+            "label": lbl("CALCULATED"),
+            "content": "Unit values are suppressed whenever quantity <= 0, missing, or unit differs (no kg <-> pieces conversion). Missing period-average FX rates are marked incompatible_currency without carry-forward.",
+            "highlights": [
+                f"FX rate rows in snapshot: {len(bundle.fx_rates)}",
+                "Base currency: nominal USD (source USD preferred).",
+            ],
+        },
+        {
+            "number": 9,
+            "id": "mirror_comparison_audit",
+            "title": "Mirror Trade Comparison (FOB vs CIF)",
+            "label": lbl("CALCULATED"),
+            "content": (
+                f"{len(bundle.mirror_comparisons)} strict 8-key mirror comparison(s) evaluated; "
+                f"{len(mirror_flagged)} exceed the 10.0% symmetric difference trigger. "
+                "No silent reconciliation or FOB/CIF adjustment is applied."
+            ),
+            "chart_ref": "mirror_gaps",
+            "highlights": [
+                "Formula: 200 * (A - B) / (|A| + |B|)",
+                "Freight/insurance band shown as informational note only.",
+            ],
+        },
+        {
+            "number": 10,
+            "id": "validation_quarantine",
+            "title": "Validation Rules & Quarantine Summary",
+            "label": lbl("OBSERVED"),
+            "content": (
+                f"All 21 validation rules (VR-01..VR-21) executed. "
+                f"{len(bundle.validation_issues)} issue(s) recorded and "
+                f"{len(bundle.quarantine_queue)} row(s) held in quarantine."
+            ),
+            "highlights": [
+                "Annual-vs-months trigger: >= 5.0% (12 complete months only).",
+                "Extreme change triggers: >= 50% MoM / >= 100% YoY on >= $1M.",
+            ],
+        },
+        {
+            "number": 11,
+            "id": "status_completeness",
+            "title": "Non-Numeric States & Missingness Accounting",
+            "label": lbl("OBSERVED"),
+            "content": "All 17 observation_status states remain distinct. True zeros (observed_true_zero) are never collapsed with missing, unreported, confidential, blocked, or source_error records.",
+            "highlights": [
+                "Missing observations are NEVER coerced to 0.",
+                "Confidential/blocked counts remain visible for audit.",
+            ],
+        },
+        {
+            "number": 12,
+            "id": "qualitative_evidence_leads",
+            "title": "Qualitative Industry Commentary & Leads",
+            "label": "INTERPRETATION",
+            "content": (
+                f"{len(qual_sources)} qualitative sources catalogued in strict isolation from numeric trade totals. "
+                f"Blocked sources: {', '.join(blocked_sources) if blocked_sources else 'none'}. "
+                f"Unverified discovery leads: {len(leads)} (excluded from production)."
+            ),
+            "highlights": [
+                "Official X API v2 (qual_x_api_v2) remains BLOCKED until paid tier & X_BEARER_TOKEN approved.",
+                "Moneyrecipe logged strictly as UNVERIFIED_LEAD.",
+            ],
+        },
+        {
+            "number": 13,
+            "id": "risks_caveats_limitations",
+            "title": "Key Caveats, Rights Constraints & Limitations",
+            "label": "ESTIMATED",
+            "content": "Source terms vary independently even under personal non-commercial research classification. Re-exports are excluded from headline direct exports by default, and unspecified-regime reporters carry explicit badges.",
+            "highlights": [
+                "No live API ingestion while Gate 1 remains closed.",
+                "ZH-CN UI toggle gated on maintainer-approved glossary.",
+            ],
+        },
+        {
+            "number": 14,
+            "id": "deferred_modules_next_steps",
+            "title": "Deferred Modules & Recommended Next Actions",
+            "label": "INTERPRETATION",
+            "content": "Company financials, supply-chain capacity, demand context, contract/spot prices, macro/policy, forecasting, and investment opinions remain visibly deferred to Phase 8. Next milestone: Phase 6 reproducible standalone HTML/CSV/JSON exports.",
+            "highlights": [
+                "Local bookmarks, research notes, and Windows Task Scheduler deferred to V1.1.",
+                "Maintainer review required before Gate 1 live pulls.",
+            ],
+        },
+    ]
+
+
+def create_app(
+    *,
+    repo_root: Path | None = None,
+    data_dir: Path | None = None,
+    backups_dir: Path | None = None,
+    frontend_dist_dir: Path | None = None,
+) -> FastAPI:
+    """Create the configured read-only localhost FastAPI application."""
+    root = Path(repo_root) if repo_root else REPO_ROOT
+    resolved_data = Path(data_dir) if data_dir else root / "data"
+    resolved_backups = Path(backups_dir) if backups_dir else root / "backups"
+    resolved_dist = Path(frontend_dist_dir) if frontend_dist_dir else root / "frontend" / "dist"
+    geojson_path = root / "assets" / "geo" / "ne_50m_admin_0_countries.geojson"
+
+    catalog = CatalogReader(root)
+    snapshot_reader = SnapshotReader(resolved_data)
+    job_registry = JobRegistry(resolved_data / "audit" / "refresh_jobs")
+    audit_log = AuditLog(resolved_data / "audit" / "audit_log.jsonl")
+
+    app = FastAPI(
+        title="Global Memory Industry Intelligence API",
+        version="0.1.0",
+        description="Read-only localhost snapshot API (strictly bound to 127.0.0.1:8000).",
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_LOCALHOST_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "Accept"],
+    )
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    def _compute_overview(bundle: SnapshotBundle, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        geo = catalog.load_geography()
+        iso_lookup = _entity_iso3_map(geo)
+
+        export_usd = 0.0
+        import_usd = 0.0
+        total_usd = 0.0
+        reporters_val: dict[str, float] = defaultdict(float)
+        partners_val: dict[str, float] = defaultdict(float)
+        country_map: dict[str, dict[str, Any]] = {}
+        non_mappable_rail: list[dict[str, Any]] = []
+        monthly_trend: dict[str, dict[str, Any]] = defaultdict(
+            lambda: {"period_key": "", "export_usd": 0.0, "import_usd": 0.0, "total_usd": 0.0}
+        )
+        corridors: dict[tuple[str, str, str], dict[str, Any]] = {}
+        status_counts: dict[str, int] = defaultdict(int)
+        periods: set[str] = set()
+
+        for row in rows:
+            st = str(row.get("quality_status") or "missing")
+            status_counts[st] += 1
+            period = str(row.get("period_key") or "")
+            if period:
+                periods.add(period)
+
+            val = _numeric_usd(row)
+            flow = str(row.get("flow_code") or "").lower()
+            rep_name = str(row.get("reporter_name_native") or row.get("reporter_code_native") or "Unknown")
+            rep_code = str(row.get("reporter_code_native") or row.get("reporter_entity_id") or "")
+            par_name = str(row.get("partner_name_native") or row.get("partner_code_native") or "Unknown")
+            par_code = str(row.get("partner_code_native") or row.get("partner_entity_id") or "")
+
+            if val is not None:
+                total_usd += val
+                if flow == "export":
+                    export_usd += val
+                elif flow == "import":
+                    import_usd += val
+
+                if period:
+                    m = monthly_trend[period]
+                    m["period_key"] = period
+                    m["total_usd"] += val
+                    if flow == "export":
+                        m["export_usd"] += val
+                    elif flow == "import":
+                        m["import_usd"] += val
+
+                if val > 0:
+                    reporters_val[rep_name] += val
+                    if not _is_non_mappable(row):
+                        partners_val[par_name] += val
+
+                    # Map choropleth strictly on ADM0_A3 / ISO_A3_EH
+                    rep_info = (
+                        iso_lookup.get(str(row.get("reporter_entity_id") or "").upper())
+                        or iso_lookup.get(rep_code.upper())
+                        or iso_lookup.get(rep_code)
+                    )
+                    if rep_info and rep_info.get("mappable") and rep_info.get("iso3"):
+                        iso3 = str(rep_info["iso3"]).upper()
+                        entry = country_map.setdefault(
+                            iso3,
+                            {
+                                "adm0_a3": iso3,
+                                "name": rep_info["name_en"],
+                                "entity_id": rep_info["entity_id"],
+                                "export_usd": 0.0,
+                                "import_usd": 0.0,
+                                "total_usd": 0.0,
+                                "obs_count": 0,
+                            },
+                        )
+                        entry["total_usd"] += val
+                        if flow == "export":
+                            entry["export_usd"] += val
+                        elif flow == "import":
+                            entry["import_usd"] += val
+                        entry["obs_count"] += 1
+
+                    par_info = (
+                        iso_lookup.get(str(row.get("partner_entity_id") or "").upper())
+                        or iso_lookup.get(par_code.upper())
+                        or iso_lookup.get(par_code)
+                    )
+                    if par_info and par_info.get("mappable") and par_info.get("iso3"):
+                        p_iso3 = str(par_info["iso3"]).upper()
+                        entry = country_map.setdefault(
+                            p_iso3,
+                            {
+                                "adm0_a3": p_iso3,
+                                "name": par_info["name_en"],
+                                "entity_id": par_info["entity_id"],
+                                "export_usd": 0.0,
+                                "import_usd": 0.0,
+                                "total_usd": 0.0,
+                                "obs_count": 0,
+                            },
+                        )
+                        entry["total_usd"] += val
+                        entry["obs_count"] += 1
+
+                if _is_non_mappable(row):
+                    non_mappable_rail.append(
+                        {
+                            "entity_name": par_name,
+                            "entity_code": par_code or str(row.get("partner_entity_id") or ""),
+                            "reporter": rep_name,
+                            "flow_code": flow,
+                            "period_key": period,
+                            "value_usd": round(val, 2),
+                            "status": st,
+                            "reason": "Non-mappable aggregate/confidential bucket — kept out of choropleth polygons.",
+                        }
+                    )
+                else:
+                    ckey = (rep_name, par_name, flow)
+                    c_entry = corridors.setdefault(
+                        ckey,
+                        {
+                            "reporter": rep_name,
+                            "partner": par_name,
+                            "flow_code": flow,
+                            "value_usd": 0.0,
+                            "obs_count": 0,
+                            "periods": set(),
+                        },
+                    )
+                    c_entry["value_usd"] += val
+                    c_entry["obs_count"] += 1
+                    if period:
+                        c_entry["periods"].add(period)
+            elif _is_non_mappable(row):
+                non_mappable_rail.append(
+                    {
+                        "entity_name": par_name,
+                        "entity_code": par_code or str(row.get("partner_entity_id") or ""),
+                        "reporter": rep_name,
+                        "flow_code": flow,
+                        "period_key": period,
+                        "value_usd": None,
+                        "status": st,
+                        "reason": "Non-mappable aggregate/confidential bucket.",
+                    }
+                )
+
+        top_reporters = [
+            {"name": k, "value_usd": round(v, 2)}
+            for k, v in sorted(reporters_val.items(), key=lambda item: item[1], reverse=True)[:10]
+        ]
+        top_partners = [
+            {"name": k, "value_usd": round(v, 2)}
+            for k, v in sorted(partners_val.items(), key=lambda item: item[1], reverse=True)[:10]
+        ]
+        top_corridors = [
+            {
+                "reporter": c["reporter"],
+                "partner": c["partner"],
+                "flow_code": c["flow_code"],
+                "value_usd": round(c["value_usd"], 2),
+                "obs_count": c["obs_count"],
+                "periods": sorted(c["periods"]),
+            }
+            for c in sorted(corridors.values(), key=lambda x: x["value_usd"], reverse=True)[:10]
+        ]
+        hhi_info = _compute_hhi(dict(reporters_val))
+        mirror_triggers = sum(1 for m in bundle.mirror_comparisons if m.get("exceeds_trigger"))
+        deferred = catalog.load_deferred_modules()
+        sorted_periods = sorted(periods)
+
+        return {
+            "snapshot_meta": bundle.banner_meta(),
+            "kpis": {
+                "total_trade_usd": round(total_usd, 2),
+                "export_usd": round(export_usd, 2),
+                "import_usd": round(import_usd, 2),
+                "net_balance_usd": round(export_usd - import_usd, 2),
+                "active_reporters": len(reporters_val),
+                "period_count": len(sorted_periods),
+                "latest_period": sorted_periods[-1] if sorted_periods else None,
+                "observation_count": len(rows),
+                "hhi": hhi_info["hhi"],
+                "hhi_classification": hhi_info["classification"],
+                "top3_share_pct": hhi_info["top3_share_pct"],
+                "mirror_pairs_count": len(bundle.mirror_comparisons),
+                "mirror_triggers_count": mirror_triggers,
+                "validation_issues_count": len(bundle.validation_issues),
+                "quarantine_count": len(bundle.quarantine_queue),
+                "stale_sources_count": len(bundle.manifest.get("stale_sources") or []),
+            },
+            "monthly_trend": [
+                {
+                    "period_key": v["period_key"],
+                    "export_usd": round(v["export_usd"], 2),
+                    "import_usd": round(v["import_usd"], 2),
+                    "total_usd": round(v["total_usd"], 2),
+                }
+                for v in sorted(monthly_trend.values(), key=lambda x: x["period_key"])
+            ],
+            "top_reporters": top_reporters,
+            "top_partners": top_partners,
+            "top_corridors": top_corridors,
+            "country_map_values": sorted(
+                country_map.values(), key=lambda x: x["total_usd"], reverse=True
+            ),
+            "map_join_spec": {
+                "primary_key": "ADM0_A3",
+                "fallback_key": "ISO_A3_EH",
+                "forbidden_key": "ISO_A2",
+            },
+            "non_mappable_rail": non_mappable_rail,
+            "status_counts": dict(status_counts),
+            "alerts": [
+                {
+                    "rule_id": issue.get("rule_id"),
+                    "severity": issue.get("severity"),
+                    "message": issue.get("message"),
+                    "source_id": issue.get("source_id"),
+                }
+                for issue in bundle.validation_issues[:10]
+            ],
+            "deferred_modules": deferred["deferred_modules"],
+        }
+
+    # ------------------------------------------------------------------
+    # API Routes
+    # ------------------------------------------------------------------
+
+    @app.get("/api/health")
+    def api_health() -> dict[str, Any]:
+        app_cfg = catalog.load_app_config()
+        gate = app_cfg.get("gate_status") or {}
+        server = app_cfg.get("server") or {}
+        bundle = snapshot_reader.load_active()
+        return {
+            "status": "ok",
+            "snapshot_id": bundle.snapshot_id,
+            "data_label": bundle.data_label,
+            "is_synthetic": bundle.is_synthetic,
+            "created_ts": bundle.created_ts,
+            "gate_1_approved": bool(gate.get("gate_1_approved", False)),
+            "live_ingestion_enabled": bool(gate.get("live_ingestion_enabled", False)),
+            "server_bind": f"{server.get('host', DEFAULT_HOST)}:{server.get('port', DEFAULT_PORT)}",
+            "frontend_built": (resolved_dist / "index.html").is_file(),
+        }
+
+    @app.get("/api/overview")
+    def api_overview() -> dict[str, Any]:
+        bundle = snapshot_reader.load_active()
+        rows = snapshot_reader.merged_observations(bundle)
+        return _compute_overview(bundle, rows)
+
+    @app.get("/api/trade")
+    def api_trade(
+        date_from: str | None = Query(default=None),
+        date_to: str | None = Query(default=None),
+        reporter: str | None = Query(default=None),
+        partner: str | None = Query(default=None),
+        flow: str | None = Query(default=None),
+        hs_code: str | None = Query(default=None),
+        product_group: str | None = Query(default=None),
+        source_id: str | None = Query(default=None),
+        valuation_basis: str | None = Query(default=None),
+        status: str | None = Query(default=None),
+        search: str | None = Query(default=None),
+        include_reexports: bool = Query(default=True),
+        sort_by: str = Query(default="period_key"),
+        sort_dir: str = Query(default="desc"),
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=50, ge=1, le=500),
+    ) -> dict[str, Any]:
+        bundle = snapshot_reader.load_active()
+        all_rows = snapshot_reader.merged_observations(bundle)
+
+        filtered = _apply_trade_filters(
+            all_rows,
+            date_from=date_from,
+            date_to=date_to,
+            reporter=reporter,
+            partner=partner,
+            flow=flow,
+            hs_code=hs_code,
+            product_group=product_group,
+            source_id=source_id,
+            valuation_basis=valuation_basis,
+            status=status,
+            search=search,
+            include_reexports=include_reexports,
+        )
+
+        allowed_sorts = {
+            "period_key",
+            "reporter_name_native",
+            "partner_name_native",
+            "flow_code",
+            "product_code_native",
+            "canonical_usd_value",
+            "native_value",
+            "implied_unit_value_usd",
+            "valuation_basis",
+            "quality_status",
+            "source_id",
+        }
+        sort_key = sort_by if sort_by in allowed_sorts else "period_key"
+        reverse = sort_dir.lower() != "asc"
+
+        def _sort_val(item: dict[str, Any]) -> tuple[int, Any]:
+            val = item.get(sort_key)
+            if val is None:
+                return (1, "")
+            if isinstance(val, (int, float)):
+                return (0, float(val))
+            return (0, str(val).lower())
+
+        sorted_rows = sorted(filtered, key=_sort_val, reverse=reverse)
+        total_count = len(sorted_rows)
+        start = (page - 1) * page_size
+        page_rows = sorted_rows[start : start + page_size]
+
+        # Aggregations on filtered dataset
+        rep_totals: dict[str, float] = defaultdict(float)
+        partner_totals: dict[str, float] = defaultdict(float)
+        comp_totals: dict[str, float] = defaultdict(float)
+        corridor_matrix_map: dict[tuple[str, str], float] = defaultdict(float)
+        small_mult_map: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+        all_periods_set: set[str] = set()
+
+        for row in filtered:
+            val = _numeric_usd(row)
+            if val is None:
+                continue
+            rep = str(row.get("reporter_name_native") or row.get("reporter_code_native") or "Unknown")
+            par = str(row.get("partner_name_native") or row.get("partner_code_native") or "Unknown")
+            period = str(row.get("period_key") or "")
+            if period:
+                all_periods_set.add(period)
+            if val > 0:
+                rep_totals[rep] += val
+                if not _is_non_mappable(row):
+                    partner_totals[par] += val
+                comp_totals[_product_group_label(row)] += val
+                corridor_matrix_map[(rep, par)] += val
+                if period:
+                    small_mult_map[rep][period] += val
+
+        sorted_periods = sorted(all_periods_set)
+        rankings = [
+            {"entity": k, "value_usd": round(v, 2)}
+            for k, v in sorted(rep_totals.items(), key=lambda x: x[1], reverse=True)
+        ]
+        partner_rankings = [
+            {"entity": k, "value_usd": round(v, 2)}
+            for k, v in sorted(partner_totals.items(), key=lambda x: x[1], reverse=True)
+        ]
+        small_multiples = [
+            {
+                "entity": rep,
+                "series": [
+                    {"period_key": p, "value_usd": round(small_mult_map[rep].get(p, 0.0), 2)}
+                    for p in sorted_periods
+                ],
+            }
+            for rep, _ in sorted(rep_totals.items(), key=lambda x: x[1], reverse=True)[:8]
+        ]
+        corridor_matrix = {
+            "reporters": sorted({k[0] for k in corridor_matrix_map}),
+            "partners": sorted({k[1] for k in corridor_matrix_map}),
+            "cells": [
+                {"reporter": k[0], "partner": k[1], "value_usd": round(v, 2)}
+                for k, v in corridor_matrix_map.items()
+            ],
+        }
+        composition = [
+            {"product_group": k, "value_usd": round(v, 2)}
+            for k, v in sorted(comp_totals.items(), key=lambda x: x[1], reverse=True)
+        ]
+
+        # Facets from full unfiltered snapshot so users can always switch filters
+        facets = {
+            "reporters": sorted(
+                {
+                    str(r.get("reporter_name_native") or r.get("reporter_code_native"))
+                    for r in all_rows
+                    if r.get("reporter_name_native") or r.get("reporter_code_native")
+                }
+            ),
+            "partners": sorted(
+                {
+                    str(r.get("partner_name_native") or r.get("partner_code_native"))
+                    for r in all_rows
+                    if r.get("partner_name_native") or r.get("partner_code_native")
+                }
+            ),
+            "flows": sorted({str(r.get("flow_code")) for r in all_rows if r.get("flow_code")}),
+            "hs_codes": sorted(
+                {str(r.get("product_code_native")) for r in all_rows if r.get("product_code_native")}
+            ),
+            "product_groups": ["Memory ICs (HS 854232)", "SSD (HS 852351)", "DRAM", "NAND"],
+            "source_ids": sorted({str(r.get("source_id")) for r in all_rows if r.get("source_id")}),
+            "valuation_bases": sorted(
+                {str(r.get("valuation_basis")) for r in all_rows if r.get("valuation_basis")}
+            ),
+            "statuses": sorted(
+                {str(r.get("quality_status")) for r in all_rows if r.get("quality_status")}
+            ),
+            "periods": sorted({str(r.get("period_key")) for r in all_rows if r.get("period_key")}),
+        }
+
+        active_filters = {
+            k: v
+            for k, v in {
+                "date_from": date_from,
+                "date_to": date_to,
+                "reporter": reporter,
+                "partner": partner,
+                "flow": flow,
+                "hs_code": hs_code,
+                "product_group": product_group,
+                "source_id": source_id,
+                "valuation_basis": valuation_basis,
+                "status": status,
+                "search": search,
+            }.items()
+            if v is not None and str(v).strip() != ""
+        }
+
+        return {
+            "snapshot_meta": bundle.banner_meta(),
+            "rows": page_rows,
+            "total_count": total_count,
+            "page": page,
+            "page_size": page_size,
+            "sort_by": sort_key,
+            "sort_dir": "desc" if reverse else "asc",
+            "active_filters": active_filters,
+            "facets": facets,
+            "aggregations": {
+                "rankings": rankings,
+                "partner_rankings": partner_rankings,
+                "small_multiples": small_multiples,
+                "corridor_matrix": corridor_matrix,
+                "composition": composition,
+                "hhi": _compute_hhi(dict(partner_totals if partner_totals else rep_totals)),
+            },
+        }
+
+    @app.get("/api/mirror")
+    def api_mirror(
+        discrepancy_only: bool = Query(default=False),
+        period: str | None = Query(default=None),
+        search: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        bundle = snapshot_reader.load_active()
+        pairs = list(bundle.mirror_comparisons)
+        if discrepancy_only:
+            pairs = [p for p in pairs if bool(p.get("exceeds_trigger"))]
+        if period and period.strip():
+            pairs = [p for p in pairs if str(p.get("period_key") or "") == period.strip()]
+        if search and search.strip():
+            q = search.strip().lower()
+            pairs = [
+                p
+                for p in pairs
+                if q in " ".join(
+                    str(p.get(k) or "")
+                    for k in (
+                        "reporter_entity_id",
+                        "partner_entity_id",
+                        "product_equivalence_key",
+                        "compatibility_status",
+                        "caveats",
+                    )
+                ).lower()
+            ]
+        flagged_count = sum(1 for p in bundle.mirror_comparisons if bool(p.get("exceeds_trigger")))
+        return {
+            "snapshot_meta": bundle.banner_meta(),
+            "pairs": pairs,
+            "total_count": len(pairs),
+            "all_pairs_count": len(bundle.mirror_comparisons),
+            "flagged_count": flagged_count,
+            "trigger_threshold_pct": 10.0,
+            "reconciliation_policy": (
+                "No silent reconciliation or FOB/CIF adjustment is applied. "
+                "Reporter (typically FOB) and partner (typically CIF) bases remain explicitly separated."
+            ),
+            "freight_insurance_note": (
+                "Typical ocean/air freight and insurance reference bands (approx. 2%–8% of FOB) "
+                "are shown as informational context only and are NEVER subtracted from observed values."
+            ),
+        }
+
+    @app.get("/api/evidence")
+    def api_evidence() -> dict[str, Any]:
+        bundle = snapshot_reader.load_active()
+        all_sources = catalog.load_sources()
+        qual_sources = [s for s in all_sources if s.get("module") == "qualitative"]
+        leads = catalog.load_discovery_leads()
+        return {
+            "snapshot_meta": bundle.banner_meta(),
+            "qualitative_sources": qual_sources,
+            "catalog_sources": all_sources,
+            "leads": leads,
+            "qualitative_items": bundle.qualitative_items,
+            "isolation_policy": (
+                "Qualitative commentary and UNVERIFIED_LEAD items are strictly isolated from "
+                "numeric trade totals, rankings, HHI, and mirror comparisons."
+            ),
+        }
+
+    @app.get("/api/methodology")
+    def api_methodology() -> dict[str, Any]:
+        bundle = snapshot_reader.load_active()
+        app_cfg = catalog.load_app_config()
+        all_sources = catalog.load_sources()
+        rights_summary: dict[str, int] = defaultdict(int)
+        for src in all_sources:
+            rights_summary[str(src.get("rights_decision") or "pending_review")] += 1
+        return {
+            "snapshot_meta": bundle.banner_meta(),
+            "formulas": catalog.load_formulas(),
+            "validation_rules": catalog.load_validation_rules(),
+            "validation_thresholds": app_cfg.get("validation_thresholds") or {},
+            "glossary": catalog.load_glossary(),
+            "product_taxonomy": catalog.load_taxonomy(),
+            "geography": catalog.load_geography(),
+            "rights_summary": {
+                "total_sources": len(all_sources),
+                "by_decision": dict(rights_summary),
+                "blocked_count": sum(1 for s in all_sources if s.get("status") == "blocked"),
+            },
+            "deferred_modules": catalog.load_deferred_modules(),
+            "data_dictionary_summary": {
+                "native_fields_count": 43,
+                "observation_status_states": 17,
+                "mirror_join_keys": 8,
+                "validation_rules_count": 21,
+                "reference_doc": "docs/03_data_dictionary.md",
+            },
+        }
+
+    @app.get("/api/briefing")
+    def api_briefing() -> dict[str, Any]:
+        bundle = snapshot_reader.load_active()
+        rows = snapshot_reader.merged_observations(bundle)
+        overview_data = _compute_overview(bundle, rows)
+        sections = _build_briefing_sections(bundle, rows, catalog, overview_data)
+        return {
+            "snapshot_meta": bundle.banner_meta(),
+            "title": "Global Memory Industry Intelligence — Executive Briefing",
+            "sections": sections,
+            "section_count": len(sections),
+            "charts": {
+                "monthly_trend": overview_data["monthly_trend"],
+                "top_reporters": overview_data["top_reporters"],
+                "top_corridors": overview_data["top_corridors"],
+                "mirror_gaps": [
+                    {
+                        "pair": f"{m.get('reporter_entity_id')}→{m.get('partner_entity_id')}",
+                        "period_key": m.get("period_key"),
+                        "sym_pct_diff": m.get("sym_pct_diff"),
+                        "exceeds_trigger": bool(m.get("exceeds_trigger")),
+                    }
+                    for m in bundle.mirror_comparisons
+                ],
+            },
+        }
+
+    @app.get("/api/operator/snapshots")
+    def api_operator_snapshots() -> dict[str, Any]:
+        snaps = snapshot_reader.list_snapshots()
+        last_good = snapshot_reader.get_last_good_id()
+        app_cfg = catalog.load_app_config()
+        cap_gb = float((app_cfg.get("retention") or {}).get("disk_warning_cap_gb", 10))
+        disk_bytes = _directory_size_bytes(resolved_data)
+        return {
+            "last_good_snapshot_id": last_good,
+            "snapshots": snaps,
+            "count": len(snaps),
+            "disk_usage_bytes": disk_bytes,
+            "disk_warning_cap_gb": cap_gb,
+            "disk_warning": disk_bytes >= cap_gb * (1024**3),
+        }
+
+    @app.get("/api/operator/quarantine")
+    def api_operator_quarantine() -> dict[str, Any]:
+        bundle = snapshot_reader.load_active()
+        return {
+            "snapshot_meta": bundle.banner_meta(),
+            "quarantine_queue": bundle.quarantine_queue,
+            "validation_issues": bundle.validation_issues,
+            "quarantine_count": len(bundle.quarantine_queue),
+            "issues_count": len(bundle.validation_issues),
+        }
+
+    @app.get("/api/operator/audit")
+    def api_operator_audit(limit: int = Query(default=100, ge=1, le=1000)) -> dict[str, Any]:
+        entries = audit_log.read_events()
+        valid, errors = audit_log.verify_chain()
+        return {
+            "entries": list(reversed(entries[-limit:])),
+            "total_entries": len(entries),
+            "integrity": {
+                "valid": valid,
+                "checked_count": len(entries),
+                "errors": errors,
+            },
+        }
+
+    @app.get("/api/operator/sources")
+    def api_operator_sources() -> dict[str, Any]:
+        app_cfg = catalog.load_app_config()
+        gate = app_cfg.get("gate_status") or {}
+        sources = catalog.load_sources()
+        bundle = snapshot_reader.load_active()
+        stale_set = set(bundle.manifest.get("stale_sources") or [])
+        enriched = [{**s, "is_stale": s["source_id"] in stale_set} for s in sources]
+        return {
+            "gate_1_approved": bool(gate.get("gate_1_approved", False)),
+            "live_ingestion_enabled": bool(gate.get("live_ingestion_enabled", False)),
+            "total_count": len(enriched),
+            "blocked_count": sum(1 for s in enriched if s.get("status") == "blocked"),
+            "sources": enriched,
+        }
+
+    @app.post("/api/operator/refresh", status_code=202)
+    def api_operator_refresh(payload: RefreshRequest) -> dict[str, Any]:
+        app_cfg = catalog.load_app_config()
+        gate = app_cfg.get("gate_status") or {}
+        gate_1_approved = bool(gate.get("gate_1_approved", False))
+        live_enabled = bool(gate.get("live_ingestion_enabled", False))
+
+        if not payload.synthetic_fixtures and (not gate_1_approved or not live_enabled):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "Gate 1 guard active: live API refresh is blocked until maintainer approves Gate 1 "
+                    "and sets gate_1_approved=true and live_ingestion_enabled=true in config/app.yaml. "
+                    "Pass synthetic_fixtures=true for safe offline demo refresh."
+                ),
+            )
+
+        orchestrator = RefreshOrchestrator(
+            data_dir=resolved_data,
+            backups_dir=resolved_backups,
+            config_path=root / "config" / "app.yaml",
+            fixtures_dir=root / "tests" / "fixtures",
+            job_registry=job_registry,
+        )
+        jid = f"job_{uuid.uuid4().hex[:12]}"
+        initial_job = JobStatus(
+            job_id=jid,
+            status="queued",
+            is_synthetic=payload.synthetic_fixtures,
+        )
+        job_registry.register(initial_job)
+
+        def _worker() -> None:
+            try:
+                orchestrator.run_refresh(
+                    synthetic_fixtures=payload.synthetic_fixtures,
+                    sources=payload.sources,
+                    actor="api_operator",
+                    job_id=jid,
+                )
+            finally:
+                snapshot_reader.invalidate()
+
+        thread = threading.Thread(target=_worker, name=f"refresh-{jid}", daemon=True)
+        thread.start()
+
+        return {
+            "accepted": True,
+            "job_id": jid,
+            "status": initial_job.status,
+            "is_synthetic": initial_job.is_synthetic,
+            "poll_url": f"/api/operator/refresh/{jid}",
+        }
+
+    @app.get("/api/operator/refresh/{job_id}")
+    def api_operator_refresh_status(job_id: str) -> dict[str, Any]:
+        if not _JOB_ID_RE.match(job_id):
+            raise HTTPException(status_code=400, detail=f"Invalid job_id format: {job_id!r}")
+        job = job_registry.get(job_id)
+        if job is not None:
+            return job.to_dict()
+        # Fallback to persisted JSON status file on disk (safe basename only)
+        status_file = (resolved_data / "audit" / "refresh_jobs" / f"{job_id}.json").resolve()
+        jobs_root = (resolved_data / "audit" / "refresh_jobs").resolve()
+        if status_file.is_relative_to(jobs_root) and status_file.is_file():
+            return json.loads(status_file.read_text(encoding="utf-8"))
+        raise HTTPException(status_code=404, detail=f"Refresh job not found: {job_id}")
+
+    @app.get("/api/geo/world")
+    def api_geo_world() -> Response:
+        if not geojson_path.is_file():
+            raise HTTPException(status_code=404, detail="Natural Earth GeoJSON asset not found")
+        return FileResponse(
+            path=geojson_path,
+            media_type="application/geo+json",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    # ------------------------------------------------------------------
+    # Static frontend & SPA fallback
+    # ------------------------------------------------------------------
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str) -> Response:
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API endpoint not found")
+
+        dist_root = resolved_dist.resolve()
+        index_html = dist_root / "index.html"
+
+        if full_path and full_path != "/":
+            if "\x00" in full_path or ".." in Path(full_path.replace("\\", "/")).parts:
+                raise HTTPException(status_code=400, detail="Invalid path")
+            candidate = (dist_root / full_path).resolve()
+            if not candidate.is_relative_to(dist_root):
+                raise HTTPException(status_code=400, detail="Invalid path")
+            if candidate.is_file():
+                return FileResponse(candidate)
+
+        if index_html.is_file():
+            return FileResponse(index_html, media_type="text/html; charset=utf-8")
+
+        return HTMLResponse(
+            content=(
+                "<html><body style='font-family:system-ui;padding:2rem'>"
+                "<h1>Global Memory Industry Intelligence API</h1>"
+                "<p>Frontend bundle (<code>frontend/dist/index.html</code>) not built yet. "
+                "API is live at <code>/api/health</code>.</p>"
+                "</body></html>"
+            ),
+            status_code=200,
+        )
+
+    return app
+
+
+app = create_app()
+
+
+def main() -> None:
+    """Run the localhost-only FastAPI server bound strictly to 127.0.0.1:8000."""
+    uvicorn.run(
+        "memory_intel.api.app:app",
+        host=DEFAULT_HOST,
+        port=DEFAULT_PORT,
+        reload=False,
+    )
+
+
+if __name__ == "__main__":
+    main()
