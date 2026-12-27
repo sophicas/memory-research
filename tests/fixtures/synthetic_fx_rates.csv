@@ -1,0 +1,6 @@
+currency,period_key,frequency,usd_per_native,fx_source,publication_date,vintage_id,is_synthetic,data_label,notes
+EUR,2025-10,M,1.08000000,ECB,2025-11-05,v_synth_fx_01,true,SYNTHETIC,"[SYNTHETIC] Test fixture FX rate — not real market data"
+EUR,2025-11,M,1.08500000,ECB,2025-12-05,v_synth_fx_01,true,SYNTHETIC,"[SYNTHETIC] Test fixture FX rate — not real market data"
+EUR,2025-11,M,1.08400000,BIS,2025-12-10,v_synth_fx_01,true,SYNTHETIC,"[SYNTHETIC] BIS fallback rate (ECB takes precedence)"
+TWD,2025-11,M,0.03100000,BIS,2025-12-10,v_synth_fx_01,true,SYNTHETIC,"[SYNTHETIC] BIS-only currency test fixture"
+KRW,2025-10,M,0.00073000,BIS,2025-11-10,v_synth_fx_01,true,SYNTHETIC,"[SYNTHETIC] Prior month only — must NOT be carried forward to 2025-11"
