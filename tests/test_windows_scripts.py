@@ -35,6 +35,8 @@ def test_setup_ps1_is_zero_admin_py312_and_preserves_env() -> None:
     assert "requirements.txt" in content
     assert "frontend\\dist\\index.html" in content
     assert "build-demo-snapshot" in content
+    assert 'data\\snapshots\\last_good.pointer' in content
+    assert 'data\\snapshots\\current.pointer' not in content
     # Must guard .env creation so existing .env is never overwritten
     assert re.search(r"if\s*\(\s*-not\s*\(\s*Test-Path[^\n]*\$EnvTarget", content)
     assert "-Force:$false" in content

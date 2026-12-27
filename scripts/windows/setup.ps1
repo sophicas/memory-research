@@ -83,7 +83,7 @@ if (-not (Test-Path -LiteralPath $DistIndex)) {
 Write-Host "Verified pre-built UI bundle: $DistIndex"
 
 # 6. Build demo synthetic snapshot if no active snapshot exists yet
-$SnapshotPointer = Join-Path $RepoRoot "data\snapshots\current.pointer"
+$SnapshotPointer = Join-Path $RepoRoot "data\snapshots\last_good.pointer"
 if (-not (Test-Path -LiteralPath $SnapshotPointer)) {
     Write-Host "No active snapshot found. Building SYNTHETIC demo snapshot offline..."
     $CliScript = Join-Path $RepoRoot "scripts\cli.py"

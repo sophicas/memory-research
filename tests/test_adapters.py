@@ -662,7 +662,6 @@ def test_national_trade_stubs_are_registered_and_guard_live_fetches() -> None:
     stub_expectations = [
         ("trade_tw_customs", TaiwanCustomsAdapter, NotImplementedError),
         ("trade_cn_gacc", ChinaGACCAdapter, BlockedSourceError),
-        ("trade_hk_csd", HongKongCensusAdapter, NotImplementedError),
     ]
     for source_id, cls, exc_type in stub_expectations:
         adapter = registry.create_adapter(
@@ -673,6 +672,13 @@ def test_national_trade_stubs_are_registered_and_guard_live_fetches() -> None:
         assert isinstance(adapter, cls)
         with pytest.raises(exc_type):
             adapter.fetch("2026-12")
+
+    hk = registry.create_adapter("trade_hk_csd", synthetic_mode=True)
+    assert isinstance(hk, HongKongCensusAdapter)
+    result = hk.parse(
+        b'{"header":{"status":{"code":0}},"dataSet":[]}'
+    )
+    assert result == []
 
     # Offline CSV fixture parsing works on stub.
     tw = registry.create_adapter("trade_tw_customs", synthetic_mode=True)

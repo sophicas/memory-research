@@ -269,14 +269,18 @@ class DuckDBStorageBackend(StorageBackend):
         tbl = _validate_table_name(table_name)
         arrow_table = _rows_to_arrow_table(tbl, rows)
         tmp_view = f"__tmp_{tbl}"
+        # DuckDB 2.x keeps a relation handle on the connection after some DDL
+        # calls. Consume a trivial result before registering the next Arrow
+        # relation so repeated writes remain compatible with 1.x and 2.x.
+        self._conn.execute("SELECT 1").fetchall()
         self._conn.register(tmp_view, arrow_table)
         try:
             if overwrite or not self.table_exists(tbl):
                 self._conn.execute(
                     f'CREATE OR REPLACE TABLE "{tbl}" AS SELECT * FROM "{tmp_view}"'
-                )
+                ).fetchall()
             else:
-                self._conn.execute(f'INSERT INTO "{tbl}" SELECT * FROM "{tmp_view}"')
+                self._conn.execute(f'INSERT INTO "{tbl}" SELECT * FROM "{tmp_view}"').fetchall()
         finally:
             self._conn.unregister(tmp_view)
         return len(rows)

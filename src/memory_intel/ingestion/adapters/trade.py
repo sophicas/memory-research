@@ -707,14 +707,153 @@ class ChinaGACCAdapter(_PendingTradeAdapterStub):
         )
 
 
-class HongKongCensusAdapter(_PendingTradeAdapterStub):
-    """Hong Kong Census & Statistics Dept (C&SD) stub."""
+class HongKongCensusAdapter(BaseSourceAdapter):
+    """Hong Kong C&SD Trade-IDDS JSON API adapter.
+
+    Trade-IDDS documents trade types separately: imports (1), domestic exports
+    (2), re-exports (3), total exports (4), and total trade (5). The adapter
+    keeps the requested type in every record and never combines domestic exports
+    with re-exports. Value responses are reported by the API in HK$'000.
+    """
 
     source_id = "trade_hk_csd"
-    requires_api_key_env = None
+    base_url = "https://tradeidds.censtatd.gov.hk/api/get"
     default_ext = "json"
-    auth_status_note = "None (public open data portal)"
-    format_status_note = "DATA.GOV.HK JSON/CSV — re-exports kept strictly separate"
+
+    def build_request(
+        self,
+        *,
+        period_start: str,
+        period_end: str,
+        trade_type: str | int,
+        statistic: str = "VCm",
+        frequency: str = "M",
+        codeclass: str | None = "HKHS6",
+        code: str | None = None,
+        partner_class: str | None = None,
+        partner: str | None = None,
+    ) -> tuple[str, dict[str, str], dict[str, str]]:
+        freq = frequency.strip().upper()
+        if freq not in {"M", "A"}:
+            raise ValueError("Trade-IDDS frequency must be M or A.")
+        if freq == "M":
+            _parse_yymm(period_start, "period_start")
+            _parse_yymm(period_end, "period_end")
+        elif any(len(str(v).strip()) != 4 or not str(v).strip().isdigit() for v in (period_start, period_end)):
+            raise ValueError("Annual Trade-IDDS periods must use YYYY format.")
+        start, end = str(period_start).strip(), str(period_end).strip()
+        if start > end:
+            raise ValueError("period_end must be >= period_start.")
+        stat = statistic.strip()
+        if stat not in {"VCm", "QCm", "VCy", "QCy"}:
+            raise ValueError("Trade-IDDS statistic must be VCm, QCm, VCy, or QCy.")
+        if freq == "M" and stat[-1].lower() != "m":
+            raise ValueError("Monthly Trade-IDDS requests require a monthly statistic.")
+        if freq == "A" and stat[-1].lower() != "y":
+            raise ValueError("Annual Trade-IDDS requests require an annual statistic.")
+        ttype = str(trade_type).strip().upper()
+        if ttype not in {"1", "2", "3", "4", "5", "ALL"}:
+            raise ValueError("Trade-IDDS trade_type must be 1, 2, 3, 4, 5, or ALL.")
+        params = {
+            "lang": "EN",
+            "sv": stat,
+            "freq": freq,
+            "period": f"{start},{end}",
+            "ttype": ttype,
+        }
+        if codeclass:
+            params["codeclass"] = codeclass.strip().upper()
+        if code:
+            params["code"] = code.strip()
+        if partner_class:
+            if partner_class.strip().upper() not in {"R", "C"}:
+                raise ValueError("Trade-IDDS partner class must be R or C.")
+            params["ccclass"] = partner_class.strip().upper()
+        if partner:
+            params["cc"] = partner.strip().upper()
+        return self.base_url, params, {"Accept": "application/json"}
+
+    def fetch(
+        self,
+        vintage: str,
+        *,
+        period_start: str,
+        period_end: str,
+        trade_type: str | int,
+        statistic: str = "VCm",
+        frequency: str = "M",
+        codeclass: str | None = "HKHS6",
+        code: str | None = None,
+        partner_class: str | None = None,
+        partner: str | None = None,
+        **kwargs: Any,
+    ) -> FetchResult:
+        url, params, headers = self.build_request(
+            period_start=period_start,
+            period_end=period_end,
+            trade_type=trade_type,
+            statistic=statistic,
+            frequency=frequency,
+            codeclass=codeclass,
+            code=code,
+            partner_class=partner_class,
+            partner=partner,
+        )
+        response = self._http_get(url, params=params, headers=headers)
+        records = self.parse(response.content)
+        return FetchResult(
+            source_id=self.config.source_id,
+            vintage=vintage,
+            url=url,
+            params=params,
+            http_status=response.status_code,
+            content_type=response.headers.get("Content-Type"),
+            body=response.content,
+            retrieved_at=utc_now_rfc3339(),
+            is_synthetic=self.is_mocked_or_synthetic,
+            records=records,
+        )
+
+    def parse(self, raw_bytes: bytes, **kwargs: Any) -> list[dict[str, Any]]:
+        payload = _parse_json_bytes(self.config.source_id, raw_bytes)
+        if not isinstance(payload, dict):
+            raise AdapterFetchError(self.config.source_id, "Unexpected Trade-IDDS JSON envelope.")
+        status = ((payload.get("header") or {}).get("status") or {})
+        status_code = status.get("code")
+        if str(status_code) != "0":
+            raise AdapterFetchError(
+                self.config.source_id,
+                f"Trade-IDDS error {status_code}: {status.get('description', '')}",
+            )
+        dataset = payload.get("dataSet") or []
+        if not isinstance(dataset, list):
+            raise AdapterFetchError(self.config.source_id, "Trade-IDDS dataSet is not a list.")
+        records: list[dict[str, Any]] = []
+        for item in dataset:
+            if not isinstance(item, dict):
+                continue
+            unit = str(item.get("unitEN") or "").strip()
+            records.append(
+                {
+                    "source_id": self.config.source_id,
+                    "reporter": "HKG",
+                    "period_native": str(item.get("period") or "").strip(),
+                    "frequency": str(item.get("freq") or "").strip(),
+                    "trade_type_native": item.get("ttype"),
+                    "trade_type_desc_native": item.get("ttypeDescEN"),
+                    "partner_code_native": item.get("cc"),
+                    "partner_name_native": item.get("ccDescEN"),
+                    "product_code_native": item.get("code"),
+                    "statistic_native": item.get("sv"),
+                    "statistic_desc_native": item.get("svDescEN"),
+                    "value": _parse_optional_number(item.get("figure")),
+                    "currency": "HKD" if "HK$" in unit else None,
+                    "value_unit": unit,
+                    "value_scale": 1000 if "'000" in unit or "'000" in unit.replace(" ", "") else 1,
+                    "re_export_indicator": str(item.get("ttype")) == "3",
+                }
+            )
+        return records
 
 
 class SingaporeStatAdapter(BaseSourceAdapter):
