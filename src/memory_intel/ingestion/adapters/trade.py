@@ -463,11 +463,150 @@ class HongKongCensusAdapter(_PendingTradeAdapterStub):
     format_status_note = "DATA.GOV.HK JSON/CSV — re-exports kept strictly separate"
 
 
-class SingaporeStatAdapter(_PendingTradeAdapterStub):
-    """Singapore Department of Statistics (SingStat) Table Builder stub."""
+class SingaporeStatAdapter(BaseSourceAdapter):
+    """Singapore Department of Statistics (SingStat) Table Builder REST adapter.
+
+    Supports Detailed Merchandise Trade tables:
+      - ``T010001``: Value (Thousand SGD, confirmed from live ``unitMeasurement``)
+      - ``T010002``: Quantity
+
+    Keeps ``DOMESTIC EXPORTS`` and ``RE-EXPORTS`` strictly separate and supports
+    cursor pagination (``isMore`` / ``nextCursor``, max 5,000 rows/call, 100 calls/min/IP).
+    """
 
     source_id = "trade_sg_singstat"
-    requires_api_key_env = None
+    base_url = "https://tablebuilder.singstat.gov.sg/api/table/tabledata"
     default_ext = "json"
-    auth_status_note = "None (public SingStat Table Builder API)"
-    format_status_note = "JSON REST API — NODX vs re-exports kept strictly separate"
+    default_resource_id = "T010001"
+
+    def build_request(
+        self,
+        *,
+        resource_id: str | None = None,
+        time_filter: str = "2025 Nov",
+        limit: int = 5000,
+        cursor: str | None = None,
+    ) -> tuple[str, dict[str, Any], dict[str, str]]:
+        if not 1 <= limit <= 5000:
+            raise ValueError("SingStat Table Builder limit must be between 1 and 5000.")
+        table_id = (resource_id or self.default_resource_id).strip()
+        url = f"{self.base_url}/{table_id}"
+        params: dict[str, Any] = {
+            "timeFilter": time_filter,
+            "limit": limit,
+        }
+        if cursor:
+            params["cursor"] = cursor
+        return url, params, {"Accept": "application/json"}
+
+    def fetch(
+        self,
+        vintage: str,
+        *,
+        resource_id: str | None = None,
+        time_filter: str = "2025 Nov",
+        limit: int = 5000,
+        cursor: str | None = None,
+        hs_prefixes: tuple[str, ...] | None = None,
+        **kwargs: Any,
+    ) -> FetchResult:
+        url, params, headers = self.build_request(
+            resource_id=resource_id,
+            time_filter=time_filter,
+            limit=limit,
+            cursor=cursor,
+        )
+        response = self._http_get(url, params=params, headers=headers)
+        records = self.parse(response.content, hs_prefixes=hs_prefixes)
+        return FetchResult(
+            source_id=self.config.source_id,
+            vintage=vintage,
+            url=url,
+            params=params,
+            http_status=response.status_code,
+            content_type=response.headers.get("Content-Type"),
+            body=response.content,
+            retrieved_at=utc_now_rfc3339(),
+            is_synthetic=self.is_mocked_or_synthetic,
+            records=records,
+        )
+
+    @staticmethod
+    def _extract_hs_code(raw: Any) -> str:
+        text = str(raw or "").strip()
+        if not text:
+            return ""
+        return text.split("-", 1)[0].strip().replace(" ", "")
+
+    @staticmethod
+    def _parse_value(raw: Any) -> float | None:
+        if raw is None:
+            return None
+        text = str(raw).strip()
+        if not text or text.lower() in {"na", "n.a.", "-", "--", "nil", "null"}:
+            return None
+        try:
+            return float(text.replace(",", ""))
+        except ValueError:
+            return None
+
+    def parse(
+        self,
+        raw_bytes: bytes,
+        *,
+        hs_prefixes: tuple[str, ...] | None = None,
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
+        payload = json.loads(raw_bytes.decode("utf-8-sig"))
+        if not isinstance(payload, dict) or not isinstance(payload.get("Data"), dict):
+            raise AdapterFetchError(
+                self.config.source_id,
+                "Unexpected SingStat Table Builder JSON envelope (missing 'Data' object).",
+            )
+        data = payload["Data"]
+        unit_measurement = str(data.get("unitMeasurement") or "").strip()
+        table_id = str(data.get("id") or "").strip()
+        is_more = bool(data.get("isMore", False))
+        next_cursor = data.get("nextCursor")
+        rows = data.get("rows") or []
+        if not isinstance(rows, list):
+            raise AdapterFetchError(
+                self.config.source_id,
+                "Unexpected SingStat Table Builder payload ('Data.rows' is not a list).",
+            )
+
+        prefixes = tuple(p.strip().replace(" ", "") for p in hs_prefixes) if hs_prefixes else None
+        records: list[dict[str, Any]] = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            hs8 = self._extract_hs_code(row.get("hs8Products"))
+            hs6 = self._extract_hs_code(row.get("hs6Products"))
+            hs4 = self._extract_hs_code(row.get("hs4Products"))
+            hs2 = self._extract_hs_code(row.get("hs2Products"))
+            product_code = hs8 or hs6 or hs4 or hs2
+            if prefixes and not any(product_code.startswith(p) for p in prefixes):
+                continue
+
+            trade_type = str(row.get("tradeType") or "").strip().upper()
+            is_re_export = "RE-EXPORT" in trade_type or "REEXPORT" in trade_type
+            records.append(
+                {
+                    "source_id": self.config.source_id,
+                    "table_id": table_id,
+                    "reporter": "SGP",
+                    "partner_name_native": str(row.get("market") or "").strip(),
+                    "trade_type_native": trade_type,
+                    "re_export_indicator": is_re_export,
+                    "product_code_native": product_code,
+                    "hs8_native": str(row.get("hs8Products") or "").strip(),
+                    "hs6_native": str(row.get("hs6Products") or "").strip(),
+                    "period_native": str(row.get("period") or "").strip(),
+                    "value": self._parse_value(row.get("value")),
+                    "unit_measurement": unit_measurement,
+                    "currency": "SGD" if table_id.upper() == "T010001" else None,
+                    "is_more": is_more,
+                    "next_cursor": next_cursor,
+                }
+            )
+        return records
