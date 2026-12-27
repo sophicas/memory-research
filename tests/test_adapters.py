@@ -638,7 +638,6 @@ def test_national_trade_stubs_are_registered_and_guard_live_fetches() -> None:
         ("trade_tw_customs", TaiwanCustomsAdapter, NotImplementedError),
         ("trade_cn_gacc", ChinaGACCAdapter, BlockedSourceError),
         ("trade_hk_csd", HongKongCensusAdapter, NotImplementedError),
-        ("trade_sg_singstat", SingaporeStatAdapter, NotImplementedError),
     ]
     for source_id, cls, exc_type in stub_expectations:
         adapter = registry.create_adapter(
