@@ -91,4 +91,4 @@ rights_checklist:
       note: "Official api.census.gov endpoint."
     rate_limit_compliance:
       status: permitted
-      note: "Respect published query limits and use optional free key."
+      note: "Respect published query limits and use required free key (US_CENSUS_API_KEY)."

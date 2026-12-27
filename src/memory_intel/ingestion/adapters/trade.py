@@ -148,11 +148,15 @@ class UNComtradeAdapter(BaseSourceAdapter):
 
 
 class USCensusAdapter(BaseSourceAdapter):
-    """U.S. Census Bureau International Trade API adapter (HTS / Schedule B)."""
+    """U.S. Census Bureau International Trade API adapter (HTS / Schedule B).
+
+    Requires a registered free ``US_CENSUS_API_KEY`` for all queries per the
+    Census API Terms of Service (2026-04-14).
+    """
 
     source_id = "trade_us_census"
     default_min_interval_s = 0.5
-    requires_api_key_env = None  # optional free key
+    requires_api_key_env = "US_CENSUS_API_KEY"
     default_ext = "json"
     base_url = "https://api.census.gov/data/timeseries/intltrade"
 
@@ -192,8 +196,12 @@ class USCensusAdapter(BaseSourceAdapter):
         if time_period:
             params["time"] = time_period
         api_key = self._get_env("US_CENSUS_API_KEY")
-        if api_key:
-            params["key"] = api_key
+        if not api_key:
+            raise BlockedSourceError(
+                self.config.source_id,
+                "Missing required US_CENSUS_API_KEY in local environment/.env.",
+            )
+        params["key"] = api_key
         return url, params, {"Accept": "application/json"}
 
     def fetch(
@@ -215,7 +223,7 @@ class USCensusAdapter(BaseSourceAdapter):
         response = self._http_get(url, params=params, headers=headers)
         records = self.parse(response.content)
         # Never persist an API key into stored metadata params.
-        safe_params = {k: v for k, v in params.items() if k != "key"}
+        safe_params = {k: ("***REDACTED***" if k == "key" else v) for k, v in params.items()}
         return FetchResult(
             source_id=self.config.source_id,
             vintage=vintage,
