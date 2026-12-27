@@ -5,11 +5,11 @@ from __future__ import annotations
 import csv
 import io
 import json
-import xml.etree.ElementTree as ET
 from typing import Any
 
 from memory_intel.ingestion.base import BaseSourceAdapter, FetchResult, utc_now_rfc3339
 from memory_intel.ingestion.errors import AdapterFetchError
+from memory_intel.ingestion.xml_utils import safe_parse_xml
 
 
 def _local_name(tag: str) -> str:
@@ -125,10 +125,7 @@ class ECBFxAdapter(BaseSourceAdapter):
         return records
 
     def _parse_sdmx_xml(self, text: str) -> list[dict[str, Any]]:
-        try:
-            root = ET.fromstring(text)
-        except ET.ParseError as exc:
-            raise AdapterFetchError(self.config.source_id, f"Invalid ECB SDMX XML: {exc}") from exc
+        root = safe_parse_xml(text, source_id=self.config.source_id, context="ECB SDMX XML")
 
         records: list[dict[str, Any]] = []
         for elem in root.iter():

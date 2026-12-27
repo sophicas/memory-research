@@ -8,12 +8,46 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 
 from memory_intel.ingestion.errors import AdapterFetchError, RateLimitError
 
 RETRYABLE_STATUS_CODES: tuple[int, ...] = (429, 500, 502, 503, 504)
+_SENSITIVE_QUERY_PARAMS: frozenset[str] = frozenset(
+    {
+        "key",
+        "api_key",
+        "apikey",
+        "token",
+        "access_token",
+        "auth_token",
+        "bearer",
+        "subscription-key",
+        "subscription_key",
+        "ocp-apim-subscription-key",
+        "secret",
+        "client_secret",
+        "password",
+        "pass",
+        "sig",
+        "signature",
+    }
+)
+
+
+def redact_url_query(url: str) -> str:
+    """Redact sensitive query parameter values from a URL before logging or error attachment."""
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    pairs = parse_qsl(parts.query, keep_blank_values=True)
+    redacted = [
+        (k, "REDACTED" if k.lower() in _SENSITIVE_QUERY_PARAMS else v)
+        for k, v in pairs
+    ]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(redacted), parts.fragment))
 
 
 @dataclass(frozen=True)
@@ -143,7 +177,11 @@ def execute_with_retry(
                 source_id,
                 f"Retryable HTTP {status} persisted after {attempt} attempts",
                 status_code=status,
-                url=str(response.request.url) if response.request is not None else None,
+                url=(
+                    redact_url_query(str(response.request.url))
+                    if response.request is not None
+                    else None
+                ),
             )
 
         delay = compute_backoff_delay(attempt, cfg, retry_after_s=retry_after_s, rng=rng)

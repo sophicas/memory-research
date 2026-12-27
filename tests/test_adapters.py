@@ -655,3 +655,135 @@ def test_national_trade_stubs_are_registered_and_guard_live_fetches() -> None:
     rows = tw.parse(b"period,hs_code,value_usd\n2026-11,8542320000,12345\n", fmt="csv")
     assert len(rows) == 1
     assert rows[0]["source_id"] == "trade_tw_customs"
+
+
+# ---------------------------------------------------------------------------
+# PR #4 review fix regression tests
+# ---------------------------------------------------------------------------
+
+
+def test_xml_parsers_reject_xxe_and_billion_laughs() -> None:
+    registry = build_default_registry()
+    rss = registry.create_adapter("qual_sia", transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+    ecb = registry.create_adapter("fx_ecb", transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+
+    xxe_rss = (
+        b'<?xml version="1.0"?>'
+        b'<!DOCTYPE rss [<!ENTITY xxe SYSTEM "file:///etc/hostname">]>'
+        b"<rss><channel><item><title>&xxe;</title></item></channel></rss>"
+    )
+    billion_laughs_rss = (
+        b'<?xml version="1.0"?>'
+        b'<!DOCTYPE lolz ['
+        b'<!ENTITY lol "lol">'
+        b'<!ENTITY lol1 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">'
+        b'<!ENTITY lol2 "&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;">'
+        b'<!ENTITY lol3 "&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;">'
+        b'<!ENTITY lol4 "&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;">'
+        b'<!ENTITY lol5 "&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;">'
+        b"]>"
+        b"<rss><channel><item><title>&lol5;</title></item></channel></rss>"
+    )
+    xxe_ecb = (
+        b'<?xml version="1.0"?>'
+        b'<!DOCTYPE message [<!ENTITY xxe SYSTEM "file:///etc/hostname">]>'
+        b"<GenericData><Series>&xxe;</Series></GenericData>"
+    )
+    billion_laughs_ecb = (
+        b'<?xml version="1.0"?>'
+        b'<!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol1 "&lol;&lol;">]>'
+        b"<GenericData><Series>&lol1;</Series></GenericData>"
+    )
+
+    for payload in (xxe_rss, billion_laughs_rss):
+        with pytest.raises(AdapterFetchError, match="forbidden|Invalid"):
+            rss.parse(payload)
+
+    for payload in (xxe_ecb, billion_laughs_ecb):
+        with pytest.raises(AdapterFetchError, match="forbidden|Invalid"):
+            ecb.parse(payload, content_type="application/xml")
+
+
+def test_retry_redacts_sensitive_query_params_on_error_url() -> None:
+    def always_503() -> httpx.Response:
+        req = httpx.Request(
+            "GET",
+            "https://api.census.gov/data?E_COMMODITY=854232&key=super-secret&api_key=k2&token=t1&subscription-key=s1&bearer=b1",
+        )
+        return httpx.Response(503, request=req)
+
+    policy = RetryPolicy(max_attempts=1, base_delay_s=0.0, max_delay_s=0.0, jitter_ratio=0.0)
+    with pytest.raises(AdapterFetchError) as exc_info:
+        execute_with_retry("trade_us_census", always_503, policy, sleep=lambda _: None)
+
+    err_url = exc_info.value.url or ""
+    assert "E_COMMODITY=854232" in err_url
+    for secret in ("super-secret", "k2", "t1", "s1", "b1"):
+        assert secret not in err_url
+    assert "key=REDACTED" in err_url
+    assert "api_key=REDACTED" in err_url
+    assert "token=REDACTED" in err_url
+    assert "subscription-key=REDACTED" in err_url
+    assert "bearer=REDACTED" in err_url
+
+
+def test_raw_artifact_writer_cleans_up_data_file_on_sidecar_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writer = RawArtifactWriter(base_dir=tmp_path / "raw")
+    real_open = Path.open
+
+    def fail_meta_open(self: Path, mode: str = "r", *args: object, **kwargs: object) -> object:
+        if self.name.endswith(".meta.json") and "xb" in mode:
+            raise OSError("simulated disk full on sidecar write")
+        return real_open(self, mode, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "open", fail_meta_open)
+
+    with pytest.raises(OSError, match="simulated disk full"):
+        writer.write(
+            source_id="fx_ecb",
+            vintage="2026-12",
+            artifact_id="orphan_check",
+            ext="csv",
+            payload=b"FREQ,CURRENCY\nM,USD\n",
+            url="https://example.test/fx",
+            is_synthetic=True,
+        )
+
+    expected_data = tmp_path / "raw" / "fx_ecb" / "2026-12" / "orphan_check.csv"
+    expected_meta = expected_data.with_name("orphan_check.csv.meta.json")
+    assert not expected_data.exists()
+    assert not expected_meta.exists()
+
+
+def test_live_guard_blocks_synthetic_mode_without_transport_and_pending_approval() -> None:
+    registry = build_default_registry()
+
+    # synthetic_mode=True alone without transport must NOT bypass Gate 1.
+    ecb_no_transport = registry.create_adapter(
+        "fx_ecb",
+        app_config={"gate_status": {"live_ingestion_enabled": False}},
+        synthetic_mode=True,
+    )
+    assert ecb_no_transport.is_mocked_or_synthetic is False
+    with pytest.raises(GateNotApprovedError, match="Gate 1"):
+        ecb_no_transport.enforce_live_guards()
+
+    # pending_maintainer_approval must be blocked for live access even when Gate 1 is enabled.
+    rss_pending = registry.create_adapter(
+        "qual_sia",
+        app_config={"gate_status": {"live_ingestion_enabled": True}},
+    )
+    assert rss_pending.config.approval_status == "pending_maintainer_approval"
+    with pytest.raises(GateNotApprovedError, match="pending_maintainer_approval"):
+        rss_pending.enforce_live_guards()
+
+    # With an explicit MockTransport, offline mocked tests remain allowed.
+    rss_mocked = registry.create_adapter(
+        "qual_sia",
+        app_config={"gate_status": {"live_ingestion_enabled": True}},
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, content=b"<rss/>")),
+    )
+    rss_mocked.enforce_live_guards()
+

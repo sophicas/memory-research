@@ -19,7 +19,7 @@ from memory_intel.ingestion.errors import (
 )
 from memory_intel.ingestion.rate_limiter import RateLimiter
 from memory_intel.ingestion.raw_writer import RawArtifactRef, RawArtifactWriter
-from memory_intel.ingestion.retry import RetryPolicy, execute_with_retry
+from memory_intel.ingestion.retry import RetryPolicy, execute_with_retry, redact_url_query
 
 
 def utc_now_rfc3339() -> str:
@@ -149,8 +149,8 @@ class BaseSourceAdapter(ABC):
 
     @property
     def is_mocked_or_synthetic(self) -> bool:
-        """True when running offline against a mocked transport or synthetic fixture."""
-        return self.transport is not None or self.synthetic_mode
+        """True when running offline against an explicit mocked transport."""
+        return self.transport is not None
 
     def _get_env(self, name: str) -> str | None:
         value = self.env.get(name)
@@ -167,7 +167,7 @@ class BaseSourceAdapter(ABC):
         return value
 
     def enforce_live_guards(self) -> None:
-        """Enforce blocked-source and Gate-1 guards before network access."""
+        """Enforce blocked-source, approval-status, and Gate-1 guards before network access."""
         if self.config.is_blocked:
             raise BlockedSourceError(
                 self.config.source_id,
@@ -175,6 +175,14 @@ class BaseSourceAdapter(ABC):
             )
 
         if not self.is_mocked_or_synthetic:
+            if (
+                self.config.approval_status is not None
+                and self.config.approval_status != "approved"
+            ):
+                raise GateNotApprovedError(
+                    self.config.source_id,
+                    f"approval_status={self.config.approval_status!r} is not approved for live access",
+                )
             gate = self.app_config.get("gate_status", {})
             live_enabled = bool(gate.get("live_ingestion_enabled", False))
             if not live_enabled:
@@ -213,7 +221,7 @@ class BaseSourceAdapter(ABC):
                 self.config.source_id,
                 f"HTTP {response.status_code} response",
                 status_code=response.status_code,
-                url=url,
+                url=redact_url_query(url),
             )
         return response
 

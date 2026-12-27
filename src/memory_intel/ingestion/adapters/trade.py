@@ -377,7 +377,7 @@ class _PendingTradeAdapterStub(BaseSourceAdapter):
 
     def fetch(self, vintage: str, **kwargs: Any) -> FetchResult:
         self.enforce_live_guards()
-        if self.requires_api_key_env and not self.is_mocked_or_synthetic:
+        if self.requires_api_key_env and not (self.is_mocked_or_synthetic or self.synthetic_mode):
             self._require_env_var(
                 self.requires_api_key_env,
                 f"{self.config.source_id} requires {self.requires_api_key_env} ({self.auth_status_note})",

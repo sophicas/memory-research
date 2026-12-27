@@ -17,7 +17,13 @@ from memory_intel.ingestion.registry import (
     load_app_config,
     load_source_configs,
 )
-from memory_intel.ingestion.retry import RetryPolicy, compute_backoff_delay, parse_retry_after
+from memory_intel.ingestion.retry import (
+    RetryPolicy,
+    compute_backoff_delay,
+    parse_retry_after,
+    redact_url_query,
+)
+from memory_intel.ingestion.xml_utils import safe_parse_xml
 
 __all__ = [
     "AdapterFetchError",
@@ -40,4 +46,6 @@ __all__ = [
     "load_app_config",
     "load_source_configs",
     "parse_retry_after",
+    "redact_url_query",
+    "safe_parse_xml",
 ]

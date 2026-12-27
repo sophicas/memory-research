@@ -128,7 +128,11 @@ class RawArtifactWriter:
             with meta_path.open("xb") as fh:
                 fh.write(meta_bytes)
         except FileExistsError as exc:
+            data_path.unlink(missing_ok=True)
             raise RawArtifactExistsError(str(meta_path)) from exc
+        except Exception:
+            data_path.unlink(missing_ok=True)
+            raise
 
         return RawArtifactRef(data_path=data_path, meta_path=meta_path, metadata=metadata)
 
