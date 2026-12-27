@@ -82,6 +82,140 @@ def _cmd_refresh(args: argparse.Namespace) -> int:
     return 0 if job.status == "succeeded" else 1
 
 
+def _add_export_filter_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--date-from", default=None)
+    parser.add_argument("--date-to", default=None)
+    parser.add_argument("--reporter", default=None)
+    parser.add_argument("--partner", default=None)
+    parser.add_argument("--flow", default=None)
+    parser.add_argument("--hs-code", default=None)
+    parser.add_argument("--product-group", default=None)
+    parser.add_argument("--source-id", default=None)
+    parser.add_argument("--valuation-basis", default=None)
+    parser.add_argument("--status", default=None)
+    parser.add_argument("--search", default=None)
+    parser.add_argument("--include-reexports", action="store_true")
+
+
+def _collect_export_filters(args: argparse.Namespace) -> dict[str, object]:
+    return {
+        "date_from": args.date_from,
+        "date_to": args.date_to,
+        "reporter": args.reporter,
+        "partner": args.partner,
+        "flow": args.flow,
+        "hs_code": args.hs_code,
+        "product_group": args.product_group,
+        "source_id": args.source_id,
+        "valuation_basis": args.valuation_basis,
+        "status": args.status,
+        "search": args.search,
+        "include_reexports": bool(args.include_reexports),
+    }
+
+
+def _cmd_export_briefing(args: argparse.Namespace) -> int:
+    import hashlib
+
+    from memory_intel.api.catalog_reader import CatalogReader
+    from memory_intel.api.snapshot_reader import SnapshotReader
+    from memory_intel.reporting.html_briefing import render_html_briefing
+
+    reader = SnapshotReader(Path(args.data_dir))
+    bundle = reader.load_snapshot(args.snapshot_id)
+    rows = reader.merged_observations(bundle)
+    catalog = CatalogReader(REPO_ROOT)
+    html = render_html_briefing(bundle, catalog=catalog, rows=rows, generated_ts=args.generated_ts)
+    data = html.encode("utf-8")
+    out_path = Path(args.output)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(data)
+    print(
+        json.dumps(
+            {
+                "status": "ok",
+                "output": str(out_path),
+                "snapshot_id": bundle.snapshot_id,
+                "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _cmd_export_csv(args: argparse.Namespace) -> int:
+    import hashlib
+
+    from memory_intel.api.snapshot_reader import SnapshotReader
+    from memory_intel.reporting.exporters import export_csv
+
+    reader = SnapshotReader(Path(args.data_dir))
+    bundle = reader.load_snapshot(args.snapshot_id)
+    rows = reader.merged_observations(bundle)
+    data, meta = export_csv(
+        bundle,
+        rows,
+        bom=bool(args.bom),
+        include_caveats_header=bool(args.include_caveats_header),
+        filters=_collect_export_filters(args),
+        generated_ts=args.generated_ts,
+    )
+    out_path = Path(args.output)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(data)
+    print(
+        json.dumps(
+            {
+                "status": "ok",
+                "output": str(out_path),
+                "snapshot_id": bundle.snapshot_id,
+                "row_count": meta["row_count"],
+                "bom": meta["bom"],
+                "include_caveats_header": meta["include_caveats_header"],
+                "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _cmd_export_json(args: argparse.Namespace) -> int:
+    import hashlib
+
+    from memory_intel.api.snapshot_reader import SnapshotReader
+    from memory_intel.reporting.exporters import export_json_bytes
+
+    reader = SnapshotReader(Path(args.data_dir))
+    bundle = reader.load_snapshot(args.snapshot_id)
+    rows = reader.merged_observations(bundle)
+    data = export_json_bytes(
+        bundle,
+        rows,
+        filters=_collect_export_filters(args),
+        generated_ts=args.generated_ts,
+    )
+    out_path = Path(args.output)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(data)
+    print(
+        json.dumps(
+            {
+                "status": "ok",
+                "output": str(out_path),
+                "snapshot_id": bundle.snapshot_id,
+                "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="memory-intel",
@@ -127,6 +261,38 @@ def build_parser() -> argparse.ArgumentParser:
     p_ref.add_argument("--data-dir", default=str(REPO_ROOT / "data"))
     p_ref.add_argument("--backups-dir", default=str(REPO_ROOT / "backups"))
     p_ref.set_defaults(func=_cmd_refresh)
+
+    p_brief = sub.add_parser(
+        "export-briefing",
+        help="Export self-contained 14-section Executive HTML Briefing (inline ECharts, zero CDN)",
+    )
+    p_brief.add_argument("--output", default=str(REPO_ROOT / "data" / "exports" / "executive_briefing.html"))
+    p_brief.add_argument("--snapshot-id", default=None)
+    p_brief.add_argument("--data-dir", default=str(REPO_ROOT / "data"))
+    p_brief.add_argument("--generated-ts", default=None)
+    p_brief.set_defaults(func=_cmd_export_briefing)
+
+    p_csv = sub.add_parser("export-csv", help="Export filtered trade observations as CSV")
+    p_csv.add_argument("--output", default=str(REPO_ROOT / "data" / "exports" / "trade_export.csv"))
+    p_csv.add_argument("--snapshot-id", default=None)
+    p_csv.add_argument("--data-dir", default=str(REPO_ROOT / "data"))
+    p_csv.add_argument("--bom", action="store_true", help="Prepend UTF-8-BOM for Excel on Windows")
+    p_csv.add_argument(
+        "--include-caveats-header",
+        action="store_true",
+        help="Prepend #-prefixed metadata & caveats header lines",
+    )
+    p_csv.add_argument("--generated-ts", default=None)
+    _add_export_filter_args(p_csv)
+    p_csv.set_defaults(func=_cmd_export_csv)
+
+    p_json = sub.add_parser("export-json", help="Export filtered trade observations as JSON envelope")
+    p_json.add_argument("--output", default=str(REPO_ROOT / "data" / "exports" / "trade_export.json"))
+    p_json.add_argument("--snapshot-id", default=None)
+    p_json.add_argument("--data-dir", default=str(REPO_ROOT / "data"))
+    p_json.add_argument("--generated-ts", default=None)
+    _add_export_filter_args(p_json)
+    p_json.set_defaults(func=_cmd_export_json)
 
     return parser
 

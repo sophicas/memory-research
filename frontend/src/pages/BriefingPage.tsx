@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type * as echarts from "echarts";
-import { Printer } from "lucide-react";
+import { Download, Printer } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtUsdMillions } from "../lib/format";
 import { EChartBox } from "../components/EChartBox";
@@ -117,14 +117,40 @@ export function BriefingPage() {
             Warm-paper layout (<span className="code-mono">#fcfbf9</span>) · 14 sections · Print-ready
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="inline-flex items-center gap-1.5 rounded-sm bg-[#051c2c] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#132a42]"
-        >
-          <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-          Print / Save PDF
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/api/briefing/html"
+            download
+            className="inline-flex items-center gap-1.5 rounded-sm border border-[#c2cbd6] bg-white px-3 py-2 text-xs font-medium text-[#051c2c] hover:bg-[#f1f4f8]"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            HTML Briefing
+          </a>
+          <a
+            href="/api/exports/csv?bom=true&include_caveats_header=true"
+            download
+            className="inline-flex items-center gap-1.5 rounded-sm border border-[#c2cbd6] bg-white px-3 py-2 text-xs font-medium text-[#051c2c] hover:bg-[#f1f4f8]"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            CSV (BOM)
+          </a>
+          <a
+            href="/api/exports/json"
+            download
+            className="inline-flex items-center gap-1.5 rounded-sm border border-[#c2cbd6] bg-white px-3 py-2 text-xs font-medium text-[#051c2c] hover:bg-[#f1f4f8]"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            JSON
+          </a>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-sm bg-[#051c2c] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#132a42]"
+          >
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+            Print / Save PDF
+          </button>
+        </div>
       </div>
 
       {/* Editorial Paper Container */}

@@ -100,8 +100,9 @@ class SnapshotReader:
         builder = SnapshotBuilder(self.snapshots_dir)
         return builder.list_snapshots()
 
-    def load_active(self) -> SnapshotBundle:
-        snap_id = self.get_last_good_id()
+    def load_snapshot(self, snapshot_id: str | None = None) -> SnapshotBundle:
+        """Load a specific frozen snapshot by ID, or the active ``last_good`` snapshot when omitted."""
+        snap_id = snapshot_id.strip() if snapshot_id and snapshot_id.strip() else self.get_last_good_id()
         if snap_id is None:
             return SnapshotBundle(
                 snapshot_id=None,
@@ -144,9 +145,13 @@ class SnapshotReader:
             fx_rates=_read_parquet_rows(snap_dir / "fx_rates.parquet"),
             qualitative_items=_read_parquet_rows(snap_dir / "qualitative_items.parquet"),
         )
-        self._cached_id = snap_id
-        self._cached_bundle = bundle
+        if snapshot_id is None or snap_id == self.get_last_good_id():
+            self._cached_id = snap_id
+            self._cached_bundle = bundle
         return bundle
+
+    def load_active(self) -> SnapshotBundle:
+        return self.load_snapshot(None)
 
     def merged_observations(self, bundle: SnapshotBundle | None = None) -> list[dict[str, Any]]:
         """Join normalized observations with their derived fields by ``observation_id``."""
