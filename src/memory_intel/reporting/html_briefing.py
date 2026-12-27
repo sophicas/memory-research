@@ -186,7 +186,7 @@ def _build_context(
     monthly_map: dict[str, dict[str, float]] = defaultdict(lambda: {"export": 0.0, "import": 0.0})
     reporter_totals: dict[str, dict[str, Any]] = {}
     partner_totals: dict[str, dict[str, Any]] = {}
-    corridor_totals: dict[tuple[str, str], dict[str, Any]] = {}
+    corridor_totals: dict[tuple[str, str, str], dict[str, Any]] = {}
     non_mappable_rows: dict[str, float] = defaultdict(float)
     product_totals: dict[str, dict[str, Any]] = {}
     status_counts: dict[str, int] = defaultdict(int)
@@ -262,7 +262,7 @@ def _build_context(
                 par["import_usd"] += usd
             par["total_usd"] += usd
 
-            ckey = (rep_code, par_code)
+            ckey = (rep_code, par_code, flow)
             corr = corridor_totals.setdefault(
                 ckey,
                 {
@@ -308,7 +308,7 @@ def _build_context(
 
     top_corridors = sorted(
         corridor_totals.values(),
-        key=lambda x: (-x["value_usd"], x["reporter_code"], x["partner_code"]),
+        key=lambda x: (-x["value_usd"], x["reporter_code"], x["partner_code"], x["flow"]),
     )[:10]
 
     non_mappable_list = [
