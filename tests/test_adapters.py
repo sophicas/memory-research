@@ -593,10 +593,37 @@ def test_us_census_mocked_fetch_and_redacts_key_in_metadata() -> None:
     assert isinstance(adapter, USCensusAdapter)
     result = adapter.fetch("2026-12", flow="exports", hs_code="854232", time_period="2026-11")
     assert "key=placeholder-census-key" in captured_urls[0]
-    assert "key" not in result.params
+    assert result.params.get("key") == "***REDACTED***"
+    assert "placeholder-census-key" not in str(result.params)
     assert len(result.records) == 1
     assert result.records[0]["CTY_CODE"] == "5800"
     assert result.records[0]["ALL_VAL_MO"] == "987654"
+
+
+def test_us_census_requires_api_key_raises_blocked() -> None:
+    assert USCensusAdapter.requires_api_key_env == "US_CENSUS_API_KEY"
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        raise AssertionError("HTTP request must not be sent when US_CENSUS_API_KEY is missing")
+
+    registry = build_default_registry()
+    for env in ({}, {"US_CENSUS_API_KEY": "   "}):
+        adapter = registry.create_adapter(
+            "trade_us_census",
+            transport=httpx.MockTransport(handler),
+            env=env,
+            sleep=lambda _: None,
+        )
+        assert isinstance(adapter, USCensusAdapter)
+        with pytest.raises(BlockedSourceError, match="US_CENSUS_API_KEY"):
+            adapter.build_request(flow="exports", hs_code="854232", time_period="2026-11")
+        with pytest.raises(BlockedSourceError, match="US_CENSUS_API_KEY"):
+            adapter.fetch("2026-12", flow="exports", hs_code="854232", time_period="2026-11")
+
+    assert calls == []
 
 
 def test_eurostat_comext_json_stat_parsing() -> None:
