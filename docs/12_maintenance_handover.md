@@ -69,7 +69,7 @@ python scripts/cli.py snapshots
 python scripts/cli.py backup
 
 # Restore from a zip archive safely (verifies SHA-256 hashes & blocks zip-slip paths)
-python scripts/cli.py restore --archive backups/<backup_file>.zip
+python scripts/cli.py restore --archive backups/<backup_file>.zip --target-dir <restore_dir>
 ```
 
 ---

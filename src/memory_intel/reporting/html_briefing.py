@@ -6,12 +6,10 @@ import json
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from memory_intel.api.catalog_reader import CatalogReader
-from memory_intel.api.snapshot_reader import SnapshotBundle
 from memory_intel.reporting.exporters import (
     DEFAULT_GEO_MAP_VERSION,
     DEFAULT_METHODOLOGY_VERSION,
@@ -20,6 +18,10 @@ from memory_intel.reporting.exporters import (
     DEFAULT_TAXONOMY_VERSION,
     compute_manifest_sha256,
 )
+
+if TYPE_CHECKING:
+    from memory_intel.api.catalog_reader import CatalogReader
+    from memory_intel.api.snapshot_reader import SnapshotBundle
 
 _REPORTING_DIR = Path(__file__).resolve().parent
 _TEMPLATES_DIR = _REPORTING_DIR / "templates"
@@ -492,7 +494,12 @@ def render_html_briefing(
     Embeds Apache ECharts inline (ZERO external CDN references) and produces
     byte-for-byte identical output for the same frozen snapshot and ``generated_ts``.
     """
-    resolved_catalog = catalog or CatalogReader()
+    if catalog is None:
+        from memory_intel.api.catalog_reader import CatalogReader
+
+        resolved_catalog = CatalogReader()
+    else:
+        resolved_catalog = catalog
     resolved_rows = rows if rows is not None else _merge_rows(bundle)
     ts = (
         generated_ts.strip()
