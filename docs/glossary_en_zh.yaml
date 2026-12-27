@@ -10,7 +10,7 @@ terms:
   - key: customs_territory
     domain: trade
     en: "Customs Territory"
-    zh_cn: "关税区"
+    zh_cn: "单独关税区"
     definition_en: "A distinct geographic or administrative area applying its own customs regulations and trade statistics (e.g., Hong Kong, Macau, Taiwan)."
     status: draft
   - key: reporting_economy
@@ -34,7 +34,7 @@ terms:
   - key: country_of_consignment
     domain: trade
     en: "Country of Consignment"
-    zh_cn: "启运国/地区"
+    zh_cn: "起运国（地区）"
     definition_en: "The economy from which goods were dispatched directly to the importing country."
     status: draft
   - key: country_of_destination
@@ -370,7 +370,7 @@ terms:
   - key: blocked_source
     domain: trade
     en: "Blocked Source"
-    zh_cn: "受阻数据源"
+    zh_cn: "受限数据源（已屏蔽）"
     definition_en: "A source inaccessible due to licensing, authentication, API key, paywall, or geo-restrictions."
     status: draft
   - key: annual_month_reconciliation
@@ -506,31 +506,31 @@ terms:
   - key: slc
     domain: memory_tech
     en: "SLC (Single-Level Cell)"
-    zh_cn: "单层单元（SLC）"
+    zh_cn: "单阶存储单元（SLC）"
     definition_en: "Flash cell storing 1 bit per cell, offering highest endurance and lowest latency at highest cost per bit."
     status: draft
   - key: mlc
     domain: memory_tech
     en: "MLC (Multi-Level Cell)"
-    zh_cn: "多层单元（MLC）"
+    zh_cn: "多阶存储单元（MLC）"
     definition_en: "Flash cell storing 2 bits per cell, balancing endurance and density."
     status: draft
   - key: tlc
     domain: memory_tech
     en: "TLC (Triple-Level Cell)"
-    zh_cn: "三层单元（TLC）"
+    zh_cn: "三阶存储单元（TLC）"
     definition_en: "Flash cell storing 3 bits per cell; mainstream workhorse for client and enterprise SSDs."
     status: draft
   - key: qlc
     domain: memory_tech
     en: "QLC (Quad-Level Cell)"
-    zh_cn: "四层单元（QLC）"
+    zh_cn: "四阶存储单元（QLC）"
     definition_en: "Flash cell storing 4 bits per cell, maximizing storage density and lowering cost per TB for read-heavy workloads."
     status: draft
   - key: plc
     domain: memory_tech
     en: "PLC (Penta-Level Cell)"
-    zh_cn: "五层单元（PLC）"
+    zh_cn: "五阶存储单元（PLC）"
     definition_en: "Emerging flash design storing 5 bits per cell to push archival SSD density further."
     status: draft
   - key: layer_count
@@ -560,7 +560,7 @@ terms:
   - key: base_die
     domain: memory_tech
     en: "HBM Base Die (Buffer Die)"
-    zh_cn: "HBM基础裸片（逻辑底座）"
+    zh_cn: "HBM基底裸片（逻辑基础芯片）"
     definition_en: "Bottom die of an HBM stack providing physical interface, test logic, and increasingly custom foundry logic in HBM4."
     status: draft
   - key: kgd
@@ -626,7 +626,7 @@ terms:
   - key: bit_equivalent
     domain: memory_tech
     en: "8Gb / 1Gb Equivalent"
-    zh_cn: "等效比特量（如8Gb等效）"
+    zh_cn: "等效当量（如8Gb当量）"
     definition_en: "Normalized unit converting heterogeneous memory die sizes into a single comparable bit count."
     status: draft
   - key: process_node
@@ -722,7 +722,7 @@ terms:
   - key: cxl_memory_expander
     domain: memory_tech
     en: "CXL Memory Expander"
-    zh_cn: "CXL内存扩展卡"
+    zh_cn: "CXL内存扩展器（扩展模组）"
     definition_en: "Type-3 CXL device adding DRAM capacity and bandwidth to server CPUs beyond native DIMM channels."
     status: draft
   - key: ecc
@@ -740,7 +740,7 @@ terms:
   - key: wafer_bonding_cmos
     domain: memory_tech
     en: "CBA / CuA (CMOS Under Array)"
-    zh_cn: "阵列下CMOS（CuA/CBA）"
+    zh_cn: "阵列下CMOS（CuA）/ 键合阵列CMOS（CBA）"
     definition_en: "3D NAND architecture placing peripheral CMOS logic beneath or wafer-bonded to the cell array to shrink die area."
     status: draft
   - key: memory_stack_hi
@@ -852,7 +852,7 @@ terms:
   - key: front_end_process
     domain: supply_chain
     en: "Front-End-of-Line (FEOL)"
-    zh_cn: "前道工艺"
+    zh_cn: "前段制程（FEOL）"
     definition_en: "Initial wafer fabrication stages forming transistors and memory cells directly inside silicon."
     status: draft
   - key: back_end_process
@@ -942,7 +942,7 @@ terms:
   - key: wafer_bank
     domain: supply_chain
     en: "Wafer Bank (Semi-Finished Inventory)"
-    zh_cn: "晶圆库存（半成品库）"
+    zh_cn: "晶圆银行（半成品晶圆库）"
     definition_en: "Stockpile of completed or probed wafers held prior to final packaging and customer shipment."
     status: draft
   - key: channel_inventory
@@ -1110,7 +1110,7 @@ terms:
   - key: silicon_content
     domain: supply_chain
     en: "Memory Content per Box"
-    zh_cn: "单机内存搭载量"
+    zh_cn: "单机存储搭载量"
     definition_en: "Average DRAM GB or NAND GB installed per server, smartphone, PC, or vehicle."
     status: draft
   - key: server_refresh
@@ -1174,19 +1174,19 @@ terms:
   - key: bit_growth
     domain: financials
     en: "Bit Shipment Growth"
-    zh_cn: "位元出货量增速"
+    zh_cn: "比特出货量增速"
     definition_en: "Period-over-period percentage change in total normalized memory bits shipped."
     status: draft
   - key: bit_supply_growth
     domain: financials
     en: "Bit Supply Growth"
-    zh_cn: "位元供给增速"
+    zh_cn: "比特供给增速"
     definition_en: "Percentage expansion in total industry bit production driven by wafer starts, node shrinks, and layer stacks."
     status: draft
   - key: bit_demand_growth
     domain: financials
     en: "Bit Demand Growth"
-    zh_cn: "位元需求增速"
+    zh_cn: "比特需求增速"
     definition_en: "Percentage expansion in end-market bit consumption from unit shipments and content-per-box growth."
     status: draft
   - key: nominal_usd
@@ -1306,7 +1306,7 @@ terms:
   - key: gross_margin_bridge
     domain: financials
     en: "Margin Bridge"
-    zh_cn: "利润率桥接分析"
+    zh_cn: "利润率变动拆解（Margin Bridge）"
     definition_en: "Decomposition of period-over-period margin change across ASP, bit cost, FX, utilization, and write-downs."
     status: draft
   - key: bit_cost_reduction
@@ -1420,7 +1420,7 @@ terms:
   - key: fiscal_year
     domain: financials
     en: "Fiscal Year (FY)"
-    zh_cn: "财政年度（FY）"
+    zh_cn: "财年/会计年度（FY）"
     definition_en: "A company's 12-month financial reporting period, which may differ from the calendar year."
     status: draft
   - key: calendarization

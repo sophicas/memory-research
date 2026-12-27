@@ -12,8 +12,10 @@ classification_baseline:
   never_combine_ssd_into_memory_ic: true
   broad_854232_caveat: >
     HS 854232 ("Electronic integrated circuits: memories") combines DRAM, Flash/NAND,
-    and other memory ICs. HBM is rarely separated even in national 8/10-digit codes.
-    NEVER invent DRAM, NAND, or HBM splits from broad HS 854232 observations.
+    and other memory ICs. HS 2017 Chapter 85 Note 9 became HS 2022 Note 12 (12(b)(3)
+    multichip ICs / MCPs, 12(b)(4) multi-component ICs / MCOs). Zero verified national
+    schedules isolate HBM (bundled in MCP/MCO or broad 854232). NEVER invent DRAM,
+    NAND, or HBM splits from broad HS 854232 observations.
 
 dimensions:
   - product_family
@@ -79,9 +81,9 @@ hierarchy:
   - id: memory_module
     label_en: "Memory module"
     parent_id: null
-    hs2022_codes: []
+    hs2022_codes: ["847330"]
     separable_in_hs6: false
-    notes: "DIMM/RDIMM/SO-DIMM/LPDDR modules may classify under 854232 or 847330/8542 depending on customs ruling; requires verified national concordance."
+    notes: "Assembled DRAM modules (DIMMs/RDIMMs) classify under 8473.30 (e.g., Korea 8473.30.4060, Japan import 847330011), NOT 8542.32. NEVER sum into Memory IC totals."
 
   - id: advanced_package
     label_en: "Advanced package"

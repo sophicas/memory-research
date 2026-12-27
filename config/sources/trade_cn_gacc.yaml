@@ -19,31 +19,29 @@ revision_policy: "Monthly releases and annual finalized revisions"
 publication_lag: "~18–35 days (detailed 8-digit tables lag headline release)"
 units: "USD and CNY (verify selected currency), quantity/weight where reported"
 valuation: "FOB (exports) / CIF (imports)"
-terms: "UNRESOLVED — Verify official GACC portal terms of use and anti-scraping notices"
-commercial_use_rights: "UNRESOLVED — No explicit open commercial API license verified"
-automated_access_rights: "UNRESOLVED — Do NOT scrape or bypass CAPTCHAs/anti-bot controls"
-local_retention_rights: "UNRESOLVED — Confirm raw-export retention rules"
-redistribution_rights: "UNRESOLVED — Restrict to local personal research only"
+terms: "UNVERIFIED — No open-data or commercial license published (portal: http://stats.customs.gov.cn/)"
+commercial_use_rights: "UNVERIFIED — No explicit open commercial or API license published"
+automated_access_rights: "DENIED — No official REST API or bulk CSV download; web UI only, do NOT scrape"
+local_retention_rights: "UNVERIFIED — Confirm raw-export retention rules"
+redistribution_rights: "DENIED — Restrict to citation metadata only"
 attribution_requirements: "Cite General Administration of Customs of China (GACC)"
-authentication_requirements: "UNRESOLVED — Portal may enforce bot checks / session cookies"
+authentication_requirements: "Web UI only (possible bot checks / session cookies)"
 api_key_requirements: "None known (no official public API key program)"
-rate_limits: "UNRESOLVED — Manual access only until official API terms exist"
-contact: "UNRESOLVED — See customs.gov.cn"
-limitations: "No official open REST API confirmed; potential anti-bot/CAPTCHA controls strictly forbid scraping; keep Mainland China distinct from HK/MO/TW; fallback to UN Comtrade mirror/submission when blocked"
-last_review_date: "2026-12-27"
-retirement_status: candidate
+rate_limits: "Not applicable — Gate 1 status: BLOCK (manual-only / UN Comtrade fallback)"
+contact: "http://www.customs.gov.cn/customs/2026-03/11/article_2026031116150585435.html"
+limitations: "No official REST API or bulk CSV download; do NOT scrape; annual release calendar only (2027 schedule: ningbo.customs.gov.cn/ningbo_customs/2026-12/17/article_2026121716274086934.html); China 8-digit codes 85423210/85423290 do NOT separate DRAM/Flash/HBM"
+last_review_date: "2026-12-28"
+retirement_status: blocked
 
 rights_checklist:
   schema_version: "1.0.0"
   project_usage_classification: personal_non_commercial_research
-  source_terms_note: "Ambiguous/unresolved automated access terms: strictly manual one-off export or UN Comtrade China submission until official GACC terms and automation permission are verified. Never bypass bot checks."
-  decision_status: ambiguous
+  source_terms_note: "Gate 1 status: BLOCK. No official public REST API, bulk CSV download, or open-data license. Keep manual-only / UN Comtrade fallback."
+  decision_status: denied
   unresolved_questions:
-    - "Does GACC publish an official open API or bulk download with clear licensing?"
-    - "Are manually downloaded CSV/Excel exports permitted for 24-month local retention?"
-    - "Does GACC restrict internal-business or trading-firm reuse?"
+    - "No official public API or open license identified; revisit only if GACC launches an open API."
   reviewer: null
-  review_date: "2026-12-27"
+  review_date: "2026-12-28"
   approval_date: null
   items:
     one_off_manual_access:

@@ -3,15 +3,33 @@ original_code,original_description,harmonised_code,concordance_version,mapping_m
 852351,Solid-state non-volatile storage devices (WCO HS 2022 6-digit baseline),ssd,1.0.0,direct_hs2022_baseline,exact,,,Strictly separate from HS 854232 Memory IC totals. May include non-SSD flash media at 6-digit level.
 854231,Electronic integrated circuits: processors and controllers (proxy only),general_semiconductor_proxy,1.0.0,contextual_proxy,broad_proxy,,,Contextual proxy only — NEVER mix into Memory IC (854232) totals.
 854239,Electronic integrated circuits: other (proxy only),general_semiconductor_proxy,1.0.0,contextual_proxy,broad_proxy,,,Contextual proxy only — NEVER mix into Memory IC (854232) totals.
-UNRESOLVED,"Korea HSK 10-digit memory IC sub-codes under 854232 (DRAM / Flash / HBM / MCP)",memory_ic,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official Korea Customs Service HSK 2022+ tariff schedule (no unverified codes invented).
-UNRESOLVED,"Korea HSK 10-digit SSD sub-codes under 852351",ssd,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official Korea Customs Service HSK 2022+ tariff schedule.
-UNRESOLVED,"Taiwan CCC 11-digit memory IC sub-codes under 854232 (DRAM / Flash / HBM)",memory_ic,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official Taiwan Customs Administration CCC 2022+ schedule.
-UNRESOLVED,"Taiwan CCC 11-digit SSD sub-codes under 852351",ssd,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official Taiwan Customs Administration CCC 2022+ schedule.
-UNRESOLVED,"China GACC 8-digit memory IC sub-codes under 854232 (DRAM / Flash / HBM)",memory_ic,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official China GACC tariff schedule (2022+).
-UNRESOLVED,"China GACC 8-digit SSD sub-codes under 852351",ssd,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official China GACC tariff schedule (2022+).
-UNRESOLVED,"US HTS10 / Schedule B 10-digit memory IC sub-codes under 854232",memory_ic,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official USITC HTSUS and Census Schedule B 2022+ schedules.
-UNRESOLVED,"US HTS10 / Schedule B 10-digit SSD sub-codes under 852351",ssd,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official USITC HTSUS and Census Schedule B 2022+ schedules.
-UNRESOLVED,"Japan e-Stat 9-digit memory IC statistical codes under 854232",memory_ic,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official Japan MOF / Customs 9-digit statistical schedule (2022+).
-UNRESOLVED,"Japan e-Stat 9-digit SSD statistical codes under 852351",ssd,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official Japan MOF / Customs 9-digit statistical schedule (2022+).
-UNRESOLVED,"EU CN8 8-digit memory IC sub-codes under 854232",memory_ic,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official Eurostat Combined Nomenclature (CN8) 2022+ schedule.
-UNRESOLVED,"EU CN8 8-digit SSD sub-codes under 852351",ssd,1.0.0,pending_official_schedule_review,unresolved,,,Verification pending against official Eurostat Combined Nomenclature (CN8) 2022+ schedule.
+8542.32-1010,Korea HSK 10-digit DRAM (official KCS file),memory_ic_dram,1.1.0,official_national_schedule,exact,,,DRAM separated; HSK 2022+.
+8542.32-1020,Korea HSK 10-digit SRAM (official KCS file),memory_ic_unclassified,1.1.0,official_national_schedule,exact,,,SRAM (not DRAM/NAND/HBM).
+8542.32-1030,Korea HSK 10-digit Flash memory (official KCS file),memory_ic_nand,1.1.0,official_national_schedule,exact,,,Flash memory separated; HSK 2022+.
+8542.32-1090,Korea HSK 10-digit Other monolithic memory ICs,memory_ic_unclassified,1.1.0,official_national_schedule,exact,,,Other monolithic memory IC.
+8542.32-2000,Korea HSK 10-digit Hybrid ICs (memories),memory_ic_unclassified,1.1.0,official_national_schedule,exact,,,Hybrid memory IC.
+8542.32-3000,Korea HSK 10-digit MCP/MCO (memories — HBM bundled here),memory_ic_unclassified,1.1.0,official_national_schedule,ambiguous,,,HBM is NOT isolated in HSK — bundled inside MCP/MCO 8542.32-3000.
+8523.51-1000,Korea HSK 10-digit Unrecorded SSDs/flash cards,ssd,1.1.0,official_national_schedule,exact,,,Strictly separate from 854232 Memory ICs.
+8523.51-2010,Korea HSK 10-digit Recorded solid-state storage (2010/2020/2030/2090),ssd,1.1.0,official_national_schedule,exact,,,Strictly separate from 854232 Memory ICs; recorded variants 2010/2020/2030/2090.
+8542.32.0015,US Schedule B (Exports 2026) DRAM <=1 Gb,memory_ic_dram,1.1.0,official_national_schedule,exact,,,Export Schedule B DRAM <=1 Gb.
+8542.32.0023,US Schedule B (Exports 2026) DRAM >1 Gb,memory_ic_dram,1.1.0,official_national_schedule,exact,,,Export Schedule B DRAM >1 Gb.
+8542.32.0070,US Schedule B (Exports 2026) Other memories incl. NAND/Flash,memory_ic_unclassified,1.1.0,official_national_schedule,ambiguous,,,Combines NAND/Flash and other memories; Flash and HBM NOT isolated. (SRAM=0040; EEPROM=0050; EPROM=0060.)
+8542.32.0002,US HTS10 (Imports 2026 Rev. 23) DRAM <=128 Mb (0024/0028/0032/0036 higher densities),memory_ic_dram,1.1.0,official_national_schedule,exact,,,DRAM bands: 0002 (<=128Mb), 0024 (128-256Mb), 0028 (256-512Mb), 0032 (512Mb-1Gb), 0036 (>1Gb).
+8542.32.0071,US HTS10 (Imports 2026 Rev. 23) Other memories incl. NAND/Flash,memory_ic_unclassified,1.1.0,official_national_schedule,ambiguous,,,Combines NAND/Flash and other memories; Flash and HBM NOT isolated. (SRAM=0041; EEPROM=0051; EPROM=0061.)
+8523.51.0000,US Schedule B / HTS10 (2026) Solid-state non-volatile storage devices,ssd,1.1.0,official_national_schedule,exact,,,Strictly separate from 854232 Memory ICs.
+8542.32-911,Japan 9-digit Export (2026) cased DRAM (Import: 011 uncased / 021 cased),memory_ic_dram,1.1.0,official_national_schedule,exact,,,Export 100=all uncased, 911=cased DRAM, 919=other RAM, 990=other; Import splits uncased DRAM (011) vs cased DRAM (021).
+8542.32-921,Japan 9-digit Export (2026) cased Flash (Import: 031 cased Flash),memory_ic_nand,1.1.0,official_national_schedule,exact,,,Cased Flash separated; uncased Flash not split on export (100=all uncased). HBM NOT isolated.
+8523.51-000,Japan 9-digit Export/Import SSDs,ssd,1.1.0,official_national_schedule,exact,,,Strictly separate from 854232 Memory ICs.
+8542 32 11,EU CN8 (2026 Reg. 2025/1926) MCOs Note 12(b)(4),memory_ic_unclassified,1.1.0,official_national_schedule,ambiguous,,,Multi-component ICs (MCOs); HBM may be bundled here or in 8542 32 19.
+8542 32 19,EU CN8 (2026 Reg. 2025/1926) Multichip ICs / MCPs Note 12(b)(3),memory_ic_unclassified,1.1.0,official_national_schedule,ambiguous,,,Multichip ICs (MCPs); HBM may be bundled here or in 8542 32 11.
+8542 32 31,EU CN8 (2026 Reg. 2025/1926) DRAM <=512 Mb (39=>512 Mb),memory_ic_dram,1.1.0,official_national_schedule,exact,,,DRAM separated (31 <=512Mb, 39 >512Mb).
+8542 32 61,EU CN8 (2026 Reg. 2025/1926) Flash E2PROM <=512 Mb (69=>512 Mb),memory_ic_nand,1.1.0,official_national_schedule,exact,,,Flash E2PROM separated (61 <=512Mb, 69 >512Mb). (SRAM=45, UV EPROM=55, Other E2PROM=75, Other=90.)
+8523 51 10,EU CN8 (2026) Unrecorded SSDs (90=Other),ssd,1.1.0,official_national_schedule,exact,,,Strictly separate from 854232 Memory ICs.
+85423210,China GACC 8-digit Multi-component IC memories (MCOs),memory_ic_unclassified,1.1.0,official_national_schedule,ambiguous,,,Does NOT separate DRAM/Flash/HBM.
+85423290,China GACC 8-digit Other IC memories,memory_ic_unclassified,1.1.0,official_national_schedule,ambiguous,,,Does NOT separate DRAM/Flash/HBM.
+85235110,China GACC 8-digit Unrecorded SSDs (20=Recorded),ssd,1.1.0,official_national_schedule,exact,,,Strictly separate from 854232 Memory ICs.
+8542.32.00.21-6,Taiwan CCC 11-digit DRAM chips/dies (22-5=DRAM wafers),memory_ic_dram,1.1.0,official_national_schedule,exact,,,Partial official verification (11-8=Mask ROM chips/wafers).
+UNRESOLVED,"Taiwan CCC 11-digit remaining 8542.32.00.* sub-codes (Flash/SRAM/Other/HBM)",memory_ic,1.1.0,pending_official_schedule_review,unresolved,,,Download official Taiwan Customs tariff CSV from data.gov.tw once to complete sibling codes.
+8523.51.00.00-0,Taiwan CCC 11-digit Solid-state non-volatile storage devices,ssd,1.1.0,official_national_schedule,exact,,,Strictly separate from 854232 Memory ICs.
+8473.30,Memory modules (DIMMs/RDIMMs) — Korea 8473.30.4060 / Japan imp 847330011,memory_module,1.1.0,official_national_schedule,broad_proxy,,,Assembled DRAM modules classify under 8473.30 NOT 8542.32; NEVER sum into Memory IC totals.
+

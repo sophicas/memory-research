@@ -6,44 +6,43 @@ schema_version: "1.0.0"
 expected_lag_days: 30
 
 publisher: "Korea Customs Service (via Public Data Portal data.go.kr)"
-dataset: "Export/Import Trade Statistics by HS Code (HSK)"
-url: "https://www.data.go.kr/"
-access_method: "REST API (requires free Public Data Portal service key)"
+dataset: "Export/Import Trade Statistics by HS Code (HSK — data.go.kr dataset 15100475)"
+url: "https://apis.data.go.kr/1220000/nitemtrade/getNitemtradeList"
+access_method: "REST/XML OpenAPI (requires free Public Data Portal service key)"
 reporter_coverage: "Republic of Korea (South Korea)"
 partner_coverage: "Global partner economies"
 product_coverage: "HSK 10-digit national codes under HS 854232 (memories) and HS 852351 (SSDs)"
 classification: "HSK (Korea 10-digit), aligned to HS 2022 baseline for 2022+"
 frequency: "monthly, annual"
-historical_depth: "2017+ targeted (confirm API query window depth)"
+historical_depth: "2017+ targeted (max 1-year query window per API call)"
 revision_policy: "Provisional monthly figures revised in subsequent releases"
-publication_lag: "~15–30 days after reference month (confirm exact official release schedule)"
-units: "USD (thousand USD or USD — confirm exact endpoint scaling), weight (kg)"
+publication_lag: "~15th of following month"
+units: "EXACT USD (달러 — NOT thousand USD), net weight (kg)"
 valuation: "FOB (exports) / CIF (imports)"
-terms: "UNRESOLVED — Verify Korea Public Data Portal (KOGL Type 1 vs specific dataset license)"
-commercial_use_rights: "UNRESOLVED — Verify per-dataset license type on data.go.kr (commercial use allowed under KOGL Type 1 only if labeled)"
-automated_access_rights: "Permitted via official data.go.kr OpenAPI with approved service key"
-local_retention_rights: "UNRESOLVED — Confirm retention and backup terms on specific dataset page"
-redistribution_rights: "UNRESOLVED — Verify KOGL license conditions"
-attribution_requirements: "Attribution to Korea Customs Service / data.go.kr required"
-authentication_requirements: "Registered data.go.kr account and approved OpenAPI service key"
+terms: "https://www.data.go.kr/data/15100475/openapi.do (EN: https://www.data.go.kr/en/data/15100475/openapi.do)"
+commercial_use_rights: "Permitted — dataset 15100475 specifies 이용허락범위 제한 없음 (unlimited license scope), Free (KOGL Type 1–4 badge not printed on page)"
+automated_access_rights: "Permitted via official data.go.kr OpenAPI with approved service key (IP blacklist err 29; periodic key renewal err 31)"
+local_retention_rights: "Permitted — no 24-month deletion ban noted"
+redistribution_rights: "Permitted under unlimited scope with attribution (external distribution still banned by project policy)"
+attribution_requirements: "Cite Korea Customs Service / data.go.kr (dataset 15100475)"
+authentication_requirements: "Registered data.go.kr account and approved OpenAPI service key (periodic renewal required — err 31)"
 api_key_requirements: "Required free service key (env var: DATA_GO_KR_SERVICE_KEY)"
-rate_limits: "Tiered daily call quota on data.go.kr (confirm exact quota upon registration)"
-contact: "UNRESOLVED — See dataset owner contact on data.go.kr"
-limitations: "Korean-language metadata requires translation/mapping; verify unit scaling (USD vs $1,000); HSK sub-code changes must be verified against official schedule"
-last_review_date: "2026-12-27"
+rate_limits: "Dev tier: 10,000 calls/day (RPS limit unquantified, err 23); max 1-year window per call"
+contact: "https://www.data.go.kr/data/15100475/openapi.do"
+limitations: "CRITICAL UNIT CHECK: values are EXACT USD (달러), NOT thousand USD; Korean-language metadata requires mapping; HBM is bundled inside 8542.32-3000 (MCP/MCO)"
+last_review_date: "2026-12-28"
 retirement_status: candidate
 
 rights_checklist:
   schema_version: "1.0.0"
   project_usage_classification: personal_non_commercial_research
-  source_terms_note: "Project scope is personal, non-commercial research. Independently, each data.go.kr dataset specifies its own KOGL license (some restrict commercial use or modifications); MUST be verified before Gate 1 approval."
-  decision_status: unresolved
+  source_terms_note: "Dataset 15100475 verified on data.go.kr: 이용허락범위 제한 없음 (unlimited license scope), free, exact USD units. Gate 1 status: APPROVE_WITH_KEY (awaiting maintainer sign-off and local key)."
+  decision_status: pending_review
   unresolved_questions:
-    - "Confirm exact dataset ID/endpoint URL on data.go.kr for Korea Customs HSK trade statistics."
-    - "Confirm KOGL license type (Type 1 allows commercial use; Type 2/4 restrict commercial use)."
-    - "Confirm exact daily API call quota and historical lookback window."
+    - "Provision free DATA_GO_KR_SERVICE_KEY in local .env before live queries."
+    - "Confirm KOGL badge absence does not add restrictions beyond 이용허락범위 제한 없음."
   reviewer: null
-  review_date: "2026-12-27"
+  review_date: "2026-12-28"
   approval_date: null
   items:
     one_off_manual_access:

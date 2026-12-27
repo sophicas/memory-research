@@ -11,7 +11,8 @@
 ### 1.1 Moneyrecipe (Korean RAM Export Data Lead) — `UNVERIFIED_LEAD`
 
 - **Classification:** Unverified discovery lead (**NOT** an authoritative trade source; intentionally excluded from `config/sources/`).
-- **Status:** `not_approved_for_production` / `pending_investigation_only`
+- **Status:** `REJECTED` / `UNVERIFIED_LEAD` (not approved for production)
+- **2026-12-28 Research Finding:** Operates at `https://moneyrecipe.blog/export-statistics/` and repackages upstream **TRASS** 10-day/20-day provisional exports extrapolated by working days. Fails **7 of 9** governance criteria (legal publisher, exact HSK mapping / whether `8542.32-3000` HBM/MCP is included, units, ToS, retention, attribution, and API are all `UNVERIFIED`). Use official **`trade_kr_customs` (`data.go.kr` dataset `15100475`)** or **TRASS (`bandtrass.or.kr`)** directly.
 - **Governing Rule:**
   > Moneyrecipe may be investigated strictly as a discovery lead for Korean RAM export data, but it **must not** be used as authoritative production data until all nine criteria below are independently verified. Its figures **must not** be mixed with official Korea Customs / UN Comtrade figures without a documented, reproducible comparison.
 - **Required Verification Checklist Before Any Use:**

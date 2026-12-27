@@ -19,31 +19,30 @@ revision_policy: "UNSD republishes updated vintages when national agencies submi
 publication_lag: "Varies widely by reporter; typically 45–120 days monthly (annual later)"
 units: "USD (primary value), net weight (kg), supplementary quantity (units where reported)"
 valuation: "FOB (typically exports) and CIF (typically imports) per reporting economy"
-terms: "https://comtradeplus.un.org/Info/TermsOfUse"
-commercial_use_rights: "UNRESOLVED — Verify whether UN Comtrade free/subscription tier permits internal-business or trading-firm research"
-automated_access_rights: "Permitted via official v1 API within published quota; no unauthorized scraping"
-local_retention_rights: "UNRESOLVED — Confirm raw-file retention duration permitted under chosen tier"
-redistribution_rights: "Restricted — External redistribution prohibited without UNSD permission"
+terms: "https://comtrade.un.org/en/license-agreement (Sec. 1–4 indexed; Sec. 5+ blocked to automated fetch)"
+commercial_use_rights: "AMBIGUOUS — Premium splits into Pro 1 (non-profit/academic) vs Pro 2 (for-profit); full trading-firm clause UNVERIFIED"
+automated_access_rights: "Permitted via official v1 API (comtradeapi.un.org) within published quota; no unauthorized scraping"
+local_retention_rights: "UNVERIFIED — 24-month raw retention & deletion clauses reside in blocked Sec. 5+"
+redistribution_rights: "AMBIGUOUS — Legacy WITS text bars re-dissemination without written UNSD permission (external distribution banned by project policy)"
 attribution_requirements: "Attribution to United Nations Comtrade Database required"
-authentication_requirements: "Free preview endpoints limited; API subscription key required for full v1 queries"
-api_key_requirements: "Required for v1 subscription endpoints (env var: UN_COMTRADE_API_KEY)"
-rate_limits: "Tier-dependent daily/per-minute quotas (verify exact current tier limits before Phase 2)"
+authentication_requirements: "Preview (public/v1): no key. Data API: free key required"
+api_key_requirements: "Required for v1 Data API endpoints (env var: UN_COMTRADE_API_KEY)"
+rate_limits: "Preview: 500 rows/call (1 period, 1 cmdCode). Free key: 500 calls/day, 1 req/s, 100k rows/call"
 contact: "comtrade@un.org (official UNSD helpdesk)"
-limitations: "HS 6-digit only (no DRAM/NAND/HBM split inside 854232); heterogeneous reporter lags; mixes national revisions"
-last_review_date: "2026-12-27"
+limitations: "HS 6-digit only (no DRAM/NAND/HBM split inside 854232); heterogeneous reporter lags; full License Agreement Sec. 5+ requires manual browser review"
+last_review_date: "2026-12-28"
 retirement_status: candidate
 
 rights_checklist:
   schema_version: "1.0.0"
   project_usage_classification: personal_non_commercial_research
-  source_terms_note: "Project scope is personal, non-commercial research. Independently, UN Comtrade Terms of Use restrict redistribution and commercial reuse depending on free vs paid subscription tier; confirm current terms prior to Gate 1 approval."
-  decision_status: pending_review
+  source_terms_note: "Gate 1 status: HOLD_AMBIGUOUS. License Agreement Sec. 5+ (trading-firm & 24-month retention clauses) blocked from automated fetch; manually inspect before enabling."
+  decision_status: ambiguous
   unresolved_questions:
-    - "Confirm exact daily/record quota on the free registered v1 API key tier."
-    - "Verify whether 24-month local raw file retention is explicitly permitted under UN Comtrade terms."
-    - "Confirm whether any future internal-business/trading use requires a paid UN Comtrade license."
+    - "Manually inspect https://comtrade.un.org/en/license-agreement Sec. 5+ for verbatim trading-firm and 24-month raw-retention clauses."
+    - "Confirm exact publication lag per priority reporter."
   reviewer: null
-  review_date: "2026-12-27"
+  review_date: "2026-12-28"
   approval_date: null
   items:
     one_off_manual_access:

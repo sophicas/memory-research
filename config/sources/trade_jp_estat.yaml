@@ -8,41 +8,41 @@ expected_lag_days: 35
 publisher: "Ministry of Finance Japan / Statistics Bureau (e-Stat Portal)"
 dataset: "Trade Statistics of Japan (9-digit statistical codes via e-Stat API)"
 url: "https://www.e-stat.go.jp/"
-access_method: "REST API (e-Stat API v3.0, requires free appId)"
+access_method: "REST API (e-Stat API v3.0, requires free appId) + bulk 9-digit CSV downloads linked via MOF TSDL"
 reporter_coverage: "Japan"
 partner_coverage: "Global partner economies"
 product_coverage: "Japan 9-digit statistical codes under HS 854232 and HS 852351"
 classification: "JP_STAT (9-digit), aligned to HS 2022 baseline for 2022+"
 frequency: "monthly, annual"
-historical_depth: "2017+ targeted (verify e-Stat dataset IDs)"
+historical_depth: "2017+ targeted (9-digit 品別国別表 tables are e-Stat CSV file downloads linked from customs.go.jp/toukei/info/tsdl.htm)"
 revision_policy: "Provisional, confirmed (kakuteichi), and finalized annual releases"
-publication_lag: "~20–35 days (preliminary vs confirmed tables differ)"
+publication_lag: "~20–35 days (release calendar at https://www.customs.go.jp/toukei/calendar/calend.htm, 08:50 JST)"
 units: "JPY (thousand JPY — verify exact unit multiplier), weight (kg), supplementary units"
 valuation: "FOB (exports) / CIF (imports)"
-terms: "https://www.e-stat.go.jp/terms-of-use"
-commercial_use_rights: "Government of Japan Standard Terms of Use (compatible with CC BY 4.0) generally allow commercial use with attribution; verify dataset exceptions"
-automated_access_rights: "Permitted via official e-Stat API with free registered appId"
-local_retention_rights: "Permitted with attribution under e-Stat Terms of Use"
-redistribution_rights: "Permitted with attribution and modification notice (restricted by project policy)"
-attribution_requirements: "Cite 'Source: Trade Statistics of Japan (Ministry of Finance) via e-Stat'"
+terms: "https://www.e-stat.go.jp/terms-of-use (Japan Gov Std v2.0 / CC BY 4.0) & https://www.e-stat.go.jp/api/terms-of-use"
+commercial_use_rights: "Permitted — explicitly allows commercial use (商用利用も可能です) with attribution"
+automated_access_rights: "Permitted via official e-Stat API v3.0 (http://localhost/ OK) subject to Sec. 3 dynamic load throttling"
+local_retention_rights: "Permitted — no 24-month deletion ban"
+redistribution_rights: "Permitted with attribution and modification notice (external distribution banned by project policy)"
+attribution_requirements: "出典：政府統計の総合窓口(e-Stat)（https://www.e-stat.go.jp/） + declare edits"
 authentication_requirements: "Free e-Stat account registration required for appId"
 api_key_requirements: "Required free appId (env var: JAPAN_ESTAT_APP_ID)"
-rate_limits: "UNRESOLVED — Confirm current e-Stat API request/pagination limits"
-contact: "https://www.e-stat.go.jp/contact"
-limitations: "Values in JPY (require exact ECB/BIS period-average FX to USD); verify 1,000 JPY scaling; 9-digit codes must be checked against official MOF schedule"
-last_review_date: "2026-12-27"
+rate_limits: "Max 100,000 rows/call (startPosition / <NEXT_KEY>); NSTAC applies dynamic load throttling (secondary guide notes ~10k/day operational cap)"
+contact: "https://www.e-stat.go.jp/api/en/api-info/api-guide"
+limitations: "9-digit 品別国別表 tables are e-Stat CSV downloads linked from https://www.customs.go.jp/toukei/info/tsdl.htm (not a single static DB statsDataId); JPY requires exact ECB/BIS period-average FX to USD"
+last_review_date: "2026-12-28"
 retirement_status: candidate
 
 rights_checklist:
   schema_version: "1.0.0"
   project_usage_classification: personal_non_commercial_research
-  source_terms_note: "e-Stat Terms of Use follow Japan Government Standard Terms (CC BY 4.0 compatible) with attribution requirements. Confirm specific Trade Statistics table has no third-party restrictions."
+  source_terms_note: "Japan Gov Standard Terms v2.0 (CC BY 4.0-compatible) and API ToU Sec. 3 verified. Gate 1 status: APPROVE_WITH_KEY (awaiting maintainer sign-off and local JAPAN_ESTAT_APP_ID)."
   decision_status: pending_review
   unresolved_questions:
-    - "Confirm exact e-Stat statsDataId for Trade Statistics by 9-digit commodity and country."
-    - "Verify current e-Stat API rate limits and max rows per request."
+    - "Provision free JAPAN_ESTAT_APP_ID in local .env before live queries."
+    - "Map current 9-digit 品別国別表 CSV download links on customs.go.jp/toukei/info/tsdl.htm."
   reviewer: null
-  review_date: "2026-12-27"
+  review_date: "2026-12-28"
   approval_date: null
   items:
     one_off_manual_access:
