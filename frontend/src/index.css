@@ -1,28 +1,42 @@
 @import "tailwindcss";
 
 :root {
-  --bg-exec: #0b0f17;
-  --bg-exec-panel: #111827;
-  --bg-exec-elevated: #162033;
-  --border-exec: #243248;
+  --bg-canvas: #f7f8fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f4f8;
+  --border-hairline: #dde2e8;
+  --border-strong: #c2cbd6;
 
-  --bg-table: #ffffff;
-  --bg-table-subtle: #f8fafc;
-  --border-table: #e2e8f0;
-  --ink-table: #0f172a;
-  --ink-table-muted: #475569;
+  --ink-navy: #051c2c;
+  --ink-primary: #132a42;
+  --ink-secondary: #486581;
+  --ink-muted: #64748b;
 
-  --bg-paper: #faf7f2;
-  --border-paper: #e6dfd3;
-  --ink-paper: #1c1917;
-  --ink-paper-muted: #57534e;
+  --accent-cobalt: #2251ff;
+  --accent-export: #0f766e;
+  --accent-import: #334e68;
+  --accent-ochre: #9a6700;
+  --accent-ochre-bg: #fdf6e7;
+  --accent-ochre-text: #5c3d00;
+  --accent-crimson: #b42318;
+  --accent-crimson-bg: #fef3f2;
+  --accent-missing: #64748b;
 
-  --accent-primary: #38bdf8;
-  --accent-export: #2dd4bf;
-  --accent-import: #818cf8;
-  --accent-warning: #f59e0b;
-  --accent-danger: #f43f5e;
-  --accent-synthetic: #f59e0b;
+  --bg-paper: #fcfbf9;
+  --border-paper: #dedad0;
+  --ink-paper: #132a42;
+  --ink-paper-muted: #52606d;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-editorial {
+  font-family: Georgia, "Times New Roman", Times, serif;
 }
 
 .tabular-nums {
@@ -33,16 +47,16 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
-/* Smooth focus rings for keyboard navigation */
+/* Crisp executive focus ring */
 :focus-visible {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid #2251ff;
   outline-offset: 2px;
 }
 
 @media print {
   body {
     background: #ffffff !important;
-    color: #111827 !important;
+    color: #051c2c !important;
   }
   .no-print {
     display: none !important;

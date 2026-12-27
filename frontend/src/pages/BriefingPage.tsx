@@ -8,15 +8,15 @@ import type { BriefingResponse } from "../types";
 
 function EvidenceLabel({ label }: { label: string }) {
   const upper = label.toUpperCase();
-  let cls = "bg-stone-200 text-stone-800 border-stone-400";
-  if (upper.includes("SYNTHETIC")) cls = "bg-amber-200 text-amber-950 border-amber-500";
-  else if (upper.includes("OBSERVED")) cls = "bg-emerald-100 text-emerald-900 border-emerald-400";
-  else if (upper.includes("CALCULATED")) cls = "bg-sky-100 text-sky-900 border-sky-400";
-  else if (upper.includes("ESTIMATED")) cls = "bg-orange-100 text-orange-900 border-orange-400";
-  else if (upper.includes("INTERPRETATION")) cls = "bg-violet-100 text-violet-900 border-violet-400";
+  let cls = "bg-[#f4f6f8] text-[#334e68] border-[#c2cbd6]";
+  if (upper.includes("SYNTHETIC")) cls = "bg-[#fdf6e7] text-[#5c3d00] border-[#d4a74b]";
+  else if (upper.includes("OBSERVED")) cls = "bg-[#f0f7f6] text-[#0f766e] border-[#b8dcd8]";
+  else if (upper.includes("CALCULATED")) cls = "bg-[#eef2f6] text-[#132a42] border-[#b8c4d0]";
+  else if (upper.includes("ESTIMATED")) cls = "bg-[#fdf6e7] text-[#9a6700] border-[#e5cfa0]";
+  else if (upper.includes("INTERPRETATION")) cls = "bg-[#f5f3f7] text-[#4a3f5c] border-[#d8d2e1]";
 
   return (
-    <span className={`code-mono text-[10px] font-bold px-2 py-0.5 rounded border whitespace-nowrap ${cls}`}>
+    <span className={`code-mono text-[10px] font-semibold px-2 py-0.5 rounded-sm border whitespace-nowrap ${cls}`}>
       {label}
     </span>
   );
@@ -37,17 +37,17 @@ export function BriefingPage() {
     const pts = data?.charts.monthly_trend ?? [];
     return {
       tooltip: { trigger: "axis" },
-      legend: { data: ["Exports", "Imports"], textStyle: { color: "#44403c", fontSize: 11 } },
+      legend: { data: ["Exports", "Imports"], textStyle: { color: "#486581", fontSize: 11 } },
       grid: { left: 56, right: 16, top: 30, bottom: 26 },
-      xAxis: { type: "category", data: pts.map((p) => p.period_key), axisLabel: { color: "#57534e" } },
+      xAxis: { type: "category", data: pts.map((p) => p.period_key), axisLabel: { color: "#486581" } },
       yAxis: {
         type: "value",
-        axisLabel: { color: "#57534e", formatter: (v: number) => fmtUsdMillions(v) },
-        splitLine: { lineStyle: { color: "#e7e5e4" } },
+        axisLabel: { color: "#64748b", formatter: (v: number) => fmtUsdMillions(v) },
+        splitLine: { lineStyle: { color: "#edf0f4" } },
       },
       series: [
         { name: "Exports", type: "bar", data: pts.map((p) => p.export_usd), itemStyle: { color: "#0f766e" } },
-        { name: "Imports", type: "bar", data: pts.map((p) => p.import_usd), itemStyle: { color: "#4338ca" } },
+        { name: "Imports", type: "bar", data: pts.map((p) => p.import_usd), itemStyle: { color: "#334e68" } },
       ],
     };
   }, [data]);
@@ -59,11 +59,11 @@ export function BriefingPage() {
       grid: { left: 110, right: 20, top: 12, bottom: 24 },
       xAxis: {
         type: "value",
-        axisLabel: { color: "#57534e", formatter: (v: number) => fmtUsdMillions(v) },
-        splitLine: { lineStyle: { color: "#e7e5e4" } },
+        axisLabel: { color: "#64748b", formatter: (v: number) => fmtUsdMillions(v) },
+        splitLine: { lineStyle: { color: "#edf0f4" } },
       },
-      yAxis: { type: "category", data: items.map((i) => i.name), axisLabel: { color: "#44403c", fontSize: 11 } },
-      series: [{ type: "bar", data: items.map((i) => i.value_usd), itemStyle: { color: "#0369a1" } }],
+      yAxis: { type: "category", data: items.map((i) => i.name), axisLabel: { color: "#132a42", fontSize: 11 } },
+      series: [{ type: "bar", data: items.map((i) => i.value_usd), itemStyle: { color: "#051c2c" } }],
     };
   }, [data]);
 
@@ -75,19 +75,19 @@ export function BriefingPage() {
       xAxis: {
         type: "category",
         data: items.map((i) => `${i.pair} (${i.period_key})`),
-        axisLabel: { color: "#57534e", fontSize: 10, rotate: 15 },
+        axisLabel: { color: "#486581", fontSize: 10, rotate: 15 },
       },
       yAxis: {
         type: "value",
-        axisLabel: { color: "#57534e", formatter: (v: number) => `${v}%` },
-        splitLine: { lineStyle: { color: "#e7e5e4" } },
+        axisLabel: { color: "#64748b", formatter: (v: number) => `${v}%` },
+        splitLine: { lineStyle: { color: "#edf0f4" } },
       },
       series: [
         {
           type: "bar",
           data: items.map((i) => ({
             value: i.sym_pct_diff ?? 0,
-            itemStyle: { color: i.exceeds_trigger ? "#b45309" : "#15803d" },
+            itemStyle: { color: i.exceeds_trigger ? "#b42318" : "#0f766e" },
           })),
         },
       ],
@@ -96,54 +96,57 @@ export function BriefingPage() {
 
   if (error) {
     return (
-      <div className="rounded border border-rose-500/40 bg-rose-950/30 p-4 text-rose-200 text-xs">
+      <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-[#b42318] text-xs">
         {error}
       </div>
     );
   }
   if (!data) {
-    return <div className="py-12 text-center text-slate-400 text-sm">Loading briefing preview…</div>;
+    return <div className="py-12 text-center text-[#64748b] text-sm">Loading briefing preview…</div>;
   }
 
   return (
-    <div className="space-y-4">
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5">
+      <div className="no-print pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-50">Executive Briefing Preview</h1>
-          <p className="text-xs text-slate-400">
-            Warm-paper layout (<span className="code-mono">#faf7f2</span>) • 14 sections • Print-ready
+          <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
+            Publication Preview
+          </div>
+          <h1 className="font-editorial text-2xl text-[#051c2c]">Executive Briefing Preview</h1>
+          <p className="text-xs text-[#486581] mt-1">
+            Warm-paper layout (<span className="code-mono">#fcfbf9</span>) · 14 sections · Print-ready
           </p>
         </div>
         <button
           type="button"
           onClick={() => window.print()}
-          className="inline-flex items-center gap-1.5 rounded-md border border-[#243248] bg-[#111827] px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-800"
+          className="inline-flex items-center gap-1.5 rounded-sm bg-[#051c2c] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#132a42]"
         >
           <Printer className="h-3.5 w-3.5" aria-hidden="true" />
           Print / Save PDF
         </button>
       </div>
 
-      {/* Warm Paper Editorial Container */}
-      <article className="briefing-paper mx-auto max-w-4xl rounded-xl border border-[#e6dfd3] bg-[#faf7f2] text-[#1c1917] shadow-xl p-6 sm:p-10 space-y-8">
-        <header className="border-b-2 border-[#d6cbb9] pb-6 space-y-2">
+      {/* Editorial Paper Container */}
+      <article className="briefing-paper mx-auto max-w-4xl rounded-sm border border-[#dedad0] bg-[#fcfbf9] text-[#132a42] p-6 sm:p-10 space-y-8">
+        <header className="border-b-2 border-[#051c2c] pb-6 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="code-mono text-[11px] uppercase tracking-widest text-stone-600">
+            <span className="code-mono text-[10px] uppercase tracking-[0.16em] text-[#486581]">
               Global Memory Industry Intelligence
             </span>
             <EvidenceLabel
               label={data.snapshot_meta.is_synthetic ? "SYNTHETIC DEMO" : data.snapshot_meta.data_label}
             />
           </div>
-          <h2 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-stone-900">
+          <h2 className="text-2xl sm:text-3xl font-editorial tracking-tight text-[#051c2c]">
             {data.title}
           </h2>
-          <p className="text-xs text-stone-600 code-mono">
-            Snapshot: {data.snapshot_meta.snapshot_id ?? "none"} • Generated:{" "}
-            {data.snapshot_meta.created_ts ?? "N/A"} • Sections: {data.section_count}
+          <p className="text-xs text-[#52606d] code-mono">
+            Snapshot: {data.snapshot_meta.snapshot_id ?? "none"} · Generated:{" "}
+            {data.snapshot_meta.created_ts ?? "N/A"} · Sections: {data.section_count}
           </p>
           {data.snapshot_meta.is_synthetic && (
-            <div className="mt-3 rounded border border-amber-500 bg-amber-100 px-3 py-2 text-xs font-semibold text-amber-950">
+            <div className="mt-3 rounded-sm border border-[#e5cfa0] border-l-4 border-l-[#9a6700] bg-[#fdf6e7] px-3 py-2 text-xs font-medium text-[#5c3d00]">
               WARNING: {data.snapshot_meta.banner_text}
             </div>
           )}
@@ -153,20 +156,20 @@ export function BriefingPage() {
           {data.sections.map((section) => (
             <section
               key={section.id}
-              className="border-b border-[#e6dfd3] pb-5 last:border-b-0 last:pb-0 space-y-2.5"
+              className="border-b border-[#e8e4da] pb-5 last:border-b-0 last:pb-0 space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-base font-serif font-bold text-stone-900">
-                  <span className="code-mono text-stone-500 mr-2">
+                <h3 className="text-base font-editorial text-[#051c2c]">
+                  <span className="code-mono text-[#64748b] mr-2 text-sm">
                     {String(section.number).padStart(2, "0")}.
                   </span>
                   {section.title}
                 </h3>
                 <EvidenceLabel label={section.label} />
               </div>
-              <p className="text-sm leading-relaxed text-stone-800">{section.content}</p>
+              <p className="text-sm leading-relaxed text-[#334e68]">{section.content}</p>
               {section.highlights.length > 0 && (
-                <ul className="list-disc pl-5 text-xs text-stone-700 space-y-1">
+                <ul className="list-disc pl-5 text-xs text-[#486581] space-y-1">
                   {section.highlights.map((h, idx) => (
                     <li key={idx}>{h}</li>
                   ))}
@@ -174,17 +177,17 @@ export function BriefingPage() {
               )}
 
               {section.chart_ref === "monthly_trend" && (
-                <div className="pt-2 rounded border border-[#e6dfd3] bg-white p-3">
+                <div className="pt-2 rounded-sm border border-[#dedad0] bg-white p-3">
                   <EChartBox option={trendChart} height={220} />
                 </div>
               )}
               {section.chart_ref === "top_reporters" && (
-                <div className="pt-2 rounded border border-[#e6dfd3] bg-white p-3">
+                <div className="pt-2 rounded-sm border border-[#dedad0] bg-white p-3">
                   <EChartBox option={reportersChart} height={210} />
                 </div>
               )}
               {section.chart_ref === "mirror_gaps" && data.charts.mirror_gaps.length > 0 && (
-                <div className="pt-2 rounded border border-[#e6dfd3] bg-white p-3">
+                <div className="pt-2 rounded-sm border border-[#dedad0] bg-white p-3">
                   <EChartBox option={mirrorChart} height={210} />
                 </div>
               )}

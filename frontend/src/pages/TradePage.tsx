@@ -227,19 +227,19 @@ export function TradePage() {
       grid: { left: 120, right: 32, top: 16, bottom: 28 },
       xAxis: {
         type: "value",
-        axisLabel: { formatter: (v: number) => fmtUsdMillions(v), color: "#94a3b8", fontSize: 11 },
-        splitLine: { lineStyle: { color: "#1e293b" } },
+        axisLabel: { formatter: (v: number) => fmtUsdMillions(v), color: "#64748b", fontSize: 11 },
+        splitLine: { lineStyle: { color: "#edf0f4" } },
       },
       yAxis: {
         type: "category",
         data: items.map((i) => i.entity),
-        axisLabel: { color: "#cbd5e1", fontSize: 11 },
+        axisLabel: { color: "#132a42", fontSize: 11 },
       },
       series: [
         {
           type: "bar",
           data: items.map((i) => i.value_usd),
-          itemStyle: { color: "#38bdf8", borderRadius: [0, 3, 3, 0] },
+          itemStyle: { color: "#051c2c", borderRadius: [0, 1, 1, 0] },
           barMaxWidth: 24,
         },
       ],
@@ -250,14 +250,15 @@ export function TradePage() {
     const items = data?.aggregations.composition ?? [];
     return {
       tooltip: { trigger: "item" },
-      legend: { bottom: 0, textStyle: { color: "#cbd5e1", fontSize: 11 } },
+      legend: { bottom: 0, textStyle: { color: "#486581", fontSize: 11 } },
+      color: ["#051c2c", "#0f766e", "#334e68", "#829ab1", "#9a6700"],
       series: [
         {
           type: "pie",
           radius: ["42%", "70%"],
           center: ["50%", "44%"],
-          itemStyle: { borderColor: "#0f172a", borderWidth: 2 },
-          label: { color: "#e2e8f0", fontSize: 11 },
+          itemStyle: { borderColor: "#ffffff", borderWidth: 2 },
+          label: { color: "#132a42", fontSize: 11 },
           data: items.map((i) => ({ name: i.product_group, value: i.value_usd })),
         },
       ],
@@ -286,12 +287,12 @@ export function TradePage() {
       xAxis: {
         type: "category",
         data: partners,
-        axisLabel: { color: "#cbd5e1", fontSize: 10, rotate: 25 },
+        axisLabel: { color: "#334e68", fontSize: 10, rotate: 25 },
       },
       yAxis: {
         type: "category",
         data: reporters,
-        axisLabel: { color: "#cbd5e1", fontSize: 10 },
+        axisLabel: { color: "#334e68", fontSize: 10 },
       },
       visualMap: {
         min: 0,
@@ -300,14 +301,19 @@ export function TradePage() {
         orient: "horizontal",
         left: "center",
         bottom: 4,
-        textStyle: { color: "#94a3b8", fontSize: 10 },
-        inRange: { color: ["#1e293b", "#0284c7", "#2dd4bf"] },
+        textStyle: { color: "#486581", fontSize: 10 },
+        inRange: { color: ["#eef2f6", "#829ab1", "#334e68", "#051c2c"] },
       },
       series: [
         {
           type: "heatmap",
           data: cellData,
-          label: { show: true, formatter: (p: unknown) => fmtUsdMillions((p as { data: [number, number, number] }).data[2]), color: "#fff", fontSize: 10 },
+          label: {
+            show: true,
+            formatter: (p: unknown) => fmtUsdMillions((p as { data: [number, number, number] }).data[2]),
+            color: "#ffffff",
+            fontSize: 10,
+          },
         },
       ],
     };
@@ -318,26 +324,29 @@ export function TradePage() {
   const totalPages = data ? Math.max(1, Math.ceil(data.total_count / data.page_size)) : 1;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-5">
+      <div className="pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-50">Trade Explorer</h1>
-          <p className="text-xs text-slate-400">
-            11 composable filters • URL bookmark sync • Frozen-header TanStack Table • Apache ECharts views
+          <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
+            Analytical Data Explorer
+          </div>
+          <h1 className="font-editorial text-2xl text-[#051c2c]">Trade Explorer</h1>
+          <p className="text-xs text-[#486581] mt-1">
+            11 composable filters · URL bookmark sync · Frozen-header TanStack Table · Apache ECharts views
           </p>
         </div>
         {hhi && (
-          <div className="flex items-center gap-3 rounded-lg border border-[#243248] bg-[#111827] px-3 py-2 text-xs">
-            <span className="text-slate-400">HHI:</span>
-            <span className="code-mono font-bold text-sky-300 tabular-nums">
+          <div className="flex items-center gap-3 rounded-sm border border-[#dde2e8] bg-white px-3.5 py-2 text-xs">
+            <span className="text-[#64748b] uppercase tracking-wider text-[10px] font-semibold">HHI</span>
+            <span className="code-mono font-bold text-[#051c2c] tabular-nums">
               {hhi.hhi ?? "—"}
             </span>
-            <span className="text-slate-500">•</span>
-            <span className="text-slate-400">Top-3 Share:</span>
-            <span className="tabular-nums font-semibold text-slate-100">
+            <span className="text-[#c2cbd6]">|</span>
+            <span className="text-[#64748b]">Top-3 Share:</span>
+            <span className="tabular-nums font-semibold text-[#132a42]">
               {fmtPct(hhi.top3_share_pct)}
             </span>
-            <span className="code-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+            <span className="code-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-[#f1f4f8] text-[#334e68] border border-[#dde2e8]">
               {hhi.classification}
             </span>
           </div>
@@ -345,49 +354,62 @@ export function TradePage() {
       </div>
 
       {/* 11 Composable Filters Panel */}
-      <div className="rounded-lg border border-[#243248] bg-[#111827] p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-            <Filter className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+      <div className="rounded-sm border border-[#dde2e8] bg-white p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#edf0f4]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#051c2c]">
+            <Filter className="h-3.5 w-3.5 text-[#334e68]" aria-hidden="true" />
             <span>Composable Filters (11)</span>
           </div>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="inline-flex items-center gap-1 rounded border border-[#243248] bg-slate-900 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
-          >
-            <RotateCcw className="h-3 w-3" aria-hidden="true" />
-            Reset All
-          </button>
+          <div className="flex items-center gap-3">
+            <label className="inline-flex items-center gap-1.5 text-xs text-[#334e68] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={searchParams.get("include_reexports") === "true"}
+                onChange={(e) =>
+                  updateFilter("include_reexports", e.target.checked ? "true" : "")
+                }
+                className="h-3.5 w-3.5 rounded-sm border-[#c2cbd6] accent-[#051c2c]"
+              />
+              <span>Include re-exports</span>
+            </label>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 text-xs text-[#334e68] hover:bg-[#f7f8fa]"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              Reset All
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5 text-xs">
           <label className="space-y-1">
-            <span className="text-[11px] text-slate-400">Date From</span>
+            <span className="text-[11px] font-medium text-[#486581]">Date From</span>
             <input
               type="text"
               placeholder="2025-01"
               value={searchParams.get("date_from") ?? ""}
               onChange={(e) => updateFilter("date_from", e.target.value)}
-              className="w-full rounded border border-[#243248] bg-slate-950 px-2 py-1.5 text-slate-100 code-mono"
+              className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             />
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] text-slate-400">Date To</span>
+            <span className="text-[11px] font-medium text-[#486581]">Date To</span>
             <input
               type="text"
               placeholder="2025-12"
               value={searchParams.get("date_to") ?? ""}
               onChange={(e) => updateFilter("date_to", e.target.value)}
-              className="w-full rounded border border-[#243248] bg-slate-950 px-2 py-1.5 text-slate-100 code-mono"
+              className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             />
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] text-slate-400">Reporter</span>
+            <span className="text-[11px] font-medium text-[#486581]">Reporter</span>
             <select
               value={searchParams.get("reporter") ?? ""}
               onChange={(e) => updateFilter("reporter", e.target.value)}
-              className="w-full rounded border border-[#243248] bg-slate-950 px-2 py-1.5 text-slate-100"
+              className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42]"
             >
               <option value="">All Reporters</option>
               {(facets?.reporters ?? []).map((r) => (
@@ -396,11 +418,11 @@ export function TradePage() {
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] text-slate-400">Partner</span>
+            <span className="text-[11px] font-medium text-[#486581]">Partner</span>
             <select
               value={searchParams.get("partner") ?? ""}
               onChange={(e) => updateFilter("partner", e.target.value)}
-              className="w-full rounded border border-[#243248] bg-slate-950 px-2 py-1.5 text-slate-100"
+              className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42]"
             >
               <option value="">All Partners</option>
               {(facets?.partners ?? []).map((p) => (
@@ -409,11 +431,11 @@ export function TradePage() {
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] text-slate-400">Flow</span>
+            <span className="text-[11px] font-medium text-[#486581]">Flow</span>
             <select
               value={searchParams.get("flow") ?? ""}
               onChange={(e) => updateFilter("flow", e.target.value)}
-              className="w-full rounded border border-[#243248] bg-slate-950 px-2 py-1.5 text-slate-100"
+              className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42]"
             >
               <option value="">All Flows</option>
               {(facets?.flows ?? []).map((f) => (
@@ -422,11 +444,11 @@ export function TradePage() {
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] text-slate-400">HS Code</span>
+            <span className="text-[11px] font-medium text-[#486581]">HS Code</span>
             <select
               value={searchParams.get("hs_code") ?? ""}
               onChange={(e) => updateFilter("hs_code", e.target.value)}
-              className="w-full rounded border border-[#243248] bg-slate-950 px-2 py-1.5 text-slate-100 code-mono"
+              className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             >
               <option value="">All HS Codes</option>
               {(facets?.hs_codes ?? []).map((h) => (
@@ -435,11 +457,11 @@ export function TradePage() {
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] text-slate-400">Product Group</span>
+            <span className="text-[11px] font-medium text-[#486581]">Product Group</span>
             <select
               value={searchParams.get("product_group") ?? ""}
               onChange={(e) => updateFilter("product_group", e.target.value)}
-              className="w-full rounded border border-[#243248] bg-slate-950 px-2 py-1.5 text-slate-100"
+              className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42]"
             >
               <option value="">All Groups</option>
               <option value="memory">Memory ICs (HS 854232)</option>
@@ -449,11 +471,11 @@ export function TradePage() {
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] text-slate-400">Source ID</span>
+            <span className="text-[11px] font-medium text-[#486581]">Source ID</span>
             <select
               value={searchParams.get("source_id") ?? ""}
               onChange={(e) => updateFilter("source_id", e.target.value)}
-              className="w-full rounded border border-[#243248] bg-slate-950 px-2 py-1.5 text-slate-100 code-mono"
+              className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             >
               <option value="">All Sources</option>
               {(facets?.source_ids ?? []).map((s) => (
@@ -462,11 +484,11 @@ export function TradePage() {
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] text-slate-400">Valuation Basis</span>
+            <span className="text-[11px] font-medium text-[#486581]">Valuation Basis</span>
             <select
               value={searchParams.get("valuation_basis") ?? ""}
               onChange={(e) => updateFilter("valuation_basis", e.target.value)}
-              className="w-full rounded border border-[#243248] bg-slate-950 px-2 py-1.5 text-slate-100 code-mono"
+              className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             >
               <option value="">All Bases</option>
               {(facets?.valuation_bases ?? []).map((v) => (
@@ -475,11 +497,11 @@ export function TradePage() {
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] text-slate-400">Status</span>
+            <span className="text-[11px] font-medium text-[#486581]">Status</span>
             <select
               value={searchParams.get("status") ?? ""}
               onChange={(e) => updateFilter("status", e.target.value)}
-              className="w-full rounded border border-[#243248] bg-slate-950 px-2 py-1.5 text-slate-100 code-mono"
+              className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             >
               <option value="">All Statuses</option>
               {(facets?.statuses ?? []).map((s) => (
@@ -488,15 +510,15 @@ export function TradePage() {
             </select>
           </label>
           <label className="space-y-1 col-span-2">
-            <span className="text-[11px] text-slate-400">Search</span>
+            <span className="text-[11px] font-medium text-[#486581]">Search</span>
             <div className="relative">
-              <Search className="h-3.5 w-3.5 text-slate-500 absolute left-2.5 top-2" aria-hidden="true" />
+              <Search className="h-3.5 w-3.5 text-[#64748b] absolute left-2.5 top-2" aria-hidden="true" />
               <input
                 type="text"
                 placeholder="Search economy, HS code, notes, observation ID…"
                 value={searchParams.get("search") ?? ""}
                 onChange={(e) => updateFilter("search", e.target.value)}
-                className="w-full rounded border border-[#243248] bg-slate-950 pl-8 pr-2.5 py-1.5 text-slate-100"
+                className="w-full rounded-sm border border-[#c2cbd6] bg-white pl-8 pr-2.5 py-1.5 text-[#132a42]"
               />
             </div>
           </label>
@@ -504,14 +526,14 @@ export function TradePage() {
 
         {/* Removable Active Filter Chips */}
         {activeChips.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800">
-            <span className="text-[11px] text-slate-400 mr-1">Active:</span>
+          <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-[#edf0f4]">
+            <span className="text-[11px] text-[#64748b] mr-1">Active:</span>
             {activeChips.map((chip) => (
               <button
                 key={chip.key}
                 type="button"
                 onClick={() => updateFilter(chip.key, "")}
-                className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 border border-sky-400/40 px-2.5 py-0.5 text-[11px] text-sky-200 hover:bg-sky-500/30"
+                className="inline-flex items-center gap-1 rounded-sm bg-[#eef2f6] border border-[#c2cbd6] px-2 py-0.5 text-[11px] text-[#051c2c] hover:bg-[#dde2e8]"
               >
                 <span>{FILTER_LABELS[chip.key]}:</span>
                 <span className="code-mono font-semibold">{chip.value}</span>
@@ -523,14 +545,14 @@ export function TradePage() {
       </div>
 
       {error && (
-        <div className="rounded border border-rose-500/40 bg-rose-950/30 p-4 text-rose-200 text-xs">
+        <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-[#b42318] text-xs">
           {error}
         </div>
       )}
 
       {/* Accessible Tabs: Data Table + ECharts Views */}
-      <Tabs.Root defaultValue="table" className="space-y-3">
-        <Tabs.List className="inline-flex flex-wrap gap-1 rounded-lg border border-[#243248] bg-[#111827] p-1">
+      <Tabs.Root defaultValue="table" className="space-y-4">
+        <Tabs.List className="flex flex-wrap gap-1 border-b border-[#dde2e8]">
           {[
             { value: "table", label: `Data Table (${data?.total_count ?? 0})` },
             { value: "rankings", label: "Rankings" },
@@ -541,7 +563,7 @@ export function TradePage() {
             <Tabs.Trigger
               key={tab.value}
               value={tab.value}
-              className="px-3 py-1.5 rounded text-xs font-medium text-slate-300 data-[state=active]:bg-sky-500/20 data-[state=active]:text-sky-200 hover:text-white transition-colors"
+              className="px-3.5 py-2 text-xs font-medium text-[#486581] border-b-2 border-transparent data-[state=active]:border-[#2251ff] data-[state=active]:text-[#051c2c] hover:text-[#051c2c] transition-colors -mb-px"
             >
               {tab.label}
             </Tabs.Trigger>
@@ -549,10 +571,10 @@ export function TradePage() {
         </Tabs.List>
 
         <Tabs.Content value="table">
-          <div className="rounded-lg border border-slate-300 bg-white text-slate-900 overflow-hidden shadow-sm">
+          <div className="rounded-sm border border-[#dde2e8] bg-white text-[#132a42] overflow-hidden">
             <div className="overflow-x-auto max-h-[520px]">
               <table className="w-full text-xs border-collapse">
-                <thead className="sticky top-0 z-10 bg-slate-100 border-b border-slate-300 text-slate-700">
+                <thead className="sticky top-0 z-10 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
                   {table.getHeaderGroups().map((hg) => (
                     <tr key={hg.id}>
                       {hg.headers.map((header) => (
@@ -566,16 +588,16 @@ export function TradePage() {
                     </tr>
                   ))}
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-[#edf0f4]">
                   {loading ? (
                     <tr>
-                      <td colSpan={columns.length} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={columns.length} className="px-4 py-8 text-center text-[#64748b]">
                         Querying snapshot…
                       </td>
                     </tr>
                   ) : table.getRowModel().rows.length === 0 ? (
                     <tr>
-                      <td colSpan={columns.length} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={columns.length} className="px-4 py-8 text-center text-[#64748b]">
                         No observations match the active filters.
                       </td>
                     </tr>
@@ -584,7 +606,7 @@ export function TradePage() {
                       <tr
                         key={row.id}
                         onClick={() => setSelectedRow(row.original)}
-                        className="hover:bg-sky-50 cursor-pointer transition-colors"
+                        className="hover:bg-[#f7f8fa] cursor-pointer transition-colors"
                       >
                         {row.getVisibleCells().map((cell) => (
                           <td key={cell.id} className="px-3 py-2 whitespace-nowrap">
@@ -597,16 +619,16 @@ export function TradePage() {
                 </tbody>
               </table>
             </div>
-            <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
+            <div className="px-4 py-2.5 bg-[#f7f8fa] border-t border-[#dde2e8] flex items-center justify-between text-xs text-[#486581]">
               <span>
-                Showing {data?.rows.length ?? 0} of {data?.total_count ?? 0} row(s) • Click any row for source-record drawer
+                Showing {data?.rows.length ?? 0} of {data?.total_count ?? 0} row(s) · Click any row for source-record drawer
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={page <= 1}
                   onClick={() => updateFilter("page", String(page - 1))}
-                  className="rounded border border-slate-300 bg-white px-2.5 py-1 disabled:opacity-40"
+                  className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 disabled:opacity-40"
                 >
                   Prev
                 </button>
@@ -617,7 +639,7 @@ export function TradePage() {
                   type="button"
                   disabled={page >= totalPages}
                   onClick={() => updateFilter("page", String(page + 1))}
-                  className="rounded border border-slate-300 bg-white px-2.5 py-1 disabled:opacity-40"
+                  className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 disabled:opacity-40"
                 >
                   Next
                 </button>
@@ -627,53 +649,55 @@ export function TradePage() {
         </Tabs.Content>
 
         <Tabs.Content value="rankings">
-          <div className="rounded-lg border border-[#243248] bg-[#111827] p-4">
-            <h2 className="text-sm font-semibold text-slate-100 mb-2">Reporter Rankings (USD)</h2>
+          <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
+            <h2 className="font-editorial text-base text-[#051c2c] pb-2 mb-3 border-b border-[#edf0f4]">
+              Reporter Rankings (USD)
+            </h2>
             <EChartBox option={rankingsOption} height={320} />
           </div>
         </Tabs.Content>
 
         <Tabs.Content value="multiples">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {(data?.aggregations.small_multiples ?? []).length === 0 ? (
-              <div className="col-span-full rounded-lg border border-[#243248] bg-[#111827] p-6 text-center text-xs text-slate-400">
+              <div className="col-span-full rounded-sm border border-[#dde2e8] bg-white p-6 text-center text-xs text-[#64748b]">
                 No time-series data available for active filters.
               </div>
             ) : (
               (data?.aggregations.small_multiples ?? []).map((sm) => (
                 <div
                   key={sm.entity}
-                  className="rounded-lg border border-[#243248] bg-[#111827] p-3"
+                  className="rounded-sm border border-[#dde2e8] bg-white p-3.5"
                 >
-                  <div className="text-xs font-semibold text-slate-100 mb-1 truncate">
+                  <div className="text-xs font-semibold text-[#051c2c] mb-1 truncate">
                     {sm.entity}
                   </div>
                   <EChartBox
                     height={140}
                     option={{
-                      grid: { left: 42, right: 10, top: 10, bottom: 22 },
+                      grid: { left: 46, right: 10, top: 10, bottom: 22 },
                       xAxis: {
                         type: "category",
                         data: sm.series.map((s) => s.period_key),
-                        axisLabel: { color: "#94a3b8", fontSize: 10 },
+                        axisLabel: { color: "#64748b", fontSize: 10 },
                       },
                       yAxis: {
                         type: "value",
                         axisLabel: {
-                          color: "#94a3b8",
+                          color: "#64748b",
                           fontSize: 9,
                           formatter: (v: number) => fmtUsdMillions(v),
                         },
-                        splitLine: { lineStyle: { color: "#1e293b" } },
+                        splitLine: { lineStyle: { color: "#edf0f4" } },
                       },
                       series: [
                         {
                           type: "line",
                           data: sm.series.map((s) => s.value_usd),
-                          smooth: true,
-                          lineStyle: { color: "#2dd4bf", width: 2 },
-                          itemStyle: { color: "#2dd4bf" },
-                          areaStyle: { color: "rgba(45,212,191,0.12)" },
+                          smooth: false,
+                          lineStyle: { color: "#0f766e", width: 2 },
+                          itemStyle: { color: "#0f766e" },
+                          areaStyle: { color: "rgba(15,118,110,0.08)" },
                         },
                       ],
                     }}
@@ -685,37 +709,41 @@ export function TradePage() {
         </Tabs.Content>
 
         <Tabs.Content value="matrix">
-          <div className="rounded-lg border border-[#243248] bg-[#111827] p-4">
-            <h2 className="text-sm font-semibold text-slate-100 mb-2">Corridor Matrix Heatmap</h2>
+          <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
+            <h2 className="font-editorial text-base text-[#051c2c] pb-2 mb-3 border-b border-[#edf0f4]">
+              Corridor Matrix Heatmap
+            </h2>
             <EChartBox option={heatmapOption} height={360} />
           </div>
         </Tabs.Content>
 
         <Tabs.Content value="composition">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-lg border border-[#243248] bg-[#111827] p-4">
-              <h2 className="text-sm font-semibold text-slate-100 mb-2">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
+              <h2 className="font-editorial text-base text-[#051c2c] pb-2 mb-3 border-b border-[#edf0f4]">
                 Product Group Composition (USD)
               </h2>
               <EChartBox option={compositionOption} height={300} />
             </div>
-            <div className="rounded-lg border border-[#243248] bg-[#111827] p-4 flex flex-col justify-center space-y-3">
-              <div className="text-xs uppercase tracking-wider text-slate-400">
+            <div className="rounded-sm border border-[#dde2e8] bg-white p-6 flex flex-col justify-center space-y-3">
+              <div className="text-[10px] uppercase tracking-[0.12em] font-semibold text-[#64748b]">
                 Concentration Indicator (HHI)
               </div>
-              <div className="text-4xl font-bold tabular-nums text-sky-300">
+              <div className="font-editorial text-5xl tabular-nums text-[#051c2c]">
                 {hhi?.hhi ?? "—"}
               </div>
-              <div className="text-sm text-slate-200">
+              <div className="text-sm text-[#334e68]">
                 Classification:{" "}
-                <span className="code-mono font-semibold">{hhi?.classification ?? "—"}</span>
+                <span className="code-mono font-semibold text-[#051c2c]">
+                  {hhi?.classification ?? "—"}
+                </span>
               </div>
-              <div className="text-xs text-slate-400 tabular-nums">
-                Top-3 Share: {fmtPct(hhi?.top3_share_pct)} • Entities: {hhi?.entity_count ?? 0} •
+              <div className="text-xs text-[#486581] tabular-nums">
+                Top-3 Share: {fmtPct(hhi?.top3_share_pct)} · Entities: {hhi?.entity_count ?? 0} ·
                 Total Valid USD: {fmtUsd(hhi?.total_usd)}
               </div>
-              <div className="text-[11px] text-slate-400 border-t border-slate-800 pt-2">
-                Thresholds: &lt;1,500 unconcentrated • 1,500–2,500 moderately concentrated •
+              <div className="text-[11px] text-[#64748b] border-t border-[#edf0f4] pt-2.5">
+                Thresholds: &lt;1,500 unconcentrated · 1,500–2,500 moderately concentrated ·
                 &gt;2,500 highly concentrated. Excludes aggregates (World) &amp; non-positive rows.
               </div>
             </div>

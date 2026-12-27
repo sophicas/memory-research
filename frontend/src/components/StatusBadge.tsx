@@ -9,86 +9,101 @@ import {
   ShieldAlert,
 } from "lucide-react";
 
-const STATUS_STYLE: Record<string, { bg: string; text: string; border: string; label?: string }> = {
+const STATUS_STYLE: Record<string, { bg: string; text: string; border: string }> = {
   observed_positive: {
-    bg: "bg-emerald-50",
-    text: "text-emerald-800",
-    border: "border-emerald-200",
+    bg: "bg-[#f0f7f6]",
+    text: "text-[#0f766e]",
+    border: "border-[#b8dcd8]",
   },
   observed_true_zero: {
-    bg: "bg-sky-50",
-    text: "text-sky-800",
-    border: "border-sky-200",
+    bg: "bg-[#f1f5f9]",
+    text: "text-[#334e68]",
+    border: "border-[#cbd5e1]",
   },
   missing: {
-    bg: "bg-slate-100",
-    text: "text-slate-700",
-    border: "border-slate-300",
+    bg: "bg-[#f4f6f8]",
+    text: "text-[#64748b]",
+    border: "border-[#dde2e8]",
   },
   unreported: {
-    bg: "bg-slate-100",
-    text: "text-slate-700",
-    border: "border-slate-300",
+    bg: "bg-[#f4f6f8]",
+    text: "text-[#64748b]",
+    border: "border-[#dde2e8]",
   },
   confidential: {
-    bg: "bg-purple-50",
-    text: "text-purple-800",
-    border: "border-purple-200",
+    bg: "bg-[#f5f3f7]",
+    text: "text-[#4a3f5c]",
+    border: "border-[#d8d2e1]",
   },
   blocked: {
-    bg: "bg-rose-100",
-    text: "text-rose-900",
-    border: "border-rose-300",
+    bg: "bg-[#fef3f2]",
+    text: "text-[#b42318]",
+    border: "border-[#f3c6c2]",
+  },
+  denied: {
+    bg: "bg-[#fef3f2]",
+    text: "text-[#b42318]",
+    border: "border-[#f3c6c2]",
   },
   source_error: {
-    bg: "bg-rose-50",
-    text: "text-rose-800",
-    border: "border-rose-200",
+    bg: "bg-[#fef3f2]",
+    text: "text-[#b42318]",
+    border: "border-[#f3c6c2]",
+  },
+  failed: {
+    bg: "bg-[#fef3f2]",
+    text: "text-[#b42318]",
+    border: "border-[#f3c6c2]",
   },
   stale: {
-    bg: "bg-amber-50",
-    text: "text-amber-900",
-    border: "border-amber-300",
+    bg: "bg-[#fdf6e7]",
+    text: "text-[#9a6700]",
+    border: "border-[#e5cfa0]",
   },
   pending_review: {
-    bg: "bg-amber-50",
-    text: "text-amber-900",
-    border: "border-amber-300",
+    bg: "bg-[#fdf6e7]",
+    text: "text-[#9a6700]",
+    border: "border-[#e5cfa0]",
   },
   quarantine: {
-    bg: "bg-amber-100",
-    text: "text-amber-900",
-    border: "border-amber-300",
+    bg: "bg-[#fdf6e7]",
+    text: "text-[#9a6700]",
+    border: "border-[#e5cfa0]",
   },
   warning: {
-    bg: "bg-amber-50",
-    text: "text-amber-800",
-    border: "border-amber-200",
+    bg: "bg-[#fdf6e7]",
+    text: "text-[#9a6700]",
+    border: "border-[#e5cfa0]",
   },
   error: {
-    bg: "bg-rose-100",
-    text: "text-rose-900",
-    border: "border-rose-300",
+    bg: "bg-[#fef3f2]",
+    text: "text-[#b42318]",
+    border: "border-[#f3c6c2]",
   },
   approved: {
-    bg: "bg-emerald-100",
-    text: "text-emerald-900",
-    border: "border-emerald-300",
+    bg: "bg-[#f0f7f6]",
+    text: "text-[#0f766e]",
+    border: "border-[#b8dcd8]",
+  },
+  succeeded: {
+    bg: "bg-[#f0f7f6]",
+    text: "text-[#0f766e]",
+    border: "border-[#b8dcd8]",
   },
   draft: {
-    bg: "bg-slate-100",
-    text: "text-slate-700",
-    border: "border-slate-300",
+    bg: "bg-[#f4f6f8]",
+    text: "text-[#486581]",
+    border: "border-[#dde2e8]",
   },
   unverified_lead: {
-    bg: "bg-orange-100",
-    text: "text-orange-900",
-    border: "border-orange-300",
+    bg: "bg-[#fdf6e7]",
+    text: "text-[#9a6700]",
+    border: "border-[#e5cfa0]",
   },
   synthetic: {
-    bg: "bg-amber-400/20",
-    text: "text-amber-900",
-    border: "border-amber-400",
+    bg: "bg-[#fdf6e7]",
+    text: "text-[#5c3d00]",
+    border: "border-[#d4a74b]",
   },
 };
 
@@ -125,16 +140,16 @@ function renderIcon(key: string) {
   }
 }
 
-export function StatusBadge({ status, dark = false }: { status: string; dark?: boolean }) {
+export function StatusBadge({ status }: { status: string; dark?: boolean }) {
   const key = (status || "unknown").toLowerCase();
   const s = STATUS_STYLE[key] ?? {
-    bg: dark ? "bg-slate-800" : "bg-slate-100",
-    text: dark ? "text-slate-200" : "text-slate-700",
-    border: dark ? "border-slate-600" : "border-slate-300",
+    bg: "bg-[#f4f6f8]",
+    text: "text-[#334e68]",
+    border: "border-[#dde2e8]",
   };
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium code-mono whitespace-nowrap ${s.bg} ${s.text} ${s.border}`}
+      className={`inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[10px] font-medium code-mono whitespace-nowrap ${s.bg} ${s.text} ${s.border}`}
     >
       {renderIcon(key)}
       <span>{status}</span>

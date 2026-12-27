@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from memory_intel.api.catalog_reader import CatalogReader
 from memory_intel.api.snapshot_reader import SnapshotBundle, SnapshotReader
 from memory_intel.audit.log import AuditLog
+from memory_intel.mirror.engine import MIRROR_JOIN_KEYS
 from memory_intel.orchestration.pipeline import JobRegistry, JobStatus, RefreshOrchestrator
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
@@ -171,7 +172,7 @@ def _apply_trade_filters(
     valuation_basis: str | None = None,
     status: str | None = None,
     search: str | None = None,
-    include_reexports: bool = True,
+    include_reexports: bool = False,
 ) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     search_q = search.strip().lower() if search and search.strip() else None
@@ -536,27 +537,29 @@ def create_app(
             par_code = str(row.get("partner_code_native") or row.get("partner_entity_id") or "")
 
             if val is not None:
-                total_usd += val
-                if flow == "export":
-                    export_usd += val
-                elif flow == "import":
-                    import_usd += val
-
-                if period:
-                    m = monthly_trend[period]
-                    m["period_key"] = period
-                    m["total_usd"] += val
+                is_direct = flow in {"export", "import"}
+                if is_direct:
+                    total_usd += val
                     if flow == "export":
-                        m["export_usd"] += val
-                    elif flow == "import":
-                        m["import_usd"] += val
+                        export_usd += val
+                    else:
+                        import_usd += val
 
-                if val > 0:
+                    if period:
+                        m = monthly_trend[period]
+                        m["period_key"] = period
+                        m["total_usd"] += val
+                        if flow == "export":
+                            m["export_usd"] += val
+                        else:
+                            m["import_usd"] += val
+
+                if val > 0 and is_direct:
                     reporters_val[rep_name] += val
                     if not _is_non_mappable(row):
                         partners_val[par_name] += val
 
-                    # Map choropleth strictly on ADM0_A3 / ISO_A3_EH
+                    # Map choropleth strictly on ADM0_A3 / ISO_A3_EH (reporter-only to avoid double-counting)
                     rep_info = (
                         iso_lookup.get(str(row.get("reporter_entity_id") or "").upper())
                         or iso_lookup.get(rep_code.upper())
@@ -581,28 +584,6 @@ def create_app(
                             entry["export_usd"] += val
                         elif flow == "import":
                             entry["import_usd"] += val
-                        entry["obs_count"] += 1
-
-                    par_info = (
-                        iso_lookup.get(str(row.get("partner_entity_id") or "").upper())
-                        or iso_lookup.get(par_code.upper())
-                        or iso_lookup.get(par_code)
-                    )
-                    if par_info and par_info.get("mappable") and par_info.get("iso3"):
-                        p_iso3 = str(par_info["iso3"]).upper()
-                        entry = country_map.setdefault(
-                            p_iso3,
-                            {
-                                "adm0_a3": p_iso3,
-                                "name": par_info["name_en"],
-                                "entity_id": par_info["entity_id"],
-                                "export_usd": 0.0,
-                                "import_usd": 0.0,
-                                "total_usd": 0.0,
-                                "obs_count": 0,
-                            },
-                        )
-                        entry["total_usd"] += val
                         entry["obs_count"] += 1
 
                 if _is_non_mappable(row):
@@ -768,7 +749,7 @@ def create_app(
         valuation_basis: str | None = Query(default=None),
         status: str | None = Query(default=None),
         search: str | None = Query(default=None),
-        include_reexports: bool = Query(default=True),
+        include_reexports: bool = Query(default=False),
         sort_by: str = Query(default="period_key"),
         sort_dir: str = Query(default="desc"),
         page: int = Query(default=1, ge=1),
@@ -1018,13 +999,24 @@ def create_app(
         bundle = snapshot_reader.load_active()
         app_cfg = catalog.load_app_config()
         all_sources = catalog.load_sources()
+        validation_rules = catalog.load_validation_rules()
         rights_summary: dict[str, int] = defaultdict(int)
         for src in all_sources:
             rights_summary[str(src.get("rights_decision") or "pending_review")] += 1
+
+        obs_schema_path = root / "schemas" / "observation.schema.json"
+        obs_schema: dict[str, Any] = {}
+        if obs_schema_path.is_file():
+            obs_schema = json.loads(obs_schema_path.read_text(encoding="utf-8"))
+        native_fields_count = len(obs_schema.get("properties") or {})
+        observation_status_states = len(
+            (obs_schema.get("$defs") or {}).get("observation_status", {}).get("enum") or []
+        )
+
         return {
             "snapshot_meta": bundle.banner_meta(),
             "formulas": catalog.load_formulas(),
-            "validation_rules": catalog.load_validation_rules(),
+            "validation_rules": validation_rules,
             "validation_thresholds": app_cfg.get("validation_thresholds") or {},
             "glossary": catalog.load_glossary(),
             "product_taxonomy": catalog.load_taxonomy(),
@@ -1036,10 +1028,10 @@ def create_app(
             },
             "deferred_modules": catalog.load_deferred_modules(),
             "data_dictionary_summary": {
-                "native_fields_count": 43,
-                "observation_status_states": 17,
-                "mirror_join_keys": 8,
-                "validation_rules_count": 21,
+                "native_fields_count": native_fields_count,
+                "observation_status_states": observation_status_states,
+                "mirror_join_keys": len(MIRROR_JOIN_KEYS),
+                "validation_rules_count": len(validation_rules),
                 "reference_doc": "docs/03_data_dictionary.md",
             },
         }

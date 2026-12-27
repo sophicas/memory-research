@@ -32,6 +32,17 @@ from memory_intel.derived.indicators import sym_pct_diff
 
 DEFAULT_MIRROR_DISCREPANCY_PCT = 10.0
 
+MIRROR_JOIN_KEYS: tuple[str, ...] = (
+    "period_key",
+    "frequency",
+    "product_equivalence_key",
+    "classification_revision",
+    "direction_reversed",
+    "flow_compatible",
+    "quantity_basis_compatible",
+    "unit_compatible",
+)
+
 _EXPORT_FLOWS = frozenset({"export", "re_export"})
 _IMPORT_FLOWS = frozenset({"import", "re_import"})
 

@@ -72,6 +72,13 @@ def test_overview_endpoint_returns_kpis_map_and_side_rail(api_client: TestClient
     assert body["map_join_spec"]["fallback_key"] == "ISO_A3_EH"
     assert body["map_join_spec"]["forbidden_key"] == "ISO_A2"
     assert body["kpis"]["observation_count"] >= 1
+    # M4 (Q15): headline total_trade_usd excludes re-exports/re-imports
+    assert body["kpis"]["total_trade_usd"] == pytest.approx(
+        body["kpis"]["export_usd"] + body["kpis"]["import_usd"]
+    )
+    # M5: reporter-only choropleth never double-counts above headline total
+    map_total = sum(entry["total_usd"] for entry in body["country_map_values"])
+    assert map_total <= body["kpis"]["total_trade_usd"] + 1e-6
     assert isinstance(body["non_mappable_rail"], list)
     assert isinstance(body["deferred_modules"], list)
     assert len(body["deferred_modules"]) >= 1
@@ -83,6 +90,13 @@ def test_trade_endpoint_supports_all_11_composable_filters(api_client: TestClien
     assert base.status_code == 200
     base_body = base.json()
     assert base_body["total_count"] >= 1
+    # M4 (Q15): re_export/re_import excluded by default
+    assert all(
+        row["flow_code"] not in ("re_export", "re_import") for row in base_body["rows"]
+    )
+    with_re = api_client.get("/api/trade", params={"include_reexports": "true"})
+    assert with_re.status_code == 200
+    assert with_re.json()["total_count"] >= base_body["total_count"]
     assert "rankings" in base_body["aggregations"]
     assert "small_multiples" in base_body["aggregations"]
     assert "corridor_matrix" in base_body["aggregations"]
@@ -180,6 +194,12 @@ def test_methodology_endpoint_rules_formulas_and_draft_glossary(api_client: Test
     assert body["glossary"]["status"] == "draft"
     assert body["glossary"]["total_terms"] >= 200
     assert body["geography"]["map_join_config"]["primary_geojson_property"] == "ADM0_A3"
+    # M7: data_dictionary_summary counts computed dynamically
+    dd = body["data_dictionary_summary"]
+    assert dd["validation_rules_count"] == len(body["validation_rules"])
+    assert dd["native_fields_count"] == 43
+    assert dd["observation_status_states"] == 17
+    assert dd["mirror_join_keys"] == 8
 
 
 def test_briefing_endpoint_has_14_sections_and_explicit_labels(api_client: TestClient) -> None:

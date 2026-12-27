@@ -17,50 +17,55 @@ export function EvidencePage() {
 
   if (error) {
     return (
-      <div className="rounded border border-rose-500/40 bg-rose-950/30 p-4 text-rose-200 text-xs">
+      <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-[#b42318] text-xs">
         {error}
       </div>
     );
   }
   if (!data) {
-    return <div className="py-12 text-center text-slate-400 text-sm">Loading evidence catalog…</div>;
+    return <div className="py-12 text-center text-[#64748b] text-sm">Loading evidence catalog…</div>;
   }
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold text-slate-50">Qualitative Evidence &amp; Discovery Leads</h1>
-        <p className="text-xs text-slate-400 mt-0.5">{data.isolation_policy}</p>
+    <div className="space-y-6">
+      <div className="pb-4 border-b border-[#dde2e8]">
+        <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
+          Source Governance &amp; Commentary Isolation
+        </div>
+        <h1 className="font-editorial text-2xl text-[#051c2c]">
+          Qualitative Evidence &amp; Discovery Leads
+        </h1>
+        <p className="text-xs text-[#486581] mt-1">{data.isolation_policy}</p>
       </div>
 
       {/* Qualitative Sources Cards */}
-      <section className="space-y-2.5">
-        <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 text-sky-400" aria-hidden="true" />
+      <section className="space-y-3">
+        <h2 className="font-editorial text-base text-[#051c2c] flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-[#334e68]" aria-hidden="true" />
           Qualitative Institutional Sources ({data.qualitative_sources.length})
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {data.qualitative_sources.map((src) => {
             const isBlocked = src.status === "blocked";
             return (
               <div
                 key={src.source_id}
-                className={`rounded-lg border p-4 space-y-2 ${
-                  isBlocked
-                    ? "border-rose-500/60 bg-rose-950/30"
-                    : "border-[#243248] bg-[#111827]"
+                className={`rounded-sm border p-4 space-y-2.5 bg-white ${
+                  isBlocked ? "border-[#f3c6c2] border-l-2 border-l-[#b42318]" : "border-[#dde2e8]"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="code-mono text-xs font-bold text-slate-100">{src.source_id}</div>
-                    <div className="text-xs text-slate-300">{src.publisher}</div>
+                    <div className="code-mono text-xs font-semibold text-[#051c2c]">
+                      {src.source_id}
+                    </div>
+                    <div className="text-xs text-[#486581]">{src.publisher}</div>
                   </div>
                   <StatusBadge status={src.status} />
                 </div>
-                <p className="text-xs text-slate-300">{src.dataset}</p>
+                <p className="text-xs text-[#334e68]">{src.dataset}</p>
                 {isBlocked && (
-                  <div className="rounded border border-rose-500/50 bg-rose-950/50 p-2 text-[11px] text-rose-200 flex items-start gap-1.5">
+                  <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-2.5 text-[11px] text-[#b42318] flex items-start gap-1.5">
                     <Ban className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>
                       <strong>BLOCKED:</strong> {src.api_key_requirements ?? "Awaiting approval"}
@@ -68,7 +73,7 @@ export function EvidencePage() {
                     </span>
                   </div>
                 )}
-                <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                <div className="pt-2 border-t border-[#edf0f4] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748b]">
                   <span className="code-mono">Rights: {src.rights_decision}</span>
                   <span className="code-mono">Checklist: {src.rights_items_total} items</span>
                 </div>
@@ -79,25 +84,25 @@ export function EvidencePage() {
       </section>
 
       {/* Discovery Leads (Moneyrecipe marked UNVERIFIED_LEAD) */}
-      <section className="space-y-2.5">
-        <h2 className="text-sm font-semibold text-amber-300 flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+      <section className="space-y-3">
+        <h2 className="font-editorial text-base text-[#051c2c] flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 text-[#9a6700]" aria-hidden="true" />
           Unverified Discovery Leads (Excluded from Production)
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {data.leads.map((lead) => (
             <div
               key={lead.lead_id}
-              className="rounded-lg border border-orange-500/50 bg-orange-950/25 p-4 space-y-2"
+              className="rounded-sm border border-[#e5cfa0] border-l-2 border-l-[#9a6700] bg-[#fdf6e7]/60 p-4 space-y-2"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="font-bold text-slate-100">{lead.name}</div>
+                <div className="font-semibold text-[#051c2c]">{lead.name}</div>
                 <StatusBadge status={lead.status} />
               </div>
-              <p className="text-xs text-slate-300">{lead.summary}</p>
-              <p className="text-[11px] text-orange-200/90">{lead.reason}</p>
-              <div className="code-mono text-[10px] text-slate-400">
-                excluded_from_production: {String(lead.excluded_from_production)} • Ref:{" "}
+              <p className="text-xs text-[#334e68]">{lead.summary}</p>
+              <p className="text-[11px] text-[#5c3d00]">{lead.reason}</p>
+              <div className="code-mono text-[10px] text-[#64748b]">
+                excluded_from_production: {String(lead.excluded_from_production)} · Ref:{" "}
                 {lead.reference_doc}
               </div>
             </div>
@@ -106,15 +111,15 @@ export function EvidencePage() {
       </section>
 
       {/* Full Source Catalog & Rights Checklist Matrix */}
-      <section className="rounded-lg border border-slate-300 bg-white text-slate-900 overflow-hidden">
-        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
-          <h2 className="text-sm font-semibold text-slate-900">
+      <section className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
+        <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8]">
+          <h2 className="font-editorial text-base text-[#051c2c]">
             Complete Source Catalogue &amp; 16-Item Rights Summary ({data.catalog_sources.length})
           </h2>
         </div>
         <div className="overflow-x-auto max-h-[420px]">
           <table className="w-full text-xs border-collapse">
-            <thead className="sticky top-0 bg-slate-100 border-b border-slate-300 text-slate-700">
+            <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
               <tr>
                 <th className="px-3 py-2 text-left font-semibold">Source ID</th>
                 <th className="px-3 py-2 text-left font-semibold">Module</th>
@@ -125,16 +130,19 @@ export function EvidencePage() {
                 <th className="px-3 py-2 text-left font-semibold">Auth / Key</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-[#edf0f4]">
               {data.catalog_sources.map((src) => (
-                <tr key={src.source_id} className={src.status === "blocked" ? "bg-rose-50/70" : "hover:bg-slate-50"}>
-                  <td className="px-3 py-2 code-mono font-medium">{src.source_id}</td>
-                  <td className="px-3 py-2 code-mono text-slate-600">{src.module}</td>
+                <tr
+                  key={src.source_id}
+                  className={src.status === "blocked" ? "bg-[#fef3f2]/50" : "hover:bg-[#f7f8fa]"}
+                >
+                  <td className="px-3 py-2 code-mono font-medium text-[#051c2c]">{src.source_id}</td>
+                  <td className="px-3 py-2 code-mono text-[#64748b]">{src.module}</td>
                   <td className="px-3 py-2 text-center tabular-nums">{src.authority_tier ?? "—"}</td>
                   <td className="px-3 py-2"><StatusBadge status={src.status} /></td>
                   <td className="px-3 py-2"><StatusBadge status={src.rights_decision} /></td>
-                  <td className="px-3 py-2">{src.publisher}</td>
-                  <td className="px-3 py-2 text-[11px] text-slate-600 max-w-xs truncate">
+                  <td className="px-3 py-2 text-[#334e68]">{src.publisher}</td>
+                  <td className="px-3 py-2 text-[11px] text-[#64748b] max-w-xs truncate">
                     {src.api_key_requirements ?? "—"}
                   </td>
                 </tr>
