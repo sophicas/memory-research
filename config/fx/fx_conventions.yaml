@@ -1,0 +1,26 @@
+fx_conventions_version: "1.0.0"
+base_currency: "USD"
+valuation_type: "nominal"
+
+precedence:
+  - step: 1
+    source: "source_usd_value"
+    rule: "Always prefer official source-provided USD value when reported."
+  - step: 2
+    source: "fx_ecb"
+    rule: "Use ECB period-average FX rate matching observation period_key exactly (EUR pivot cross to USD)."
+  - step: 3
+    source: "fx_bis"
+    rule: "Fallback to BIS WS_XRU period-average FX rate matching period_key exactly (especially for currencies absent from ECB EXR such as TWD)."
+
+timing:
+  monthly: "period_average_exact_month"
+  annual: "period_average_exact_year"
+  allow_carry_forward: false
+  missing_fx_status: "incompatible_currency"
+  preserve_native_currency: true
+
+notes:
+  - "Never silently carry forward a prior period's exchange rate."
+  - "Always store native_value and native_currency alongside USD values."
+  - "Verify quote direction (native per 1 USD vs USD per 1 native) before converting."

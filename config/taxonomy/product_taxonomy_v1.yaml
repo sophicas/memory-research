@@ -1,0 +1,105 @@
+taxonomy_version: "1.0.0"
+status: draft_pending_gate_1
+approved_by: null
+approval_date: null
+
+classification_baseline:
+  harmonized_system_revision: "HS2022"
+  comparable_from_year: 2022
+  pre_break_series: "2017-2021 (HS2017 — display separately; suppress cross-break rankings)"
+  core_broad_memory_ic_code: "854232"
+  separate_ssd_code: "852351"
+  never_combine_ssd_into_memory_ic: true
+  broad_854232_caveat: >
+    HS 854232 ("Electronic integrated circuits: memories") combines DRAM, Flash/NAND,
+    and other memory ICs. HBM is rarely separated even in national 8/10-digit codes.
+    NEVER invent DRAM, NAND, or HBM splits from broad HS 854232 observations.
+
+dimensions:
+  - product_family
+  - device_type
+  - generation
+  - package
+  - end_use
+  - classification_code
+  - source_native_description
+
+concordance_provenance_fields:
+  - original_code
+  - original_description
+  - harmonised_code
+  - concordance_version
+  - mapping_method
+  - mapping_confidence
+  - reviewer
+  - approval_date
+  - ambiguity
+
+hierarchy:
+  - id: memory_ic
+    label_en: "Memory IC"
+    parent_id: null
+    hs2022_codes: ["854232"]
+    separable_in_hs6: true
+    notes: "Core V1 comparable HS 6-digit scope (2022+). Un-split across DRAM/NAND/HBM at HS6."
+    children:
+      - id: memory_ic_dram
+        label_en: "DRAM"
+        parent_id: memory_ic
+        hs2022_codes: []
+        separable_in_hs6: false
+        notes: "Requires verified national 8/10-digit sub-codes (see concordance_hs2022_national.csv). Do not infer from broad 854232."
+      - id: memory_ic_nand
+        label_en: "NAND / Flash"
+        parent_id: memory_ic
+        hs2022_codes: []
+        separable_in_hs6: false
+        notes: "Requires verified national 8/10-digit sub-codes. Do not infer from broad 854232."
+      - id: memory_ic_hbm
+        label_en: "HBM (High Bandwidth Memory)"
+        parent_id: memory_ic
+        hs2022_codes: []
+        separable_in_hs6: false
+        notes: "Rarely separated even in national 8/10-digit customs codes; typically bundled inside DRAM/stacked IC/MCP or broad 854232."
+      - id: memory_ic_unclassified
+        label_en: "Unclassified memory IC"
+        parent_id: memory_ic
+        hs2022_codes: ["854232"]
+        separable_in_hs6: true
+        notes: "Default bucket for broad HS 854232 observations lacking verified sub-type splits."
+
+  - id: ssd
+    label_en: "SSD (Solid-State Non-Volatile Storage Devices)"
+    parent_id: null
+    hs2022_codes: ["852351"]
+    separable_in_hs6: true
+    strictly_separate_from: ["memory_ic"]
+    notes: "MUST remain strictly separate from HS 854232 Memory IC totals (locked Q7). Includes SSDs and flash memory cards/drives depending on subheading."
+
+  - id: memory_module
+    label_en: "Memory module"
+    parent_id: null
+    hs2022_codes: []
+    separable_in_hs6: false
+    notes: "DIMM/RDIMM/SO-DIMM/LPDDR modules may classify under 854232 or 847330/8542 depending on customs ruling; requires verified national concordance."
+
+  - id: advanced_package
+    label_en: "Advanced package"
+    parent_id: null
+    hs2022_codes: []
+    separable_in_hs6: false
+    notes: "CoWoS / interposer / 2.5D-3D stacked packages are NOT cleanly isolated in HS 6-digit trade data."
+
+  - id: general_semiconductor_proxy
+    label_en: "General semiconductor proxy"
+    parent_id: null
+    hs2022_codes: ["854231", "854239"]
+    separable_in_hs6: true
+    notes: "Processors/controllers (854231) and other ICs (854239) — contextual proxies ONLY; never roll into Memory IC totals."
+
+  - id: other_semiconductor_product
+    label_en: "Other semiconductor product"
+    parent_id: null
+    hs2022_codes: []
+    separable_in_hs6: false
+    notes: "Residual category for out-of-scope semiconductor headings."

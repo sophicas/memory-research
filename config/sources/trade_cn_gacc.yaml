@@ -1,0 +1,96 @@
+source_id: trade_cn_gacc
+module: trade
+authority_tier: 1
+status: candidate
+schema_version: "1.0.0"
+expected_lag_days: 35
+
+publisher: "General Administration of Customs of the People's Republic of China (GACC)"
+dataset: "China Customs Statistics (8-digit HS/GACC Query Portal)"
+url: "http://stats.customs.gov.cn/"
+access_method: "Manual web query/export only (no confirmed official open public REST API)"
+reporter_coverage: "Mainland China (strictly distinct from Hong Kong, Macau, and Taiwan)"
+partner_coverage: "Global partner economies"
+product_coverage: "GACC 8-digit tariff codes under HS 854232 and HS 852351"
+classification: "GACC (8-digit), aligned to HS 2022 baseline for 2022+"
+frequency: "monthly, annual"
+historical_depth: "2017+ targeted (verify portal lookback depth)"
+revision_policy: "Monthly releases and annual finalized revisions"
+publication_lag: "~18–35 days (detailed 8-digit tables lag headline release)"
+units: "USD and CNY (verify selected currency), quantity/weight where reported"
+valuation: "FOB (exports) / CIF (imports)"
+terms: "UNRESOLVED — Verify official GACC portal terms of use and anti-scraping notices"
+commercial_use_rights: "UNRESOLVED — No explicit open commercial API license verified"
+automated_access_rights: "UNRESOLVED — Do NOT scrape or bypass CAPTCHAs/anti-bot controls"
+local_retention_rights: "UNRESOLVED — Confirm raw-export retention rules"
+redistribution_rights: "UNRESOLVED — Restrict to local personal research only"
+attribution_requirements: "Cite General Administration of Customs of China (GACC)"
+authentication_requirements: "UNRESOLVED — Portal may enforce bot checks / session cookies"
+api_key_requirements: "None known (no official public API key program)"
+rate_limits: "UNRESOLVED — Manual access only until official API terms exist"
+contact: "UNRESOLVED — See customs.gov.cn"
+limitations: "No official open REST API confirmed; potential anti-bot/CAPTCHA controls strictly forbid scraping; keep Mainland China distinct from HK/MO/TW; fallback to UN Comtrade mirror/submission when blocked"
+last_review_date: "2026-12-27"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Ambiguous/unresolved automated access terms: strictly manual one-off export or UN Comtrade China submission until official GACC terms and automation permission are verified. Never bypass bot checks."
+  decision_status: ambiguous
+  unresolved_questions:
+    - "Does GACC publish an official open API or bulk download with clear licensing?"
+    - "Are manually downloaded CSV/Excel exports permitted for 24-month local retention?"
+    - "Does GACC restrict internal-business or trading-firm reuse?"
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access:
+      status: unresolved
+      note: "Manual web query exists; verify terms on portal before routine use."
+    automated_access:
+      status: denied
+      note: "No official API confirmed; scraping or bypassing anti-bot controls is strictly prohibited."
+    commercial_internal_research:
+      status: unresolved
+      note: "Terms not verified for commercial/internal-business use."
+    local_storage:
+      status: unresolved
+      note: "Keep only citation metadata until retention terms are verified."
+    retention_of_raw_files:
+      status: unresolved
+      note: "Do not store automated raw payloads; ambiguous terms rule applies."
+    retention_of_derived_observations:
+      status: unresolved
+      note: "Pending terms verification."
+    reuse_in_internal_dashboard:
+      status: unresolved
+      note: "Pending terms verification."
+    exported_reports:
+      status: unresolved
+      note: "Pending terms verification."
+    internal_distribution:
+      status: unresolved
+      note: "Pending terms verification."
+    external_distribution:
+      status: denied
+      note: "External redistribution prohibited."
+    attribution:
+      status: permitted
+      note: "Always attribute GACC when referenced."
+    caching:
+      status: not_applicable
+      note: "No automated API adapter permitted."
+    backups:
+      status: unresolved
+      note: "Pending retention terms."
+    revision_history:
+      status: unresolved
+      note: "Pending retention terms."
+    api_use:
+      status: denied
+      note: "No confirmed public official REST API."
+    rate_limit_compliance:
+      status: not_applicable
+      note: "Automated access disabled."

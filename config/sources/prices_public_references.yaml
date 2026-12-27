@@ -1,0 +1,62 @@
+source_id: prices_public_references
+module: prices
+authority_tier: 7
+status: blocked
+schema_version: "1.0.0"
+expected_lag_days: null
+
+publisher: "Commercial / Industry Price Benchmarks (e.g., TrendForce / DRAMeXchange — Placeholder)"
+dataset: "Granular DRAM / NAND / HBM Spot & Contract Price Indices (NOT AUTHORIZED)"
+url: "UNRESOLVED — Commercial paid subscriptions required for granular spot/contract indices"
+access_method: "BLOCKED — No free open automated API authorized; manual citation only if legally purchased"
+reporter_coverage: "Global memory market"
+partner_coverage: "N/A (price indices)"
+product_coverage: "DRAM (DDR4/DDR5), NAND wafer/SSD, HBM contract prices"
+classification: "Proprietary vendor product grades"
+frequency: "daily (spot), monthly/quarterly (contract)"
+historical_depth: "UNRESOLVED"
+revision_policy: "Proprietary vendor methodology"
+publication_lag: "Varies by commercial subscription tier"
+units: "USD per chip / GB / wafer"
+valuation: "Proprietary surveyed spot/contract benchmarks"
+terms: "RESTRICTED — Commercial paid licenses explicitly prohibit unauthorized scraping, bulk storage, and redistribution"
+commercial_use_rights: "Denied without paid license agreement"
+automated_access_rights: "Denied — Scraping commercial price portals (e.g., DRAMeXchange/TrendForce) is strictly prohibited"
+local_retention_rights: "Denied without paid license"
+redistribution_rights: "Denied without paid license"
+attribution_requirements: "If licensed later, follow exact vendor attribution terms"
+authentication_requirements: "Paid commercial subscription required"
+api_key_requirements: "Paid commercial contract (NOT authorized in V1)"
+rate_limits: "Per commercial contract"
+contact: "UNRESOLVED"
+limitations: "No free, legally redistributable granular DRAM/NAND/HBM spot/contract price API exists. Implied trade unit values (USD/kg) from HS 854232 are NOT contract ASPs."
+last_review_date: "2026-12-27"
+retirement_status: blocked
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Placeholder documenting that granular DRAM/NAND/HBM price indices (TrendForce/DRAMeXchange etc.) are commercial/restricted and BLOCKED pending explicit budget and license approval. Never scrape."
+  decision_status: denied
+  unresolved_questions:
+    - "Will maintainer approve commercial data budget post-V1, or rely solely on disclosed company ASP commentary and public aggregate indices?"
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: restricted, note: "Public web snippets only; paywalled tables require subscription." }
+    automated_access: { status: denied, note: "Scraping commercial price providers is strictly prohibited." }
+    commercial_internal_research: { status: denied, note: "Requires paid commercial license." }
+    local_storage: { status: denied, note: "Do not store proprietary price tables without license." }
+    retention_of_raw_files: { status: denied, note: "Do not retain proprietary payloads." }
+    retention_of_derived_observations: { status: denied, note: "Do not derive series from unlicensed proprietary prices." }
+    reuse_in_internal_dashboard: { status: denied, note: "Blocked pending license." }
+    exported_reports: { status: denied, note: "Blocked pending license." }
+    internal_distribution: { status: denied, note: "Blocked pending license." }
+    external_distribution: { status: denied, note: "Strictly prohibited." }
+    attribution: { status: not_applicable, note: "Source blocked." }
+    caching: { status: denied, note: "Blocked pending license." }
+    backups: { status: denied, note: "Blocked pending license." }
+    revision_history: { status: denied, note: "Blocked pending license." }
+    api_use: { status: denied, note: "No authorized free API." }
+    rate_limit_compliance: { status: not_applicable, note: "Source blocked." }

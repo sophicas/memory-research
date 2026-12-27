@@ -1,0 +1,235 @@
+geo_map_version: "1.0.0"
+status: draft_pending_gate_1
+approved_by: null
+approval_date: null
+
+map_join_config:
+  dataset_file: "assets/geo/ne_50m_admin_0_countries.geojson"
+  primary_geojson_property: "ADM0_A3"
+  fallback_geojson_property: "ISO_A3_EH"
+  forbidden_join_properties:
+    - "ISO_A2"
+  notes: >-
+    Always join mappable entities on ADM0_A3 (falling back to ISO_A3_EH if needed).
+    Never join on ISO_A2: Natural Earth 1:50m assigns ISO_A2="CN-TW" to Taiwan (ADM0_A3="TWN")
+    and ISO_A2="-99" / ISO_A3="-99" to France (ADM0_A3="FRA", ISO_A3_EH="FRA").
+
+entity_categories:
+  - id: country
+    label: "Countries"
+    description: "Sovereign reporting/partner countries."
+  - id: territory
+    label: "Territories"
+    description: "Non-sovereign territories reported separately in trade data."
+  - id: customs_territory
+    label: "Customs territories"
+    description: "Distinct customs territories reporting independent trade statistics."
+  - id: eu_aggregate
+    label: "EU aggregate"
+    description: "European Union aggregate (NEVER sum with individual EU member states)."
+  - id: eu_member
+    label: "Individual EU members"
+    description: "Individual EU member states (distinct from EU aggregate)."
+  - id: hong_kong
+    label: "Hong Kong (HK)"
+    description: "Hong Kong SAR — strictly distinct from Mainland China and Macau; major re-export hub."
+  - id: macau
+    label: "Macau (MO)"
+    description: "Macau SAR — strictly distinct from Mainland China and Hong Kong."
+  - id: taiwan
+    label: "Taiwan (TW)"
+    description: "Taiwan customs territory — strictly distinct from Mainland China."
+  - id: unknown_partner
+    label: "Unknown partners"
+    description: "Unallocated/unspecified trade partners (e.g., Areas, nes). Non-mappable; display in side rail."
+  - id: confidential_partner
+    label: "Confidential partners"
+    description: "Suppressed/confidential partner buckets. Non-mappable; display in side rail."
+  - id: re_export_location
+    label: "Re-export locations"
+    description: "Known entrepôt/transshipment economies (e.g., HK, SG). Flagged to avoid misinterpreting direct origin."
+  - id: processing_location
+    label: "Processing locations"
+    description: "Economies with significant outward/inward processing or assembly/test hubs."
+
+entities:
+  - entity_id: WLD
+    name_en: "World"
+    iso2: null
+    iso3: null
+    m49: "0"
+    category: country
+    mappable: false
+    display_zone: side_rail
+    notes: "Global reported total. Non-mappable; never add to individual economies."
+  - entity_id: AREAS_NES
+    name_en: "Areas, nes"
+    iso2: null
+    iso3: null
+    m49: "899"
+    category: unknown_partner
+    mappable: false
+    display_zone: side_rail
+    notes: "Not elsewhere specified / unknown partner. Non-mappable."
+  - entity_id: CONFIDENTIAL
+    name_en: "Confidential"
+    iso2: null
+    iso3: null
+    m49: null
+    category: confidential_partner
+    mappable: false
+    display_zone: side_rail
+    notes: "Partner suppressed for statistical confidentiality. Non-mappable."
+  - entity_id: EU_AGG
+    name_en: "European Union (Aggregate)"
+    iso2: "EU"
+    iso3: null
+    m49: null
+    category: eu_aggregate
+    mappable: false
+    display_zone: side_rail
+    notes: "EU aggregate (EU-27 post-2020-01-31; EU-28 prior). NEVER add to member states."
+  - entity_id: KOR
+    name_en: "Republic of Korea"
+    iso2: "KR"
+    iso3: "KOR"
+    m49: "410"
+    category: country
+    mappable: true
+    display_zone: map
+  - entity_id: CHN
+    name_en: "China"
+    iso2: "CN"
+    iso3: "CHN"
+    m49: "156"
+    category: country
+    mappable: true
+    display_zone: map
+    notes: "Mainland China only; strictly excludes HK, MO, and TW."
+  - entity_id: HKG
+    name_en: "Hong Kong SAR"
+    iso2: "HK"
+    iso3: "HKG"
+    m49: "344"
+    category: hong_kong
+    secondary_categories: [customs_territory, re_export_location]
+    mappable: true
+    display_zone: map
+    table_fallback_recommended: true
+    notes: "Explicitly distinct from CHN and MAC. Major semiconductor re-export hub."
+  - entity_id: MAC
+    name_en: "Macau SAR"
+    iso2: "MO"
+    iso3: "MAC"
+    m49: "446"
+    category: macau
+    secondary_categories: [customs_territory]
+    mappable: true
+    display_zone: map
+    table_fallback_recommended: true
+    notes: "Explicitly distinct from CHN and HKG."
+  - entity_id: TWN
+    name_en: "Taiwan"
+    iso2: "TW"
+    iso3: "TWN"
+    m49: "490"
+    category: taiwan
+    secondary_categories: [customs_territory]
+    mappable: true
+    display_zone: map
+    notes: "Explicitly distinct from CHN. Separate customs territory."
+  - entity_id: SGP
+    name_en: "Singapore"
+    iso2: "SG"
+    iso3: "SGP"
+    m49: "702"
+    category: re_export_location
+    secondary_categories: [country]
+    mappable: true
+    display_zone: map
+    table_fallback_recommended: true
+    notes: "Explicit small-economy table fallback recommended. Major semiconductor entrepôt/re-export hub."
+  - entity_id: USA
+    name_en: "United States"
+    iso2: "US"
+    iso3: "USA"
+    m49: "842"
+    category: country
+    mappable: true
+    display_zone: map
+  - entity_id: JPN
+    name_en: "Japan"
+    iso2: "JP"
+    iso3: "JPN"
+    m49: "392"
+    category: country
+    mappable: true
+    display_zone: map
+  - entity_id: MYS
+    name_en: "Malaysia"
+    iso2: "MY"
+    iso3: "MYS"
+    m49: "458"
+    category: processing_location
+    secondary_categories: [country]
+    mappable: true
+    display_zone: map
+    notes: "Major semiconductor assembly, test, and packaging (OSAT) hub."
+  - entity_id: VNM
+    name_en: "Vietnam"
+    iso2: "VN"
+    iso3: "VNM"
+    m49: "704"
+    category: processing_location
+    secondary_categories: [country]
+    mappable: true
+    display_zone: map
+  - entity_id: DEU
+    name_en: "Germany"
+    iso2: "DE"
+    iso3: "DEU"
+    m49: "276"
+    category: eu_member
+    mappable: true
+    display_zone: map
+  - entity_id: NLD
+    name_en: "Netherlands"
+    iso2: "NL"
+    iso3: "NLD"
+    m49: "528"
+    category: eu_member
+    mappable: true
+    display_zone: map
+  - entity_id: FRA
+    name_en: "France"
+    iso2: "FR"
+    iso3: "FRA"
+    m49: "250"
+    category: eu_member
+    mappable: true
+    display_zone: map
+  - entity_id: IRL
+    name_en: "Ireland"
+    iso2: "IE"
+    iso3: "IRL"
+    m49: "372"
+    category: eu_member
+    mappable: true
+    display_zone: map
+  - entity_id: GBR
+    name_en: "United Kingdom"
+    iso2: "GB"
+    iso3: "GBR"
+    m49: "826"
+    category: country
+    mappable: true
+    display_zone: map
+    notes: "Former EU member; exited EU 2020-01-31."
+  - entity_id: PRI
+    name_en: "Puerto Rico"
+    iso2: "PR"
+    iso3: "PRI"
+    m49: "630"
+    category: territory
+    mappable: true
+    display_zone: map

@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sophicas.local/memory-research/schemas/snapshot_manifest.schema.json",
+  "title": "Snapshot Manifest (Reproducibility Seal)",
+  "description": "Reproducibility manifest emitted with every immutable analytics snapshot.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "snapshot_id",
+    "created_ts",
+    "is_last_good",
+    "software_version",
+    "schema_version",
+    "methodology_version",
+    "calculation_version",
+    "taxonomy_version",
+    "geo_map_version",
+    "source_vintages",
+    "row_counts",
+    "coverage_summary",
+    "stale_sources",
+    "warnings",
+    "file_sha256s"
+  ],
+  "properties": {
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^snap_[0-9]{8}_[0-9]{6}(?:_[a-z0-9]+)?$",
+      "description": "Unique snapshot identifier (e.g., snap_20260115_061500)."
+    },
+    "created_ts": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 UTC timestamp of snapshot creation."
+    },
+    "is_last_good": {
+      "type": "boolean",
+      "description": "True if this snapshot is marked as the fallback last_good snapshot."
+    },
+    "software_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9.]+)?$"
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "methodology_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "calculation_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "taxonomy_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "geo_map_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "source_vintages": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Map of source_id -> vintage_id included in this snapshot."
+    },
+    "row_counts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "description": "Row counts per core table in this snapshot."
+    },
+    "coverage_summary": {
+      "type": "object",
+      "description": "Summary of period coverage, latest complete month/year, and reporter counts."
+    },
+    "stale_sources": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "file_sha256s": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "description": "Map of snapshot-relative file path -> lowercase 64-char SHA-256 hex digest."
+    }
+  }
+}

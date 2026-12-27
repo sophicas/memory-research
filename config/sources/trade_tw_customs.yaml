@@ -1,0 +1,96 @@
+source_id: trade_tw_customs
+module: trade
+authority_tier: 1
+status: candidate
+schema_version: "1.0.0"
+expected_lag_days: 35
+
+publisher: "Customs Administration, Ministry of Finance (Taiwan) / Ministry of Economic Affairs (MOEA)"
+dataset: "Taiwan Trade Statistics (CCC Code) & Export Orders Reference"
+url: "https://portal.sw.nat.gov.tw/APGA/GA30"
+access_method: "Manual web download / Open Government Data portal (API status UNRESOLVED)"
+reporter_coverage: "Taiwan (customs territory; keep strictly distinct from China)"
+partner_coverage: "Global partner economies"
+product_coverage: "Taiwan CCC 11-digit codes under HS 854232 and HS 852351"
+classification: "CCC (aligned to HS 2022 baseline for 2022+)"
+frequency: "monthly, annual"
+historical_depth: "2017+ targeted (verify portal query depth)"
+revision_policy: "Provisional monthly figures followed by revised/final annual releases"
+publication_lag: "~10–35 days (preliminary trade release faster than detailed CCC tables)"
+units: "USD and TWD (verify exact endpoint unit scaling), weight (kg)"
+valuation: "FOB (exports) / CIF (imports)"
+terms: "https://data.gov.tw/license"
+commercial_use_rights: "UNRESOLVED — Verify whether specific Customs/MOEA tables fall under Taiwan Open Government Data License v1.0"
+automated_access_rights: "UNRESOLVED — Confirm official API availability before any automation (do NOT scrape)"
+local_retention_rights: "UNRESOLVED — Verify dataset-level license"
+redistribution_rights: "UNRESOLVED — Verify dataset-level license"
+attribution_requirements: "Cite Taiwan Customs Administration / MOF (and MOEA where used)"
+authentication_requirements: "UNRESOLVED — Verify whether open portal requires registration"
+api_key_requirements: "None known for manual portal; API key status UNRESOLVED"
+rate_limits: "UNRESOLVED"
+contact: "UNRESOLVED — See portal.sw.nat.gov.tw"
+limitations: "No unverified scraping permitted; CCC 11-digit codes must be checked against official schedule; separate from China customs data"
+last_review_date: "2026-12-27"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Taiwan Open Government Data License v1.0 permits broad reuse with attribution, but confirm that detailed Customs Administration CCC tables are explicitly covered before automating."
+  decision_status: unresolved
+  unresolved_questions:
+    - "Verify official Open Data API endpoint (data.gov.tw) for CCC-level monthly trade data."
+    - "Verify whether detailed CCC tables allow automated download vs manual export only."
+    - "Verify exact release lag for detailed CCC vs headline preliminary totals."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access:
+      status: permitted
+      note: "Public trade statistics portal supports manual lookups/exports."
+    automated_access:
+      status: unresolved
+      note: "Do not scrape; confirm official API or bulk download channel."
+    commercial_internal_research:
+      status: unresolved
+      note: "Verify coverage under Taiwan OGDL v1.0."
+    local_storage:
+      status: unresolved
+      note: "Pending dataset-specific license review."
+    retention_of_raw_files:
+      status: unresolved
+      note: "Pending dataset-specific license review."
+    retention_of_derived_observations:
+      status: unresolved
+      note: "Pending dataset-specific license review."
+    reuse_in_internal_dashboard:
+      status: unresolved
+      note: "Pending license verification."
+    exported_reports:
+      status: unresolved
+      note: "Pending attribution verification."
+    internal_distribution:
+      status: unresolved
+      note: "Pending license verification."
+    external_distribution:
+      status: denied
+      note: "Project policy prohibits external publication."
+    attribution:
+      status: permitted
+      note: "Cite Taiwan Customs Administration (MOF)."
+    caching:
+      status: unresolved
+      note: "Pending API confirmation."
+    backups:
+      status: unresolved
+      note: "Pending retention terms."
+    revision_history:
+      status: unresolved
+      note: "Pending retention terms."
+    api_use:
+      status: unresolved
+      note: "Official API endpoint to be confirmed in documentation review."
+    rate_limit_compliance:
+      status: unresolved
+      note: "No published API rate limit confirmed yet."

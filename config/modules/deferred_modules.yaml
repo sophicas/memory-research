@@ -1,0 +1,109 @@
+registry_version: "1.0.0"
+status: active
+description: >
+  Registry of deferred Phase 8 domain modules and V1.1 UX deferrals.
+  UI displays honest "Scope / Planned / Not Yet Available" stubs for these items.
+
+deferred_modules:
+  - id: company_master_financials
+    name: "Company Master & Financials"
+    target_phase: "Phase 8"
+    scope: "Corporate issuer master, segment revenues, capex, inventory, gross margins, and fiscal-to-calendar alignment."
+    planned_metrics:
+      - "Memory segment revenue (USD / native)"
+      - "DRAM vs NAND revenue mix (where disclosed)"
+      - "Capex & inventory days (DIO)"
+      - "Gross/operating margins"
+    missing_data_rationale: "Deferred out of V1 trade-data baseline; filings adapters (SEC EDGAR, DART, MOPS, EDINET) catalogued only."
+
+  - id: supply_chain_capacity
+    name: "Supply Chain & Capacity"
+    target_phase: "Phase 8"
+    scope: "Fab locations, wafer capacity, node transitions, HBM packaging/TSV/CoWoS bottlenecks, OSAT ecosystem."
+    planned_metrics:
+      - "Announced wafer starts per month (WSPM)"
+      - "Node mix & capex announcements"
+      - "OSAT / packaging hub linkage"
+    missing_data_rationale: "Requires structured corporate disclosures and verified public capacity datasets not yet approved."
+
+  - id: demand_context
+    name: "Demand Context"
+    target_phase: "Phase 8"
+    scope: "End-market demand indicators (AI servers, hyperscale capex, PCs, smartphones, automotive)."
+    planned_metrics:
+      - "Server/hyperscaler capex proxy"
+      - "PC/smartphone shipment proxies"
+    missing_data_rationale: "Many granular unit trackers are commercial/paid; deferred pending source/rights review."
+
+  - id: prices_cycle_indicators
+    name: "Prices & Cycle Indicators"
+    target_phase: "Phase 8"
+    scope: "DRAM/NAND/HBM spot and contract prices alongside cycle indicators."
+    planned_metrics:
+      - "Spot vs contract price spreads"
+      - "Cycle turning-point indicators"
+    missing_data_rationale: "No free legally redistributable granular price API exists (TrendForce/DRAMeXchange blocked without paid license). Implied trade unit values are NOT contract ASPs."
+
+  - id: macro_policy_geopolitics
+    name: "Macro, Policy & Geopolitics"
+    target_phase: "Phase 8"
+    scope: "Macroeconomic context (FRED/IMF/WB/OECD), export controls (US BIS Federal Register), tariffs, and EU Chips Act notices."
+    planned_metrics:
+      - "Policy event timeline (ECCN / Entity List)"
+      - "Semiconductor PPI / IP context"
+    missing_data_rationale: "Deferred out of V1 core trade intelligence scope; candidate sources catalogued only."
+
+  - id: forecasting
+    name: "Forecasting"
+    target_phase: "Phase 8"
+    scope: "Forward-looking scenario models and projections strictly separated from historical observations."
+    planned_metrics:
+      - "Supply-demand balance scenarios"
+      - "Forecast vs actual tracking error"
+    missing_data_rationale: "Requires verified historical V1 data baseline and explicit forecast/observed isolation."
+
+  - id: investment_opinions
+    name: "Investment Opinions & Ratings"
+    target_phase: "Phase 8"
+    scope: "Human-reviewed investment thesis/rating layer separate from factual trade statistics."
+    planned_metrics:
+      - "Human-authored conviction log"
+      - "Evidence links to snapshots"
+    missing_data_rationale: "Explicitly out of V1 scope; never blend opinions with observed data."
+
+  - id: hosted_web_app
+    name: "Boss-Facing Hosted Web App"
+    target_phase: "Phase 8"
+    scope: "Authenticated remote hosted web deployment beyond localhost 127.0.0.1:8000."
+    planned_metrics:
+      - "Hosted read-only executive portal"
+    missing_data_rationale: "V1 uses offline exported HTML briefing + live localhost demo only (locked Q5)."
+
+v1_1_ux_deferrals:
+  - id: local_bookmarks
+    name: "Local Bookmarks"
+    target_phase: "V1.1"
+    scope: "User-saved filter/view bookmarks in local storage."
+    planned_metrics: ["Saved views count"]
+    missing_data_rationale: "Removed from V1 scope per locked Q22."
+
+  - id: research_notes
+    name: "Observation-Linked Research Notes"
+    target_phase: "V1.1"
+    scope: "Local research notes attached to observations/periods (data/notes/)."
+    planned_metrics: ["Notes linked per period/entity"]
+    missing_data_rationale: "Removed from V1 scope per locked Q22."
+
+  - id: live_zh_cn_toggle
+    name: "Live ZH-CN UI Toggle"
+    target_phase: "V1.1"
+    scope: "Enable live Simplified Chinese UI language switching after maintainer approves docs/glossary_en_zh.yaml."
+    planned_metrics: ["Approved glossary terms %"]
+    missing_data_rationale: "English-first UI in V1; i18n scaffolding and ~220+ term draft glossary delivered in Phase 0 (locked Q19)."
+
+  - id: windows_task_scheduler
+    name: "Windows Task Scheduler Automation"
+    target_phase: "V1.1"
+    scope: "Scheduled unattended background refreshes on Windows 10/11."
+    planned_metrics: ["Scheduled run success rate"]
+    missing_data_rationale: "V1 uses manual UI button + CLI refresh only (locked Q26)."

@@ -2,8 +2,8 @@
 
 A local-first, auditable trade-intelligence platform focused on global memory semiconductors (`HS 854232` baseline, separate SSD `HS 852351`, and national 8/10-digit extensions where defensible).
 
-> **Status: Phase 0 — Repository Foundation & Specifications (Gate 1 pending)**
-> No live trade, X, or RSS API calls or real-data ingestion have been executed. Live ingestion begins only after Phase 1 source/rights review and explicit maintainer **Gate 1** sign-off.
+> **Status: Phase 1 — Schemas, Source Catalogue, Rights Logs & Reference Taxonomies (STOPPED at Gate 1)**
+> No live trade, X, or RSS API calls or real-data ingestion have been executed. Live ingestion begins only after explicit maintainer **Gate 1** sign-off in `docs/06_rights_decision_log.md` (`config/app.yaml`: `live_ingestion_enabled: false`, `gate_1_approved: false`).
 
 ---
 

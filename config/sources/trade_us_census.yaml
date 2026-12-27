@@ -1,0 +1,95 @@
+source_id: trade_us_census
+module: trade
+authority_tier: 1
+status: candidate
+schema_version: "1.0.0"
+expected_lag_days: 45
+
+publisher: "U.S. Census Bureau (International Trade Division)"
+dataset: "International Trade API (HS Exports & Imports)"
+url: "https://api.census.gov/data/timeseries/intltrade/"
+access_method: "REST API"
+reporter_coverage: "United States (single reporter)"
+partner_coverage: "Global partner countries/territories (CTY_CODE)"
+product_coverage: "HS 6-digit and national 10-digit HTS (imports) / Schedule B (exports) under 854232 and 852351"
+classification: "HTS10 (imports) / Schedule B (exports), aligned to HS 2022 baseline for 2022+"
+frequency: "monthly, annual (cumulative/YTD derived carefully)"
+historical_depth: "2017+ targeted (longer history available)"
+revision_policy: "Monthly revisions and annual final revisions published per Census schedule"
+publication_lag: "~35–45 days after reference month"
+units: "USD (nominal dollars), quantity 1/2 in reported Schedule B/HTS units"
+valuation: "FAS / Customs value for exports; Customs value and CIF charges available for imports"
+terms: "https://www.census.gov/data/developers/about/terms-of-service.html"
+commercial_use_rights: "Generally public domain (U.S. government work, 17 U.S.C. § 105); confirm Terms of Service for non-endorsement"
+automated_access_rights: "Permitted via official Census Data API"
+local_retention_rights: "Generally permitted (public domain U.S. federal statistics); verify ToS update date"
+redistribution_rights: "Permitted with proper attribution and non-endorsement disclaimer"
+attribution_requirements: "Must cite U.S. Census Bureau and not imply endorsement"
+authentication_requirements: "Optional free API key (recommended to avoid low unauthenticated query limits)"
+api_key_requirements: "Optional free key (env var: US_CENSUS_API_KEY)"
+rate_limits: "500 queries/day without key; higher limits with free registered key (confirm current ToS)"
+contact: "https://www.census.gov/data/developers/guidance/api-user-guide.html"
+limitations: "Single reporter (US); Schedule B export codes differ slightly from HTS10 import codes"
+last_review_date: "2026-12-27"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "U.S. federal statistical outputs are generally public domain. Independently verify Census API Terms of Service (non-endorsement & fair-use clauses) before Gate 1 approval."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Verify current Census Data API Terms of Service text and whether any rate-limit policy changed."
+    - "Verify Schedule B vs HTS10 concordance updates for 2022–2026 memory IC subheadings."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access:
+      status: permitted
+      note: "Public web/API access permitted."
+    automated_access:
+      status: permitted
+      note: "Official Data API encourages programmatic retrieval."
+    commercial_internal_research:
+      status: permitted
+      note: "U.S. government statistical works generally allow commercial/internal research without fee."
+    local_storage:
+      status: permitted
+      note: "Local storage permitted for public-domain federal statistics."
+    retention_of_raw_files:
+      status: permitted
+      note: "Raw API responses may be retained locally."
+    retention_of_derived_observations:
+      status: permitted
+      note: "Derived tables permitted with source attribution."
+    reuse_in_internal_dashboard:
+      status: permitted
+      note: "Local dashboard display permitted."
+    exported_reports:
+      status: permitted
+      note: "Exported briefings permitted with Census citation and non-endorsement note."
+    internal_distribution:
+      status: permitted
+      note: "Internal sharing permitted with attribution."
+    external_distribution:
+      status: restricted
+      note: "Project policy prohibits external publication even where source is public domain."
+    attribution:
+      status: permitted
+      note: "Cite 'U.S. Census Bureau, International Trade API'; do not imply endorsement."
+    caching:
+      status: permitted
+      note: "Local caching recommended to avoid redundant API calls."
+    backups:
+      status: permitted
+      note: "Local zip backups permitted."
+    revision_history:
+      status: permitted
+      note: "Storing revised vintages permitted."
+    api_use:
+      status: permitted
+      note: "Official api.census.gov endpoint."
+    rate_limit_compliance:
+      status: permitted
+      note: "Respect published query limits and use optional free key."

@@ -1,0 +1,71 @@
+source_id: qual_wsts
+module: qualitative
+authority_tier: 6
+status: candidate
+schema_version: "1.0.0"
+
+source_tier: qualitative_lead
+access_channel: manual_web
+tag: INTERPRETATION
+tos_allows_automation: false
+tos_allows_local_retention: false
+strict_ui_isolation: true
+never_mix_with_numeric_totals: true
+approval_status: pending_maintainer_approval
+handles: []
+
+publisher: "World Semiconductor Trade Statistics (WSTS)"
+dataset: "WSTS Public Press Releases & Forecast Summaries (NOT paid Blue Book)"
+url: "https://www.wsts.org/"
+access_method: "Manual web reading only (detailed WSTS Blue Book is commercial/paid)"
+reporter_coverage: "Global semiconductor regions"
+partner_coverage: "N/A (qualitative/headline releases)"
+product_coverage: "Public headline semiconductor & memory forecast summaries"
+classification: "WSTS product categories (not HS)"
+frequency: "semi_annual (forecast) / monthly (public headline news)"
+historical_depth: "UNRESOLVED"
+revision_policy: "Forecasts revised periodically"
+publication_lag: "Varies by release"
+units: "N/A (qualitative summaries; paid granular tables blocked)"
+valuation: "N/A"
+terms: "RESTRICTED — Detailed WSTS statistics require paid membership/subscription; public press releases for citation only"
+commercial_use_rights: "Denied for paid Blue Book tables without license; public summary citation only"
+automated_access_rights: "Denied — No scraping"
+local_retention_rights: "Restricted — Citation metadata, link, and date only"
+redistribution_rights: "Denied"
+attribution_requirements: "Cite World Semiconductor Trade Statistics (WSTS)"
+authentication_requirements: "None for public news; paid login for Blue Book (not authorized)"
+api_key_requirements: "None"
+rate_limits: "Manual access only"
+contact: "https://www.wsts.org/"
+limitations: "WSTS forecasts must NEVER enter historical observed trade totals; granular data requires paid license"
+last_review_date: "2026-12-27"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Public press releases may be referenced as qualitative/forecast leads only. Paid WSTS Blue Book tables are NOT authorized."
+  decision_status: restricted
+  unresolved_questions:
+    - "Confirm fair citation scope for WSTS semi-annual public forecast summaries."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public web press releases." }
+    automated_access: { status: denied, note: "Do not scrape WSTS." }
+    commercial_internal_research: { status: restricted, note: "Public summary citation only." }
+    local_storage: { status: restricted, note: "Citation metadata only." }
+    retention_of_raw_files: { status: denied, note: "Do not store scraped pages or paid tables." }
+    retention_of_derived_observations: { status: not_applicable, note: "Never enter observed totals." }
+    reuse_in_internal_dashboard: { status: restricted, note: "Isolated qualitative leads panel only." }
+    exported_reports: { status: restricted, note: "Citation link + forecast disclaimer only." }
+    internal_distribution: { status: restricted, note: "Citation only." }
+    external_distribution: { status: denied, note: "Prohibited." }
+    attribution: { status: permitted, note: "Cite WSTS." }
+    caching: { status: not_applicable, note: "Manual only." }
+    backups: { status: unresolved, note: "Metadata only." }
+    revision_history: { status: not_applicable, note: "Static press releases." }
+    api_use: { status: denied, note: "No free public API." }
+    rate_limit_compliance: { status: not_applicable, note: "Manual only." }

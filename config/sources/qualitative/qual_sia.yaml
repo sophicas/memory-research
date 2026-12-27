@@ -1,0 +1,71 @@
+source_id: qual_sia
+module: qualitative
+authority_tier: 6
+status: candidate
+schema_version: "1.0.0"
+
+source_tier: qualitative_lead
+access_channel: rss
+tag: INTERPRETATION
+tos_allows_automation: false
+tos_allows_local_retention: false
+strict_ui_isolation: true
+never_mix_with_numeric_totals: true
+approval_status: pending_maintainer_approval
+handles: []
+
+publisher: "Semiconductor Industry Association (SIA)"
+dataset: "SIA Monthly Sales Press Releases & Policy Blog (Public RSS / Web)"
+url: "https://www.semiconductors.org/"
+access_method: "RSS feed / manual web reading (verify RSS feed ToS before enabling after Gate 1)"
+reporter_coverage: "Global semiconductor industry commentary"
+partner_coverage: "N/A (qualitative commentary)"
+product_coverage: "Broad semiconductor industry context (not memory-only customs trade)"
+classification: "N/A (qualitative commentary)"
+frequency: "monthly / ad_hoc"
+historical_depth: "UNRESOLVED"
+revision_policy: "Static press releases and blog posts"
+publication_lag: "~30–35 days (monthly sales release)"
+units: "N/A (qualitative text & summary citations)"
+valuation: "N/A"
+terms: "UNRESOLVED — Verify SIA website terms for RSS polling & headline/link retention"
+commercial_use_rights: "Restricted — Copyrighted commentary; headline/link/citation metadata only"
+automated_access_rights: "UNRESOLVED — Confirm official RSS feed terms before polling after Gate 1"
+local_retention_rights: "Restricted — Keep citation metadata, URL, and date only (do not mirror full article text)"
+redistribution_rights: "Denied — Do not redistribute copyrighted articles"
+attribution_requirements: "Cite Semiconductor Industry Association (SIA) with original link"
+authentication_requirements: "None for public website / RSS"
+api_key_requirements: "None"
+rate_limits: "Conservative polling (e.g., max 1x/day if approved)"
+contact: "https://www.semiconductors.org/contact/"
+limitations: "Qualitative context only; headline SIA sales reflect WSTS 3-month moving averages, NOT HS 854232 customs trade; strictly isolated from numeric totals"
+last_review_date: "2026-12-27"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Copyrighted association commentary. Retain headline/date/URL citation metadata only; never mix into quantitative trade totals."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Confirm official SIA RSS feed URL and terms permitting daily headline polling post-Gate 1."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public web reading." }
+    automated_access: { status: unresolved, note: "Verify RSS ToS before enabling." }
+    commercial_internal_research: { status: restricted, note: "Citation metadata only." }
+    local_storage: { status: restricted, note: "Store URL, title, date, and brief tag only." }
+    retention_of_raw_files: { status: denied, note: "Do not mirror full article HTML/body." }
+    retention_of_derived_observations: { status: not_applicable, note: "Qualitative leads only." }
+    reuse_in_internal_dashboard: { status: restricted, note: "Isolated qualitative leads panel only." }
+    exported_reports: { status: restricted, note: "Link + citation + INTERPRETATION tag only." }
+    internal_distribution: { status: restricted, note: "No full-text republication." }
+    external_distribution: { status: denied, note: "Prohibited." }
+    attribution: { status: permitted, note: "Always link and cite SIA." }
+    caching: { status: unresolved, note: "Pending RSS terms review." }
+    backups: { status: unresolved, note: "Citation metadata only." }
+    revision_history: { status: not_applicable, note: "Static press releases." }
+    api_use: { status: not_applicable, note: "No official JSON API." }
+    rate_limit_compliance: { status: permitted, note: "Poll at most daily if approved." }

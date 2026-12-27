@@ -1,0 +1,62 @@
+source_id: macro_imf_wb_oecd
+module: macro
+authority_tier: 6
+status: deferred
+schema_version: "1.0.0"
+expected_lag_days: 90
+
+publisher: "IMF / World Bank / OECD (Multilateral Macro Institutions)"
+dataset: "Macroeconomic Context Indicators (WEO, WDI, OECD SDMX)"
+url: "https://data.worldbank.org/"
+access_method: "REST API / SDMX (catalogue-only in V1; deferred to Phase 8)"
+reporter_coverage: "Global economies"
+partner_coverage: "N/A (macro indicators)"
+product_coverage: "GDP, industrial production, global trade volume, inflation indices"
+classification: "IMF/WB/OECD indicator codes"
+frequency: "monthly, quarterly, annual"
+historical_depth: "Multi-decade"
+revision_policy: "Revised periodically with benchmark updates"
+publication_lag: "1–6 months depending on indicator"
+units: "USD, %, index"
+valuation: "N/A"
+terms: "Institution-specific open data licenses (verify each dataset: WB CC BY 4.0, OECD Terms, IMF Copyright)"
+commercial_use_rights: "UNRESOLVED — Verify per-institution terms (WB generally CC BY 4.0; IMF/OECD have specific attribution/reuse caveats)"
+automated_access_rights: "Permitted via official public APIs"
+local_retention_rights: "UNRESOLVED — Verify per dataset in Phase 8"
+redistribution_rights: "UNRESOLVED"
+attribution_requirements: "Cite originating institution (IMF, World Bank, or OECD)"
+authentication_requirements: "None required for public endpoints"
+api_key_requirements: "None"
+rate_limits: "UNRESOLVED"
+contact: "UNRESOLVED — Institution helpdesks"
+limitations: "Deferred module (Phase 8); low frequency for cyclical memory analysis; grouped entry should be split per institution before Phase 8 implementation"
+last_review_date: "2026-12-27"
+retirement_status: deferred
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Catalogue-only umbrella entry for deferred Phase 8 macro context. Split into individual source YAMLs with verified dataset-level licenses before Phase 8 ingestion."
+  decision_status: unresolved
+  unresolved_questions:
+    - "Deferred to Phase 8; split IMF, World Bank, and OECD into separate source YAMLs with exact dataset IDs."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public web portals." }
+    automated_access: { status: permitted, note: "Official public SDMX/REST APIs." }
+    commercial_internal_research: { status: unresolved, note: "Verify per institution before Phase 8." }
+    local_storage: { status: unresolved, note: "Pending Phase 8 split." }
+    retention_of_raw_files: { status: unresolved, note: "Pending Phase 8 split." }
+    retention_of_derived_observations: { status: unresolved, note: "Pending Phase 8 split." }
+    reuse_in_internal_dashboard: { status: unresolved, note: "Deferred to Phase 8." }
+    exported_reports: { status: unresolved, note: "Deferred to Phase 8." }
+    internal_distribution: { status: unresolved, note: "Deferred to Phase 8." }
+    external_distribution: { status: denied, note: "External redistribution prohibited." }
+    attribution: { status: permitted, note: "Cite IMF / World Bank / OECD." }
+    caching: { status: permitted, note: "Local caching recommended." }
+    backups: { status: unresolved, note: "Pending Phase 8 split." }
+    revision_history: { status: unresolved, note: "Pending Phase 8 split." }
+    api_use: { status: permitted, note: "Official public APIs." }
+    rate_limit_compliance: { status: unresolved, note: "Verify per institution in Phase 8." }

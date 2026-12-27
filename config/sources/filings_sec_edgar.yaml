@@ -1,0 +1,62 @@
+source_id: filings_sec_edgar
+module: filings
+authority_tier: 3
+status: deferred
+schema_version: "1.0.0"
+expected_lag_days: 45
+
+publisher: "U.S. Securities and Exchange Commission (SEC)"
+dataset: "EDGAR Company Filings & XBRL Facts API (10-K, 10-Q, 8-K)"
+url: "https://data.sec.gov/"
+access_method: "REST API (catalogue-only in V1; adapter deferred to Phase 8)"
+reporter_coverage: "U.S.-listed memory and semiconductor issuers (e.g., Micron, Western Digital, etc.)"
+partner_coverage: "N/A (company filings)"
+product_coverage: "Issuer-level revenue, DRAM/NAND segment notes, capex, inventory, gross margin"
+classification: "US GAAP / XBRL"
+frequency: "quarterly, annual, event-driven"
+historical_depth: "Long historical archive"
+revision_policy: "Amended filings (10-K/A, 10-Q/A) supersede originals while preserving history"
+publication_lag: "~30–60 days after fiscal quarter/year-end"
+units: "USD (preserve native fiscal-year labels)"
+valuation: "Reported GAAP financial statements"
+terms: "https://www.sec.gov/os/accessing-edgar-data"
+commercial_use_rights: "Public domain U.S. government filings"
+automated_access_rights: "Permitted via data.sec.gov with descriptive User-Agent header and rate limit <= 10 req/s"
+local_retention_rights: "Permitted"
+redistribution_rights: "Permitted with attribution (restricted by project policy)"
+attribution_requirements: "Cite SEC EDGAR and exact accession number / filing date"
+authentication_requirements: "No API key; mandatory descriptive User-Agent email header"
+api_key_requirements: "None (requires SEC_USER_AGENT header in .env if enabled later)"
+rate_limits: "Maximum 10 requests per second per SEC fair-access policy"
+contact: "https://www.sec.gov/os/webmaster-faq"
+limitations: "Deferred module (Phase 8); non-calendar fiscal years (e.g., Micron) must NEVER be silently aligned to calendar quarters"
+last_review_date: "2026-12-27"
+retirement_status: deferred
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Public domain U.S. securities filings; strict 10 req/sec fair-access policy and User-Agent declaration required when adapter is built in Phase 8."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Deferred to Phase 8 (Company Master & Financials module)."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public web access on sec.gov." }
+    automated_access: { status: permitted, note: "Official data.sec.gov JSON API." }
+    commercial_internal_research: { status: permitted, note: "Public federal filings." }
+    local_storage: { status: permitted, note: "Permitted." }
+    retention_of_raw_files: { status: permitted, note: "Permitted." }
+    retention_of_derived_observations: { status: permitted, note: "Permitted." }
+    reuse_in_internal_dashboard: { status: permitted, note: "Permitted for Phase 8." }
+    exported_reports: { status: permitted, note: "Permitted with filing citation." }
+    internal_distribution: { status: permitted, note: "Permitted." }
+    external_distribution: { status: restricted, note: "Project policy prohibits external publication." }
+    attribution: { status: permitted, note: "Cite SEC EDGAR accession number." }
+    caching: { status: permitted, note: "Strongly recommended." }
+    backups: { status: permitted, note: "Permitted." }
+    revision_history: { status: permitted, note: "Keep original and amended filings." }
+    api_use: { status: permitted, note: "Official data.sec.gov API." }
+    rate_limit_compliance: { status: permitted, note: "Enforce <= 10 req/sec." }

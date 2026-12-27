@@ -1,0 +1,71 @@
+source_id: qual_semi
+module: qualitative
+authority_tier: 6
+status: candidate
+schema_version: "1.0.0"
+
+source_tier: qualitative_lead
+access_channel: rss
+tag: INTERPRETATION
+tos_allows_automation: false
+tos_allows_local_retention: false
+strict_ui_isolation: true
+never_mix_with_numeric_totals: true
+approval_status: pending_maintainer_approval
+handles: []
+
+publisher: "SEMI (Semiconductor Equipment and Materials International)"
+dataset: "SEMI Public News / Industry Press Releases (RSS / Web)"
+url: "https://www.semi.org/"
+access_method: "RSS / manual web reading (verify RSS terms before enabling after Gate 1)"
+reporter_coverage: "Global semiconductor equipment & materials ecosystem"
+partner_coverage: "N/A (qualitative commentary)"
+product_coverage: "Semiconductor fab capex, equipment billings, supply-chain context"
+classification: "N/A (qualitative commentary)"
+frequency: "ad_hoc / quarterly"
+historical_depth: "UNRESOLVED"
+revision_policy: "Static press releases"
+publication_lag: "Varies"
+units: "N/A (qualitative text & citation metadata)"
+valuation: "N/A"
+terms: "UNRESOLVED — Verify SEMI terms for RSS headline polling"
+commercial_use_rights: "Restricted — Paid SEMI reports excluded; public press release citation only"
+automated_access_rights: "UNRESOLVED — Verify RSS terms before enabling"
+local_retention_rights: "Restricted — Headline/link/date metadata only"
+redistribution_rights: "Denied"
+attribution_requirements: "Cite SEMI with link to original press release"
+authentication_requirements: "None for public press releases"
+api_key_requirements: "None"
+rate_limits: "Conservative daily polling if approved"
+contact: "https://www.semi.org/"
+limitations: "Qualitative supply-chain context only; paid SEMI market reports are excluded; strictly isolated from trade totals"
+last_review_date: "2026-12-27"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Copyrighted industry association releases. Retain citation metadata only; never mix with quantitative trade totals."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Confirm official SEMI RSS feed URL and terms before polling post-Gate 1."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public press releases." }
+    automated_access: { status: unresolved, note: "Verify RSS ToS before enabling." }
+    commercial_internal_research: { status: restricted, note: "Citation metadata only." }
+    local_storage: { status: restricted, note: "URL, title, date only." }
+    retention_of_raw_files: { status: denied, note: "Do not mirror full article bodies." }
+    retention_of_derived_observations: { status: not_applicable, note: "Qualitative leads only." }
+    reuse_in_internal_dashboard: { status: restricted, note: "Isolated qualitative leads panel only." }
+    exported_reports: { status: restricted, note: "Citation link + INTERPRETATION tag only." }
+    internal_distribution: { status: restricted, note: "No full-text republication." }
+    external_distribution: { status: denied, note: "Prohibited." }
+    attribution: { status: permitted, note: "Cite SEMI." }
+    caching: { status: unresolved, note: "Pending RSS terms check." }
+    backups: { status: unresolved, note: "Metadata only." }
+    revision_history: { status: not_applicable, note: "Static press releases." }
+    api_use: { status: not_applicable, note: "No public JSON API." }
+    rate_limit_compliance: { status: permitted, note: "Conservative daily polling if approved." }

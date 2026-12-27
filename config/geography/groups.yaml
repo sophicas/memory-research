@@ -1,0 +1,70 @@
+geo_map_version: "1.0.0"
+allow_add_aggregate_to_members: false
+aggregation_opt_in_required: true
+
+groups:
+  - group_id: EU
+    name_en: "European Union"
+    aggregate_entity_id: EU_AGG
+    allow_add_aggregate_to_members: false
+    notes: "Display membership and valid dates explicitly. NEVER sum EU_AGG with individual EU member states."
+    members:
+      - { entity_id: AUT, valid_from: "1995-01-01", valid_to: null }
+      - { entity_id: BEL, valid_from: "1958-01-01", valid_to: null }
+      - { entity_id: BGR, valid_from: "2007-01-01", valid_to: null }
+      - { entity_id: HRV, valid_from: "2013-07-01", valid_to: null }
+      - { entity_id: CYP, valid_from: "2004-05-01", valid_to: null }
+      - { entity_id: CZE, valid_from: "2004-05-01", valid_to: null }
+      - { entity_id: DNK, valid_from: "1973-01-01", valid_to: null }
+      - { entity_id: EST, valid_from: "2004-05-01", valid_to: null }
+      - { entity_id: FIN, valid_from: "1995-01-01", valid_to: null }
+      - { entity_id: FRA, valid_from: "1958-01-01", valid_to: null }
+      - { entity_id: DEU, valid_from: "1958-01-01", valid_to: null }
+      - { entity_id: GRC, valid_from: "1981-01-01", valid_to: null }
+      - { entity_id: HUN, valid_from: "2004-05-01", valid_to: null }
+      - { entity_id: IRL, valid_from: "1973-01-01", valid_to: null }
+      - { entity_id: ITA, valid_from: "1958-01-01", valid_to: null }
+      - { entity_id: LVA, valid_from: "2004-05-01", valid_to: null }
+      - { entity_id: LTU, valid_from: "2004-05-01", valid_to: null }
+      - { entity_id: LUX, valid_from: "1958-01-01", valid_to: null }
+      - { entity_id: MLT, valid_from: "2004-05-01", valid_to: null }
+      - { entity_id: NLD, valid_from: "1958-01-01", valid_to: null }
+      - { entity_id: POL, valid_from: "2004-05-01", valid_to: null }
+      - { entity_id: PRT, valid_from: "1986-01-01", valid_to: null }
+      - { entity_id: ROU, valid_from: "2007-01-01", valid_to: null }
+      - { entity_id: SVK, valid_from: "2004-05-01", valid_to: null }
+      - { entity_id: SVN, valid_from: "2004-05-01", valid_to: null }
+      - { entity_id: ESP, valid_from: "1986-01-01", valid_to: null }
+      - { entity_id: SWE, valid_from: "1995-01-01", valid_to: null }
+      - { entity_id: GBR, valid_from: "1973-01-01", valid_to: "2020-01-31", note: "United Kingdom left the EU on 2020-01-31." }
+
+  - group_id: ASEAN
+    name_en: "Association of Southeast Asian Nations"
+    aggregate_entity_id: null
+    allow_add_aggregate_to_members: false
+    notes: "Member-sum custom group (opt-in only). Check member completeness and coverage %."
+    members:
+      - { entity_id: BRN, valid_from: "1984-01-07", valid_to: null }
+      - { entity_id: KHM, valid_from: "1999-04-30", valid_to: null }
+      - { entity_id: IDN, valid_from: "1967-08-08", valid_to: null }
+      - { entity_id: LAO, valid_from: "1997-07-23", valid_to: null }
+      - { entity_id: MYS, valid_from: "1967-08-08", valid_to: null }
+      - { entity_id: MMR, valid_from: "1997-07-23", valid_to: null }
+      - { entity_id: PHL, valid_from: "1967-08-08", valid_to: null }
+      - { entity_id: SGP, valid_from: "1967-08-08", valid_to: null }
+      - { entity_id: THA, valid_from: "1967-08-08", valid_to: null }
+      - { entity_id: VNM, valid_from: "1995-07-28", valid_to: null }
+
+  - group_id: G7
+    name_en: "Group of Seven"
+    aggregate_entity_id: null
+    allow_add_aggregate_to_members: false
+    notes: "Member-sum custom group (opt-in only). Do not add EU_AGG alongside FRA/DEU/ITA."
+    members:
+      - { entity_id: CAN, valid_from: "1976-01-01", valid_to: null }
+      - { entity_id: FRA, valid_from: "1975-01-01", valid_to: null }
+      - { entity_id: DEU, valid_from: "1975-01-01", valid_to: null }
+      - { entity_id: ITA, valid_from: "1975-01-01", valid_to: null }
+      - { entity_id: JPN, valid_from: "1975-01-01", valid_to: null }
+      - { entity_id: GBR, valid_from: "1975-01-01", valid_to: null }
+      - { entity_id: USA, valid_from: "1975-01-01", valid_to: null }

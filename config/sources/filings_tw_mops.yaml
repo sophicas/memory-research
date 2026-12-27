@@ -1,0 +1,62 @@
+source_id: filings_tw_mops
+module: filings
+authority_tier: 3
+status: deferred
+schema_version: "1.0.0"
+expected_lag_days: 45
+
+publisher: "Taiwan Stock Exchange (TWSE) / Market Observation Post System (MOPS)"
+dataset: "MOPS Corporate Filings & Monthly Revenue Disclosures"
+url: "https://mops.twse.com.tw/"
+access_method: "Manual web / TWSE OpenAPI (catalogue-only in V1; deferred to Phase 8)"
+reporter_coverage: "Taiwan-listed memory/semiconductor firms (e.g., Nanya Tech, Winbond, Phison, TSMC context)"
+partner_coverage: "N/A (company filings)"
+product_coverage: "Monthly revenue, quarterly/annual financials, disclosures"
+classification: "T-IFRS"
+frequency: "monthly (revenue), quarterly, annual"
+historical_depth: "UNRESOLVED"
+revision_policy: "Amended filings supersede prior releases"
+publication_lag: "~10 days (monthly revenue), ~45 days (quarterly)"
+units: "TWD (thousand TWD)"
+valuation: "Reported T-IFRS statements"
+terms: "UNRESOLVED — Verify TWSE OpenAPI & MOPS Terms of Use before Phase 8"
+commercial_use_rights: "UNRESOLVED"
+automated_access_rights: "UNRESOLVED — Do not scrape MOPS; verify official OpenAPI scope"
+local_retention_rights: "UNRESOLVED"
+redistribution_rights: "UNRESOLVED"
+attribution_requirements: "Cite TWSE / MOPS"
+authentication_requirements: "UNRESOLVED"
+api_key_requirements: "None known for TWSE OpenAPI"
+rate_limits: "UNRESOLVED"
+contact: "UNRESOLVED — See twse.com.tw"
+limitations: "Deferred module (Phase 8); Traditional Chinese disclosures; anti-scraping rules must be checked"
+last_review_date: "2026-12-27"
+retirement_status: deferred
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Catalogue-only entry for deferred Phase 8 module. Verify TWSE OpenAPI terms before any automated retrieval."
+  decision_status: unresolved
+  unresolved_questions:
+    - "Deferred to Phase 8; confirm official TWSE OpenAPI coverage vs MOPS web portal."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public web viewing." }
+    automated_access: { status: unresolved, note: "Do not scrape; verify OpenAPI." }
+    commercial_internal_research: { status: unresolved, note: "Pending Phase 8 review." }
+    local_storage: { status: unresolved, note: "Pending Phase 8 review." }
+    retention_of_raw_files: { status: unresolved, note: "Pending Phase 8 review." }
+    retention_of_derived_observations: { status: unresolved, note: "Pending Phase 8 review." }
+    reuse_in_internal_dashboard: { status: unresolved, note: "Pending Phase 8 review." }
+    exported_reports: { status: unresolved, note: "Pending Phase 8 review." }
+    internal_distribution: { status: unresolved, note: "Pending Phase 8 review." }
+    external_distribution: { status: denied, note: "External redistribution prohibited." }
+    attribution: { status: permitted, note: "Cite TWSE / MOPS." }
+    caching: { status: unresolved, note: "Pending Phase 8 review." }
+    backups: { status: unresolved, note: "Pending Phase 8 review." }
+    revision_history: { status: unresolved, note: "Pending Phase 8 review." }
+    api_use: { status: unresolved, note: "Pending Phase 8 API scope check." }
+    rate_limit_compliance: { status: unresolved, note: "Pending Phase 8 review." }

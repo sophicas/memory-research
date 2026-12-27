@@ -1,0 +1,96 @@
+source_id: trade_un_comtrade
+module: trade
+authority_tier: 6
+status: candidate
+schema_version: "1.0.0"
+expected_lag_days: 90
+
+publisher: "United Nations Statistics Division (UNSD)"
+dataset: "UN Comtrade Database (Public & Subscription v1 API)"
+url: "https://comtradeplus.un.org/"
+access_method: "REST API (v1) and bulk download"
+reporter_coverage: "Global (~200 reporting economies, subject to national submission)"
+partner_coverage: "Global partner economies plus World and Areas, nes"
+product_coverage: "Harmonized System codes including HS 854232 (memories) and HS 852351 (SSDs)"
+classification: "HS 2022 baseline (2022+); HS 2017/prior revisions available separately"
+frequency: "monthly, annual"
+historical_depth: "2017+ targeted (longer historical series exist on UN Comtrade)"
+revision_policy: "UNSD republishes updated vintages when national agencies submit revisions"
+publication_lag: "Varies widely by reporter; typically 45–120 days monthly (annual later)"
+units: "USD (primary value), net weight (kg), supplementary quantity (units where reported)"
+valuation: "FOB (typically exports) and CIF (typically imports) per reporting economy"
+terms: "https://comtradeplus.un.org/Info/TermsOfUse"
+commercial_use_rights: "UNRESOLVED — Verify whether UN Comtrade free/subscription tier permits internal-business or trading-firm research"
+automated_access_rights: "Permitted via official v1 API within published quota; no unauthorized scraping"
+local_retention_rights: "UNRESOLVED — Confirm raw-file retention duration permitted under chosen tier"
+redistribution_rights: "Restricted — External redistribution prohibited without UNSD permission"
+attribution_requirements: "Attribution to United Nations Comtrade Database required"
+authentication_requirements: "Free preview endpoints limited; API subscription key required for full v1 queries"
+api_key_requirements: "Required for v1 subscription endpoints (env var: UN_COMTRADE_API_KEY)"
+rate_limits: "Tier-dependent daily/per-minute quotas (verify exact current tier limits before Phase 2)"
+contact: "comtrade@un.org (official UNSD helpdesk)"
+limitations: "HS 6-digit only (no DRAM/NAND/HBM split inside 854232); heterogeneous reporter lags; mixes national revisions"
+last_review_date: "2026-12-27"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Project scope is personal, non-commercial research. Independently, UN Comtrade Terms of Use restrict redistribution and commercial reuse depending on free vs paid subscription tier; confirm current terms prior to Gate 1 approval."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Confirm exact daily/record quota on the free registered v1 API key tier."
+    - "Verify whether 24-month local raw file retention is explicitly permitted under UN Comtrade terms."
+    - "Confirm whether any future internal-business/trading use requires a paid UN Comtrade license."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access:
+      status: permitted
+      note: "Public web UI allows manual browsing/download subject to Terms of Use."
+    automated_access:
+      status: permitted
+      note: "Official v1 API designed for programmatic access within quota."
+    commercial_internal_research:
+      status: ambiguous
+      note: "Source terms distinguish personal/academic vs commercial/enterprise licensing; UNRESOLVED for trading-firm use."
+    local_storage:
+      status: permitted
+      note: "Temporary/local analysis storage allowed under API use; verify exact retention clause."
+    retention_of_raw_files:
+      status: unresolved
+      note: "Verify whether 24-month retention of raw JSON/CSV payloads is permitted."
+    retention_of_derived_observations:
+      status: unresolved
+      note: "Verify retention terms for derived analytical tables."
+    reuse_in_internal_dashboard:
+      status: unresolved
+      note: "Local personal dashboard planned; confirm terms allow internal display."
+    exported_reports:
+      status: restricted
+      note: "Local non-distributed briefing exports with attribution; no external publication."
+    internal_distribution:
+      status: unresolved
+      note: "Confirm whether sharing snapshots with a colleague/supervisor requires commercial tier."
+    external_distribution:
+      status: denied
+      note: "External redistribution of raw/bulk UN Comtrade data is not permitted by project or default terms."
+    attribution:
+      status: permitted
+      note: "Mandatory citation: 'UN Comtrade Database (UNSD)'."
+    caching:
+      status: permitted
+      note: "Reasonable local caching expected to respect rate limits."
+    backups:
+      status: unresolved
+      note: "Confirm local zip backup retention aligns with raw-file retention clause."
+    revision_history:
+      status: permitted
+      note: "Tracking source vintages permitted where local retention is permitted."
+    api_use:
+      status: permitted
+      note: "Official v1 REST API with UN_COMTRADE_API_KEY."
+    rate_limit_compliance:
+      status: permitted
+      note: "Must enforce client-side throttling and retry backoff."
