@@ -1,0 +1,52 @@
+import { useCallback, useEffect, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { I18nProvider } from "./i18n";
+import { api } from "./lib/api";
+import { Layout } from "./components/Layout";
+import { OverviewPage } from "./pages/OverviewPage";
+import { TradePage } from "./pages/TradePage";
+import { MirrorPage } from "./pages/MirrorPage";
+import { EvidencePage } from "./pages/EvidencePage";
+import { MethodologyPage } from "./pages/MethodologyPage";
+import { BriefingPage } from "./pages/BriefingPage";
+import { OperatorPage } from "./pages/OperatorPage";
+import type { HealthResponse } from "./types";
+
+export function App() {
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+
+  const loadHealth = useCallback(() => {
+    api
+      .health()
+      .then(setHealth)
+      .catch(() => {
+        // Keep safe synthetic indicator if health endpoint temporarily unreachable
+        setHealth((prev) => prev ?? null);
+      });
+  }, []);
+
+  useEffect(() => {
+    loadHealth();
+  }, [loadHealth]);
+
+  return (
+    <I18nProvider>
+      <BrowserRouter>
+        <Layout health={health}>
+          <Routes>
+            <Route path="/" element={<OverviewPage />} />
+            <Route path="/trade" element={<TradePage />} />
+            <Route path="/mirror" element={<MirrorPage />} />
+            <Route path="/evidence" element={<EvidencePage />} />
+            <Route path="/methodology" element={<MethodologyPage />} />
+            <Route path="/briefing" element={<BriefingPage />} />
+            <Route path="/operator" element={<OperatorPage onSnapshotUpdated={loadHealth} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Layout>
+      </BrowserRouter>
+    </I18nProvider>
+  );
+}
+
+export default App;

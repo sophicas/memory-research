@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #f7f8fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f4f8;
+  --border-hairline: #dde2e8;
+  --border-strong: #c2cbd6;
+
+  --ink-navy: #051c2c;
+  --ink-primary: #132a42;
+  --ink-secondary: #486581;
+  --ink-muted: #64748b;
+
+  --accent-cobalt: #2251ff;
+  --accent-export: #0f766e;
+  --accent-import: #334e68;
+  --accent-ochre: #9a6700;
+  --accent-ochre-bg: #fdf6e7;
+  --accent-ochre-text: #5c3d00;
+  --accent-crimson: #b42318;
+  --accent-crimson-bg: #fef3f2;
+  --accent-missing: #64748b;
+
+  --bg-paper: #fcfbf9;
+  --border-paper: #dedad0;
+  --ink-paper: #132a42;
+  --ink-paper-muted: #52606d;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-editorial {
+  font-family: Georgia, "Times New Roman", Times, serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.code-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+/* Crisp executive focus ring */
+:focus-visible {
+  outline: 2px solid #2251ff;
+  outline-offset: 2px;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #051c2c !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .briefing-paper {
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+}

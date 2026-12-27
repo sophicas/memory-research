@@ -1,0 +1,164 @@
+import React, { useState } from "react";
+import { NavLink } from "react-router-dom";
+import {
+  AlertTriangle,
+  Languages,
+  Menu,
+  X,
+} from "lucide-react";
+import { useI18n } from "../i18n";
+import type { HealthResponse } from "../types";
+
+interface LayoutProps {
+  health: HealthResponse | null;
+  children: React.ReactNode;
+}
+
+const NAV_ITEMS = [
+  { to: "/", labelKey: "overview" as const, end: true },
+  { to: "/trade", labelKey: "trade" as const, end: false },
+  { to: "/mirror", labelKey: "mirror" as const, end: false },
+  { to: "/evidence", labelKey: "evidence" as const, end: false },
+  { to: "/methodology", labelKey: "methodology" as const, end: false },
+  { to: "/briefing", labelKey: "briefing" as const, end: false },
+  { to: "/operator", labelKey: "operator" as const, end: false },
+];
+
+export function Layout({ health, children }: LayoutProps) {
+  const { t, zhGatedReason } = useI18n();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const isSynthetic = health?.is_synthetic ?? true;
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#f7f8fa] text-[#132a42]">
+      {/* Refined, unmistakable Synthetic Data Banner (muted ochre) */}
+      {isSynthetic && (
+        <div
+          role="alert"
+          className="no-print sticky top-0 z-50 border-b border-[#e5cfa0] border-l-4 border-l-[#9a6700] bg-[#fdf6e7] text-[#5c3d00] px-4 lg:px-6 py-1.5 text-xs flex flex-wrap items-center justify-center gap-x-3 gap-y-1"
+        >
+          <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider uppercase text-[11px]">
+            <AlertTriangle className="h-3.5 w-3.5 text-[#9a6700] shrink-0" aria-hidden="true" />
+            {t.app.syntheticBannerTitle}
+          </span>
+          <span className="text-[#6b4a0e] hidden md:inline">
+            {t.app.syntheticBannerDesc}
+          </span>
+          {health?.snapshot_id && (
+            <span className="code-mono text-[10px] rounded-sm bg-[#f5e7c4] px-1.5 py-0.5 border border-[#e0c48a] text-[#5c3d00]">
+              {health.snapshot_id}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Executive Deep Navy-Slate Header Bar */}
+      <header className="no-print bg-[#051c2c] text-white border-b border-[#102a43] px-4 lg:px-6 h-14 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileOpen((v) => !v)}
+            className="lg:hidden p-1.5 rounded-sm border border-white/20 text-slate-200 hover:bg-white/10"
+            aria-label="Toggle navigation menu"
+          >
+            {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
+          <div className="whitespace-nowrap">
+            <div className="font-editorial text-[15px] tracking-tight text-white leading-tight">
+              {t.app.title}
+            </div>
+            <div className="text-[10px] uppercase tracking-[0.12em] text-slate-300/90 leading-tight mt-0.5">
+              {t.app.subtitle}
+              <span className="hidden 2xl:inline code-mono tracking-normal normal-case text-slate-400">
+                {" "}• {t.app.localhostOnly}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Minimal Underline Desktop Nav */}
+        <nav aria-label="Primary navigation" className="hidden lg:flex items-stretch h-full gap-1 xl:gap-2">
+          {NAV_ITEMS.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) =>
+                `inline-flex items-center px-2 xl:px-2.5 text-xs font-medium tracking-wide whitespace-nowrap border-b-2 transition-colors ${
+                  isActive
+                    ? "border-[#2251ff] text-white"
+                    : "border-transparent text-slate-300 hover:text-white hover:border-slate-500"
+                }`
+              }
+            >
+              {t.nav[item.labelKey]}
+            </NavLink>
+          ))}
+        </nav>
+
+        {/* Gate Badge & Gated ZH-CN Toggle */}
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden xl:inline-flex items-center rounded-sm border border-white/20 bg-white/5 px-2 py-0.5 text-[10px] tracking-wider text-slate-200 code-mono whitespace-nowrap">
+            {health?.gate_1_approved ? "GATE 1: OPEN" : "GATE 1: CLOSED"}
+          </span>
+          <button
+            type="button"
+            disabled
+            title={zhGatedReason}
+            aria-label={`ZH-CN toggle disabled: ${zhGatedReason}`}
+            className="inline-flex items-center gap-1 rounded-sm border border-white/20 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300 cursor-not-allowed opacity-80 whitespace-nowrap"
+          >
+            <Languages className="h-3 w-3" aria-hidden="true" />
+            <span className="font-semibold text-white">EN</span>
+            <span className="text-slate-400">/</span>
+            <span className="line-through text-slate-400">中文</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile Drawer Nav */}
+      {mobileOpen && (
+        <nav
+          aria-label="Mobile navigation"
+          className="no-print lg:hidden border-b border-[#dde2e8] bg-white px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-2"
+        >
+          {NAV_ITEMS.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `px-3 py-2 rounded-sm text-xs font-medium border ${
+                  isActive
+                    ? "bg-[#f1f4f8] text-[#051c2c] border-[#2251ff]"
+                    : "text-[#486581] bg-white border-[#dde2e8] hover:text-[#051c2c]"
+                }`
+              }
+            >
+              {t.nav[item.labelKey]}
+            </NavLink>
+          ))}
+        </nav>
+      )}
+
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 lg:px-8 py-6">
+        {children}
+      </main>
+
+      <footer className="no-print border-t border-[#dde2e8] bg-white px-4 lg:px-8 py-3 text-[11px] text-[#64748b] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3 flex-wrap">
+          <span className="code-mono">Snapshot: {health?.snapshot_id ?? "none"}</span>
+          <span className="text-[#c2cbd6]">|</span>
+          <span className="code-mono">Data Label: {health?.data_label ?? "UNKNOWN"}</span>
+          <span className="text-[#c2cbd6]">|</span>
+          <span>Natural Earth 1:50m (ADM0_A3 / ISO_A3_EH)</span>
+        </div>
+        <div>
+          Read-only localhost application · Personal non-commercial research classification
+        </div>
+      </footer>
+    </div>
+  );
+}
