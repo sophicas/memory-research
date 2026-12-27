@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "memory-intel"
+version = "0.1.0"
+description = "Local-first, auditable global memory industry trade-intelligence system"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=1.1.0,<2.0.0",
+    "pyarrow>=18.0.0,<24.0.0",
+    "pandas>=2.2.0,<3.1.0",
+    "pydantic>=2.9.0,<3.0.0",
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn>=0.32.0,<1.0.0",
+    "jinja2>=3.1.0,<4.0.0",
+    "httpx>=0.27.0,<1.0.0",
+    "requests>=2.32.0,<3.0.0",
+    "pyyaml>=6.0.0,<7.0.0",
+    "jsonschema>=4.23.0,<5.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0,<10.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+ignore = ["E501"]
