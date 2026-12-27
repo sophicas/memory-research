@@ -1,0 +1,96 @@
+source_id: trade_kr_customs
+module: trade
+authority_tier: 1
+status: candidate
+schema_version: "1.0.0"
+expected_lag_days: 30
+
+publisher: "Korea Customs Service (via Public Data Portal data.go.kr)"
+dataset: "Export/Import Trade Statistics by HS Code (HSK)"
+url: "https://www.data.go.kr/"
+access_method: "REST API (requires free Public Data Portal service key)"
+reporter_coverage: "Republic of Korea (South Korea)"
+partner_coverage: "Global partner economies"
+product_coverage: "HSK 10-digit national codes under HS 854232 (memories) and HS 852351 (SSDs)"
+classification: "HSK (Korea 10-digit), aligned to HS 2022 baseline for 2022+"
+frequency: "monthly, annual"
+historical_depth: "2017+ targeted (confirm API query window depth)"
+revision_policy: "Provisional monthly figures revised in subsequent releases"
+publication_lag: "~15–30 days after reference month (confirm exact official release schedule)"
+units: "USD (thousand USD or USD — confirm exact endpoint scaling), weight (kg)"
+valuation: "FOB (exports) / CIF (imports)"
+terms: "UNRESOLVED — Verify Korea Public Data Portal (KOGL Type 1 vs specific dataset license)"
+commercial_use_rights: "UNRESOLVED — Verify per-dataset license type on data.go.kr (commercial use allowed under KOGL Type 1 only if labeled)"
+automated_access_rights: "Permitted via official data.go.kr OpenAPI with approved service key"
+local_retention_rights: "UNRESOLVED — Confirm retention and backup terms on specific dataset page"
+redistribution_rights: "UNRESOLVED — Verify KOGL license conditions"
+attribution_requirements: "Attribution to Korea Customs Service / data.go.kr required"
+authentication_requirements: "Registered data.go.kr account and approved OpenAPI service key"
+api_key_requirements: "Required free service key (env var: DATA_GO_KR_SERVICE_KEY)"
+rate_limits: "Tiered daily call quota on data.go.kr (confirm exact quota upon registration)"
+contact: "UNRESOLVED — See dataset owner contact on data.go.kr"
+limitations: "Korean-language metadata requires translation/mapping; verify unit scaling (USD vs $1,000); HSK sub-code changes must be verified against official schedule"
+last_review_date: "2026-12-27"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Project scope is personal, non-commercial research. Independently, each data.go.kr dataset specifies its own KOGL license (some restrict commercial use or modifications); MUST be verified before Gate 1 approval."
+  decision_status: unresolved
+  unresolved_questions:
+    - "Confirm exact dataset ID/endpoint URL on data.go.kr for Korea Customs HSK trade statistics."
+    - "Confirm KOGL license type (Type 1 allows commercial use; Type 2/4 restrict commercial use)."
+    - "Confirm exact daily API call quota and historical lookback window."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access:
+      status: permitted
+      note: "Korea Customs public trade portal allows manual viewing."
+    automated_access:
+      status: unresolved
+      note: "Official OpenAPI exists; access requires approved service key and compliance with quota."
+    commercial_internal_research:
+      status: unresolved
+      note: "Depends on exact KOGL license label assigned to the specific dataset."
+    local_storage:
+      status: unresolved
+      note: "Pending dataset-specific terms verification."
+    retention_of_raw_files:
+      status: unresolved
+      note: "Pending dataset-specific terms verification."
+    retention_of_derived_observations:
+      status: unresolved
+      note: "Pending dataset-specific terms verification."
+    reuse_in_internal_dashboard:
+      status: unresolved
+      note: "Pending dataset-specific terms verification."
+    exported_reports:
+      status: unresolved
+      note: "Pending attribution/license verification."
+    internal_distribution:
+      status: unresolved
+      note: "Pending license verification."
+    external_distribution:
+      status: denied
+      note: "Project policy prohibits external publication."
+    attribution:
+      status: permitted
+      note: "Always attribute Korea Customs Service / Public Data Portal."
+    caching:
+      status: unresolved
+      note: "Confirm OpenAPI caching policy."
+    backups:
+      status: unresolved
+      note: "Confirm backup alignment with raw retention terms."
+    revision_history:
+      status: unresolved
+      note: "Confirm storing revised vintages is permitted."
+    api_use:
+      status: permitted
+      note: "Official data.go.kr OpenAPI with DATA_GO_KR_SERVICE_KEY."
+    rate_limit_compliance:
+      status: permitted
+      note: "Must stay strictly within assigned daily call quota."

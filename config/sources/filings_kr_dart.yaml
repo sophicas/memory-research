@@ -1,0 +1,62 @@
+source_id: filings_kr_dart
+module: filings
+authority_tier: 3
+status: deferred
+schema_version: "1.0.0"
+expected_lag_days: 60
+
+publisher: "Financial Supervisory Service (FSS), Republic of Korea"
+dataset: "OpenDART Electronic Disclosure System"
+url: "https://opendart.fss.or.kr/"
+access_method: "REST API (catalogue-only in V1; adapter deferred to Phase 8)"
+reporter_coverage: "Korean-listed issuers (e.g., Samsung Electronics, SK hynix)"
+partner_coverage: "N/A (company filings)"
+product_coverage: "Issuer financial statements, semiconductor segment disclosures, capex, inventory"
+classification: "K-IFRS"
+frequency: "quarterly, annual, event-driven"
+historical_depth: "2015+ (confirm API endpoint depth in Phase 8)"
+revision_policy: "Correction/amended filings supersede prior disclosures"
+publication_lag: "~45–90 days after period-end"
+units: "KRW (requires exact period-average FX to USD if converted)"
+valuation: "Reported K-IFRS statements"
+terms: "UNRESOLVED — Verify OpenDART Terms of Use before Phase 8"
+commercial_use_rights: "UNRESOLVED — Review OpenDART license terms"
+automated_access_rights: "Permitted via official OpenDART API with registered API key"
+local_retention_rights: "UNRESOLVED"
+redistribution_rights: "UNRESOLVED"
+attribution_requirements: "Cite FSS OpenDART"
+authentication_requirements: "Free registration required for OpenDART API key"
+api_key_requirements: "Required free key (env var: KR_DART_API_KEY)"
+rate_limits: "UNRESOLVED — Confirm daily call quota in Phase 8"
+contact: "https://opendart.fss.or.kr/"
+limitations: "Deferred module (Phase 8); Korean-language disclosures; K-IFRS segment definitions change across years"
+last_review_date: "2026-12-27"
+retirement_status: deferred
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Catalogue-only entry for deferred Phase 8 module. OpenDART Terms of Use must be reviewed before any live Phase 8 adapter."
+  decision_status: unresolved
+  unresolved_questions:
+    - "Deferred to Phase 8; verify OpenDART API terms and daily quotas."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public web access on dart.fss.or.kr." }
+    automated_access: { status: unresolved, note: "Official API exists; terms pending Phase 8 review." }
+    commercial_internal_research: { status: unresolved, note: "Pending Phase 8 terms review." }
+    local_storage: { status: unresolved, note: "Pending Phase 8 review." }
+    retention_of_raw_files: { status: unresolved, note: "Pending Phase 8 review." }
+    retention_of_derived_observations: { status: unresolved, note: "Pending Phase 8 review." }
+    reuse_in_internal_dashboard: { status: unresolved, note: "Pending Phase 8 review." }
+    exported_reports: { status: unresolved, note: "Pending Phase 8 review." }
+    internal_distribution: { status: unresolved, note: "Pending Phase 8 review." }
+    external_distribution: { status: denied, note: "External redistribution prohibited." }
+    attribution: { status: permitted, note: "Cite OpenDART / FSS." }
+    caching: { status: unresolved, note: "Pending Phase 8 review." }
+    backups: { status: unresolved, note: "Pending Phase 8 review." }
+    revision_history: { status: unresolved, note: "Pending Phase 8 review." }
+    api_use: { status: permitted, note: "Official OpenDART API." }
+    rate_limit_compliance: { status: unresolved, note: "Verify quota before Phase 8." }

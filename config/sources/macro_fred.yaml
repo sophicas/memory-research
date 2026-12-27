@@ -1,0 +1,62 @@
+source_id: macro_fred
+module: macro
+authority_tier: 2
+status: deferred
+schema_version: "1.0.0"
+expected_lag_days: 30
+
+publisher: "Federal Reserve Bank of St. Louis (FRED)"
+dataset: "FRED Macro & Semiconductor Industrial Production / PPI Series"
+url: "https://api.stlouisfed.org/fred/"
+access_method: "REST API (catalogue-only in V1; deferred to Phase 8)"
+reporter_coverage: "United States and selected global macro series"
+partner_coverage: "N/A (macro indicators)"
+product_coverage: "Macro demand context, semiconductor PPI, IP indices, interest rates"
+classification: "NAICS / FRED series IDs"
+frequency: "daily, monthly, quarterly, annual"
+historical_depth: "Multi-decade (varies by series)"
+revision_policy: "Vintages tracked via ALFRED where supported"
+publication_lag: "Series-dependent (days to weeks)"
+units: "Series-dependent (index, %, USD)"
+valuation: "N/A (macro series)"
+terms: "https://fred.stlouisfed.org/docs/api/terms_of_use.html"
+commercial_use_rights: "Series-dependent — verify individual series copyright status (some third-party series on FRED restrict commercial reuse)"
+automated_access_rights: "Permitted via official FRED API with free API key"
+local_retention_rights: "Verify per-series copyright flag before caching"
+redistribution_rights: "Restricted for third-party copyrighted series"
+attribution_requirements: "Cite FRED, Federal Reserve Bank of St. Louis, plus original series source"
+authentication_requirements: "Free registered API key required"
+api_key_requirements: "Required free key (env var: FRED_API_KEY)"
+rate_limits: "Published FRED API fair-use limits (verify before Phase 8)"
+contact: "https://fred.stlouisfed.org/"
+limitations: "Deferred module (Phase 8); not all FRED series are public domain (some carry third-party copyright restrictions)"
+last_review_date: "2026-12-27"
+retirement_status: deferred
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Catalogue-only entry for deferred Phase 8 module. Always check per-series copyright metadata in FRED API before storing or reusing third-party series."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Deferred to Phase 8; verify copyright flag for each selected semiconductor PPI/IP series."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public web access on fred.stlouisfed.org." }
+    automated_access: { status: permitted, note: "Official FRED API." }
+    commercial_internal_research: { status: restricted, note: "Public-domain U.S. gov series permitted; third-party series require checking copyright flag." }
+    local_storage: { status: restricted, note: "Verify per-series copyright flag." }
+    retention_of_raw_files: { status: unresolved, note: "Verify per-series terms in Phase 8." }
+    retention_of_derived_observations: { status: unresolved, note: "Verify per-series terms in Phase 8." }
+    reuse_in_internal_dashboard: { status: unresolved, note: "Deferred to Phase 8." }
+    exported_reports: { status: unresolved, note: "Deferred to Phase 8." }
+    internal_distribution: { status: unresolved, note: "Deferred to Phase 8." }
+    external_distribution: { status: denied, note: "External redistribution prohibited." }
+    attribution: { status: permitted, note: "Cite FRED and original series publisher." }
+    caching: { status: permitted, note: "Caching recommended." }
+    backups: { status: unresolved, note: "Pending Phase 8 series selection." }
+    revision_history: { status: permitted, note: "ALFRED vintages supported." }
+    api_use: { status: permitted, note: "Official FRED REST API." }
+    rate_limit_compliance: { status: permitted, note: "Respect published API rate limits." }

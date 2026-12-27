@@ -1,0 +1,62 @@
+source_id: policy_us_bis_export_controls
+module: policy
+authority_tier: 5
+status: deferred
+schema_version: "1.0.0"
+expected_lag_days: 7
+
+publisher: "U.S. Department of Commerce (Bureau of Industry and Security) / Federal Register"
+dataset: "Federal Register Export Control Rules, Entity List Updates & Semiconductor Policy Notices"
+url: "https://www.federalregister.gov/api/v1/"
+access_method: "REST API (catalogue-only in V1; deferred to Phase 8)"
+reporter_coverage: "United States (global extraterritorial semiconductor impact)"
+partner_coverage: "Restricted/covered jurisdictions and entities"
+product_coverage: "EAR / ECCNs covering advanced computing ICs, HBM, DRAM/NAND equipment"
+classification: "ECCN / EAR / CFR"
+frequency: "ad_hoc (event-driven daily publications)"
+historical_depth: "1994+ (Federal Register API)"
+revision_policy: "Interim final rules, corrections, and final rules published chronologically"
+publication_lag: "Same business day as official publication"
+units: "N/A (legal/policy documents)"
+valuation: "N/A"
+terms: "Public domain U.S. government publications (17 U.S.C. § 105)"
+commercial_use_rights: "Permitted (public domain federal publication)"
+automated_access_rights: "Permitted via official Federal Register API"
+local_retention_rights: "Permitted"
+redistribution_rights: "Permitted with citation (restricted by project policy)"
+attribution_requirements: "Cite Federal Register document number and publication date"
+authentication_requirements: "None required"
+api_key_requirements: "None"
+rate_limits: "UNRESOLVED — Use polite pacing"
+contact: "https://www.federalregister.gov/reader-aids"
+limitations: "Deferred module (Phase 8); legal interpretation requires human review (never automated legal advice)"
+last_review_date: "2026-12-27"
+retirement_status: deferred
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Catalogue-only entry for deferred Phase 8 Policy & Geopolitics module. Public-domain U.S. Federal Register notices."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Deferred to Phase 8; define ECCN/keyword tagging rules for semiconductor export controls."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public web access." }
+    automated_access: { status: permitted, note: "Official Federal Register API v1." }
+    commercial_internal_research: { status: permitted, note: "Public domain U.S. gov documents." }
+    local_storage: { status: permitted, note: "Permitted." }
+    retention_of_raw_files: { status: permitted, note: "Permitted." }
+    retention_of_derived_observations: { status: permitted, note: "Permitted." }
+    reuse_in_internal_dashboard: { status: permitted, note: "Deferred to Phase 8." }
+    exported_reports: { status: permitted, note: "Permitted with citation." }
+    internal_distribution: { status: permitted, note: "Permitted." }
+    external_distribution: { status: restricted, note: "Project policy prohibits external publication." }
+    attribution: { status: permitted, note: "Cite Federal Register document number." }
+    caching: { status: permitted, note: "Caching recommended." }
+    backups: { status: permitted, note: "Permitted." }
+    revision_history: { status: permitted, note: "Keep chronological amendments." }
+    api_use: { status: permitted, note: "Official federalregister.gov API." }
+    rate_limit_compliance: { status: unresolved, note: "Apply conservative pacing." }

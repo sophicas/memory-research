@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sophicas.local/memory-research/schemas/observation.schema.json",
+  "title": "Trade Observation (Native Layer — 36 Contractual Fields)",
+  "description": "Validates the 36 contractual fields of trade_observations_native (aligned with docs/03_data_dictionary.md) and enforces all 17 observation_status enum values on quality_status. Harmonizes fx_source null semantics (['ECB', 'BIS', null]).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reporter_name_native",
+    "reporter_code_native",
+    "partner_name_native",
+    "partner_code_native",
+    "flow_code",
+    "period_key",
+    "frequency",
+    "product_code_native",
+    "product_desc_native",
+    "classification_system",
+    "classification_revision",
+    "customs_regime",
+    "native_value",
+    "native_currency",
+    "source_usd_value",
+    "derived_usd_value",
+    "fx_rate_used",
+    "fx_source",
+    "fx_period",
+    "quantity_1",
+    "quantity_1_unit",
+    "quantity_2",
+    "valuation_basis",
+    "incoterm_basis",
+    "re_export_indicator",
+    "source_publisher",
+    "dataset_name",
+    "source_url",
+    "retrieval_ts_utc",
+    "publication_date",
+    "vintage_id",
+    "revision_status",
+    "licence_status",
+    "quality_status",
+    "validation_flags",
+    "notes_caveats"
+  ],
+  "properties": {
+    "observation_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional technical envelope primary key."
+    },
+    "source_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+$",
+      "description": "Optional technical envelope source catalogue identifier."
+    },
+    "dataset_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional technical envelope dataset identifier."
+    },
+    "quantity_2_unit": {
+      "type": ["string", "null"],
+      "description": "Optional technical envelope unit for quantity_2."
+    },
+    "is_complete_period": {
+      "type": ["boolean", "null"],
+      "description": "Optional technical envelope flag indicating whether period is complete."
+    },
+    "raw_artifact_id": {
+      "type": ["string", "null"],
+      "description": "Optional technical envelope pointer to raw artifact file."
+    },
+    "record_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "Optional SHA-256 hash of canonical native record."
+    },
+    "reporter_name_native": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reporter_code_native": {
+      "type": "string",
+      "minLength": 1
+    },
+    "partner_name_native": {
+      "type": "string",
+      "minLength": 1
+    },
+    "partner_code_native": {
+      "type": "string",
+      "minLength": 1
+    },
+    "flow_code": {
+      "type": "string",
+      "enum": ["export", "import", "re_export", "re_import", "unspecified"]
+    },
+    "period_key": {
+      "type": "string",
+      "pattern": "^[0-9]{4}(?:-(?:0[1-9]|1[0-2]))?$"
+    },
+    "frequency": {
+      "type": "string",
+      "enum": ["M", "A", "Q"]
+    },
+    "product_code_native": {
+      "type": "string",
+      "minLength": 1
+    },
+    "product_desc_native": {
+      "type": ["string", "null"]
+    },
+    "classification_system": {
+      "type": "string",
+      "enum": ["HS", "HSK", "CCC", "HTS10", "ScheduleB", "CN8", "JP_STAT", "GACC"]
+    },
+    "classification_revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "customs_regime": {
+      "type": ["string", "null"],
+      "enum": ["general", "special", "processing", "warehouse", "unspecified", null]
+    },
+    "native_value": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "native_currency": {
+      "type": ["string", "null"],
+      "pattern": "^(?:[A-Z]{3}|unknown)$"
+    },
+    "source_usd_value": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "derived_usd_value": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "fx_rate_used": {
+      "type": ["number", "null"],
+      "exclusiveMinimum": 0
+    },
+    "fx_source": {
+      "type": ["string", "null"],
+      "enum": ["ECB", "BIS", null],
+      "description": "Authoritative period-average FX source. Null when no FX conversion was performed (harmonized per Gate 0 review)."
+    },
+    "fx_period": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}(?:-(?:0[1-9]|1[0-2]))?$"
+    },
+    "quantity_1": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "quantity_1_unit": {
+      "type": ["string", "null"],
+      "enum": ["kg", "units", "pieces", "pairs", "unknown", null]
+    },
+    "quantity_2": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "valuation_basis": {
+      "type": "string",
+      "enum": ["customs_value", "statistical_value", "fob", "cif", "unknown"]
+    },
+    "incoterm_basis": {
+      "type": "string",
+      "enum": ["FOB", "CIF", "FAS", "mixed", "unknown"]
+    },
+    "re_export_indicator": {
+      "type": "string",
+      "enum": ["direct_only", "re_export_only", "includes_re_export", "unspecified"]
+    },
+    "source_publisher": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dataset_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_url": {
+      "type": "string",
+      "minLength": 1
+    },
+    "retrieval_ts_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "publication_date": {
+      "type": ["string", "null"],
+      "format": "date"
+    },
+    "vintage_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision_status": {
+      "type": "string",
+      "enum": ["initial", "revised", "provisional", "final", "withdrawn", "unknown"]
+    },
+    "licence_status": {
+      "type": "string",
+      "enum": ["permitted", "restricted", "ambiguous", "denied", "unresolved"]
+    },
+    "quality_status": {
+      "$ref": "#/$defs/observation_status"
+    },
+    "validation_flags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^VR-(?:0[1-9]|1[0-9]|2[0-1])$"
+      },
+      "uniqueItems": true
+    },
+    "notes_caveats": {
+      "type": ["string", "null"]
+    }
+  },
+  "$defs": {
+    "observation_status": {
+      "type": "string",
+      "description": "All 17 required observation_status enum states (docs/03_data_dictionary.md §1).",
+      "enum": [
+        "observed_positive",
+        "observed_true_zero",
+        "missing",
+        "unreported",
+        "confidential",
+        "blocked",
+        "source_error",
+        "incompatible_classification",
+        "incompatible_period",
+        "incompatible_product",
+        "incompatible_currency",
+        "incompatible_unit",
+        "estimated",
+        "forecast",
+        "stale",
+        "pending_review",
+        "rejected_update"
+      ]
+    }
+  }
+}

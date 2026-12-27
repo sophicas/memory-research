@@ -1,0 +1,62 @@
+source_id: policy_eu_eurlex_trade
+module: policy
+authority_tier: 5
+status: deferred
+schema_version: "1.0.0"
+expected_lag_days: 7
+
+publisher: "Publications Office of the European Union (EUR-Lex / DG Trade)"
+dataset: "EU Trade Policy, Dual-Use Export Controls & Chips Act Official Journal Notices"
+url: "https://eur-lex.europa.eu/"
+access_method: "Web / SPARQL / RSS (catalogue-only in V1; deferred to Phase 8)"
+reporter_coverage: "European Union"
+partner_coverage: "Global / regulated trade partners"
+product_coverage: "Dual-use Annex I regulations, trade defense, tariffs, EU Chips Act updates"
+classification: "CELEX / TARIC / CN"
+frequency: "ad_hoc (event-driven Official Journal publications)"
+historical_depth: "Multi-decade"
+revision_policy: "Consolidated legal acts and amending regulations"
+publication_lag: "Same day as Official Journal publication"
+units: "N/A (legal/policy documents)"
+valuation: "N/A"
+terms: "https://eur-lex.europa.eu/content/legal-notice/legal-notice.html"
+commercial_use_rights: "EU reuse decision generally allows reuse with attribution (check third-party exceptions)"
+automated_access_rights: "Permitted via official EUR-Lex web services / RSS"
+local_retention_rights: "Permitted with attribution"
+redistribution_rights: "Permitted with attribution (restricted by project policy)"
+attribution_requirements: "Cite Official Journal / CELEX number and source EUR-Lex"
+authentication_requirements: "None required for public web/RSS (web service may require registration)"
+api_key_requirements: "None for public RSS/web"
+rate_limits: "UNRESOLVED"
+contact: "https://eur-lex.europa.eu/content/help/contact.html"
+limitations: "Deferred module (Phase 8); legal interpretation requires human review"
+last_review_date: "2026-12-27"
+retirement_status: deferred
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Catalogue-only entry for deferred Phase 8 Policy & Geopolitics module. EU legal texts generally reusable with attribution under EUR-Lex legal notice."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Deferred to Phase 8; confirm exact RSS/SPARQL feeds for dual-use semiconductor items."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public web access." }
+    automated_access: { status: permitted, note: "Official RSS / EUR-Lex web service." }
+    commercial_internal_research: { status: permitted, note: "EU legal notice allows reuse with attribution." }
+    local_storage: { status: permitted, note: "Permitted." }
+    retention_of_raw_files: { status: permitted, note: "Permitted." }
+    retention_of_derived_observations: { status: permitted, note: "Permitted." }
+    reuse_in_internal_dashboard: { status: permitted, note: "Deferred to Phase 8." }
+    exported_reports: { status: permitted, note: "Permitted with CELEX citation." }
+    internal_distribution: { status: permitted, note: "Permitted." }
+    external_distribution: { status: restricted, note: "Project policy prohibits external publication." }
+    attribution: { status: permitted, note: "Cite EUR-Lex / CELEX." }
+    caching: { status: permitted, note: "Caching recommended." }
+    backups: { status: permitted, note: "Permitted." }
+    revision_history: { status: permitted, note: "Track amending regulations." }
+    api_use: { status: permitted, note: "Official EUR-Lex web services / RSS." }
+    rate_limit_compliance: { status: unresolved, note: "Apply conservative pacing." }

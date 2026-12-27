@@ -11,12 +11,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # Build patterns carefully so this test module never matches its own literals.
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github_classic_token", re.compile(r"\bgh" + r"p_[A-Za-z0-9]{20,}\b")),
+    ("github_oauth_token", re.compile(r"\bgh" + r"o_[A-Za-z0-9]{20,}\b")),
     ("github_fine_grained_token", re.compile(r"\bgithub_" + r"pat_[A-Za-z0-9_]{22,}\b")),
     ("openai_api_key", re.compile(r"\bsk" + r"-(?:proj-)?[A-Za-z0-9_-]{20,}\b")),
     ("aws_access_key", re.compile(r"\bAK" + r"IA[0-9A-Z]{16}\b")),
+    ("aws_temp_access_key", re.compile(r"\bAS" + r"IA[0-9A-Z]{16}\b")),
+    ("google_api_key", re.compile(r"\bAI" + r"za[0-9A-Za-z_-]{35}\b")),
     (
         "private_key_header",
-        re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE" + r" KEY-----"),
+        re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE" + r" KEY-----"),
     ),
     (
         "bearer_token_literal",
@@ -139,17 +142,25 @@ def test_gitignore_data_backups_and_frontend_dist_rules() -> None:
 def test_scanner_detects_synthetic_secrets() -> None:
     """Scanner helpers must catch synthetic secret strings constructed at runtime."""
     fake_gh = "gh" + "p_" + "A" * 36
+    fake_gho = "gh" + "o_" + "D" * 36
     fake_pat = "github_" + "pat_" + "1234567890_" + "B" * 20
     fake_sk = "sk" + "-proj-" + "C" * 32
     fake_aws = "AK" + "IA" + "0123456789ABCDEF"
+    fake_aws_temp = "AS" + "IA" + "0123456789ABCDEF"
+    fake_google = "AI" + "za" + "E" * 35
     fake_pem = "-----BEGIN RSA PRIVATE" + " KEY-----"
+    fake_enc_pem = "-----BEGIN ENCRYPTED PRIVATE" + " KEY-----"
     fake_bearer = "Bearer " + "d" * 30
 
     assert "github_classic_token" in scan_text_for_secrets(fake_gh)
+    assert "github_oauth_token" in scan_text_for_secrets(fake_gho)
     assert "github_fine_grained_token" in scan_text_for_secrets(fake_pat)
     assert "openai_api_key" in scan_text_for_secrets(fake_sk)
     assert "aws_access_key" in scan_text_for_secrets(fake_aws)
+    assert "aws_temp_access_key" in scan_text_for_secrets(fake_aws_temp)
+    assert "google_api_key" in scan_text_for_secrets(fake_google)
     assert "private_key_header" in scan_text_for_secrets(fake_pem)
+    assert "private_key_header" in scan_text_for_secrets(fake_enc_pem)
     assert "bearer_token_literal" in scan_text_for_secrets(fake_bearer)
     assert scan_text_for_secrets("clean research note without credentials") == []
     assert parse_env_example_violations("UN_COMTRADE_API_KEY=\nAPP_PORT=8000\n") == []

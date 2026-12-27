@@ -1,0 +1,29 @@
+mapping_version: "1.0.0"
+status: draft_pending_gate_1
+description: >
+  Separate current-boundary mapping table for historical or split/merged customs territories
+  (e.g., EU-28 to EU-27 post-Brexit). Never silently remap country codes (VR-20).
+
+mappings:
+  - source_entity_id: EU_28
+    target_entity_ids: [EU_AGG, GBR]
+    mapping_version: "1.0.0"
+    date_validity:
+      valid_from: "2013-07-01"
+      valid_to: "2020-01-31"
+    method: "flag_structural_break_do_not_split"
+    many_to_many_handling: "One-to-two historical aggregate break; keep EU-28 pre-2020-02 series separate from EU-27 post-2020-01. Never allocate historically without official data."
+    reviewer: null
+    approval_date: null
+    confidence: "exact_date_break"
+  - source_entity_id: EU_AGG
+    target_entity_ids: [EU_AGG]
+    mapping_version: "1.0.0"
+    date_validity:
+      valid_from: "2020-02-01"
+      valid_to: null
+    method: "identity_current_boundary"
+    many_to_many_handling: "1:1 EU-27 aggregate; never combine with individual EU member states."
+    reviewer: null
+    approval_date: null
+    confidence: "high"

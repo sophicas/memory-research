@@ -1,0 +1,80 @@
+app_version: "0.1.0"
+environment: "local"
+
+gate_status:
+  live_ingestion_enabled: false
+  gate_1_approved: false
+  approved_by: null
+  approval_date: null
+  note: "Hard stop at Gate 1: zero live trade, X, or RSS API calls until maintainer sign-off."
+
+server:
+  host: "127.0.0.1"
+  port: 8000
+  external_publication_allowed: false
+
+retention:
+  raw_months: 24
+  snapshots_keep: 12
+  disk_warning_cap_gb: 10
+  backups_keep: 5
+  backups_dir: "backups"
+  auto_backup_before_promotion: true
+
+validation_thresholds:
+  annual_vs_months_pct: 5.0
+  annual_vs_months_formula: "sym_pct_diff"
+  annual_vs_months_formula_expr: "200 * (sum_months - annual) / (|sum_months| + |annual|)"
+  mirror_discrepancy_pct: 10.0
+  extreme_mom_pct: 50.0
+  extreme_yoy_pct: 100.0
+  extreme_min_value_usd: 1000000
+  stale_lag_grace_days: 15
+
+landing_defaults:
+  default_period_mode: "latest_complete_monthly"
+  allow_toggle_to: "latest_complete_annual"
+  source_tie_breaker:
+    - "publication_recency"
+    - "authority_tier"
+  re_export_policy:
+    exclude_from_headline: true
+    allow_opt_in_toggle: true
+    badge_unspecified_regime: true
+
+guards:
+  unit_value:
+    suppress_when_qty_missing: true
+    suppress_when_qty_non_positive: true
+    suppress_when_unit_differs: true
+    never_convert_kg_and_pieces: true
+  missing_fx:
+    allow_carry_forward: false
+    status_when_missing: "incompatible_currency"
+  mirror:
+    strict_8_key_join: true
+    adjust_fob_cif: false
+    formula: "sym_pct_diff"
+
+display_precision:
+  usd_decimals: 0
+  usd_millions_decimals: 1
+  percent_decimals: 1
+  hhi_decimals: 0
+  unit_value_decimals: 2
+
+history:
+  target_start_year: 2017
+  hs2022_comparable_from_year: 2022
+  separate_pre_break_series: true
+
+paths:
+  data_dir: "data"
+  backups_dir: "backups"
+  schemas_dir: "schemas"
+  sources_dir: "config/sources"
+  qualitative_sources_dir: "config/sources/qualitative"
+  taxonomy_dir: "config/taxonomy"
+  geography_dir: "config/geography"
+  geo_assets_dir: "assets/geo"
+  frontend_dist_dir: "frontend/dist"

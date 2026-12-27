@@ -1,0 +1,74 @@
+source_id: qual_x_api_v2
+module: qualitative
+authority_tier: 7
+status: blocked
+schema_version: "1.0.0"
+
+source_tier: qualitative_lead
+access_channel: x_api_v2
+tag: UNVERIFIED_LEAD
+tos_allows_automation: false
+tos_allows_local_retention: false
+strict_ui_isolation: true
+never_mix_with_numeric_totals: true
+approval_status: blocked
+# Named X expert handles MUST remain strictly blank until maintainer populates and approves them.
+handles: []
+
+publisher: "X Corp. (Official X API v2)"
+dataset: "Selected Semiconductor & Memory Industry Expert Commentary (BLOCKED)"
+url: "https://developer.x.com/en/docs/x-api"
+access_method: "Official X API v2 (BLOCKED — awaiting paid tier approval and X_BEARER_TOKEN in .env)"
+reporter_coverage: "N/A (social commentary)"
+partner_coverage: "N/A (social commentary)"
+product_coverage: "Qualitative commentary / unverified leads on memory/HBM/DRAM/NAND"
+classification: "N/A (unstructured commentary)"
+frequency: "real_time / ad_hoc"
+historical_depth: "Tier-dependent (no access currently approved)"
+revision_policy: "Posts may be edited or deleted (deletion compliance required under X Developer Agreement)"
+publication_lag: "Real-time"
+units: "N/A (text leads only)"
+valuation: "N/A"
+terms: "https://developer.x.com/en/developer-terms/agreement-and-policy"
+commercial_use_rights: "Restricted — Subject to X Developer Agreement & paid API tier"
+automated_access_rights: "BLOCKED — No unofficial scraping permitted; requires paid X API v2 tier approval"
+local_retention_rights: "Restricted — X Developer Agreement limits offline storage/redistribution and requires deletion sync"
+redistribution_rights: "Denied — Cannot redistribute tweet content outside permitted API terms"
+attribution_requirements: "If approved later, retain post URL, author handle, timestamp, and UNVERIFIED_LEAD tag"
+authentication_requirements: "Paid X Developer account + OAuth2 Bearer Token"
+api_key_requirements: "Required paid key (env var: X_BEARER_TOKEN — NOT provisioned; source BLOCKED)"
+rate_limits: "Tier-dependent (not applicable while blocked)"
+contact: "https://developer.x.com/"
+limitations: "BLOCKED awaiting paid tier budget approval, X_BEARER_TOKEN, and maintainer-approved handle list. Never treat X posts as authoritative trade statistics or mix into numeric totals."
+last_review_date: "2026-12-27"
+retirement_status: blocked
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "X API v2 is BLOCKED pending: (1) maintainer approval of paid API tier, (2) provisioning of X_BEARER_TOKEN in local .env, (3) maintainer populating and approving named handles, and (4) legal review of X Developer Agreement retention/deletion clauses."
+  decision_status: denied
+  unresolved_questions:
+    - "Maintainer decision required on whether to fund a paid X API v2 tier."
+    - "Maintainer must supply and approve the exact list of named expert handles (currently blank)."
+    - "Verify X Developer Agreement retention and post-deletion compliance obligations."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: restricted, note: "Manual browsing only; no automated scraping." }
+    automated_access: { status: denied, note: "BLOCKED pending paid tier approval and X_BEARER_TOKEN." }
+    commercial_internal_research: { status: denied, note: "BLOCKED pending paid tier and Developer Agreement review." }
+    local_storage: { status: denied, note: "Restricted by X Developer Agreement; blocked." }
+    retention_of_raw_files: { status: denied, note: "Blocked pending deletion-compliance design." }
+    retention_of_derived_observations: { status: not_applicable, note: "Never enter numeric trade totals." }
+    reuse_in_internal_dashboard: { status: denied, note: "Blocked until approved; strictly isolated qualitative panel only." }
+    exported_reports: { status: denied, note: "Blocked pending approval." }
+    internal_distribution: { status: denied, note: "Blocked pending approval." }
+    external_distribution: { status: denied, note: "Strictly prohibited." }
+    attribution: { status: not_applicable, note: "Source blocked." }
+    caching: { status: denied, note: "Source blocked." }
+    backups: { status: denied, note: "Source blocked." }
+    revision_history: { status: denied, note: "Deletion compliance required before any retention." }
+    api_use: { status: denied, note: "Requires paid tier and X_BEARER_TOKEN." }
+    rate_limit_compliance: { status: not_applicable, note: "Source blocked." }

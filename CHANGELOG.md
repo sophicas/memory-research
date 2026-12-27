@@ -8,7 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Planned
-- Phase 1: JSON Schemas (`schemas/*.schema.json`), all-module source catalogues (`config/sources/`), rights/rejected logs (`docs/06`–`07`), HS 2022 product taxonomy + concordances, geography model, Natural Earth `1:50m` provenance, `config/modules/deferred_modules.yaml`, and `config/app.yaml`.
+- Phase 2 (gated on maintainer Gate 1 sign-off): Bounded smoke tests and adapters for approved trade/FX/RSS sources.
+
+## [0.2.0-phase1] - 2026-12-27
+
+### Added
+- 5 Draft 2020-12 JSON Schemas in `schemas/`: `observation.schema.json` (36 fields + 17 statuses + harmonized `fx_source` null semantics), `source_catalog.schema.json` (27 catalogue fields + 16 rights items), `rights_checklist.schema.json` (16 items), `qualitative_source.schema.json` (strict isolation + blank unapproved X handles), and `snapshot_manifest.schema.json`.
+- All-module source catalogues in `config/sources/` (9 trade, 2 FX, 4 filings, 1 blocked prices placeholder, 2 macro, 2 policy) and `config/sources/qualitative/` (SIA, WSTS, SEMI, OECD, plus `blocked` X API v2 with `handles: []`).
+- Governance logs: `docs/06_rights_decision_log.md` (pending Gate 1 sign-off) and `docs/07_rejected_sources_log.md` (including Moneyrecipe as unverified discovery lead).
+- HS 2022 product taxonomy (`config/taxonomy/product_taxonomy_v1.yaml`) keeping SSD `852351` strictly separate from Memory IC `854232`, and 9-field provenance concordance (`concordance_hs2022_national.csv`) with `UNRESOLVED` slots for unverified national sub-codes.
+- Geography model (`config/geography/entities.yaml`, `groups.yaml`, `boundary_map.yaml`) covering all 12 entity categories, EU aggregate vs members guard, and HK/MO/TW/SG explicit separation.
+- Natural Earth `1:50m` Admin-0 Countries GeoJSON (`assets/geo/ne_50m_admin_0_countries.geojson`, public domain) with SHA-256 provenance record (`assets/geo/PROVENANCE.md`).
+- App config (`config/app.yaml` with locked thresholds, retention caps, `live_ingestion_enabled: false`, `gate_1_approved: false`, pinned `VR-17` formula `sym_pct_diff`), `config/fx/fx_conventions.yaml`, and `config/modules/deferred_modules.yaml`.
+- Automated validation suites `tests/test_schemas.py` and `tests/test_configs.py`, plus hardened secret scanner patterns in `tests/test_security_secrets.py`.
+
+### Security
+- **Hard stop at Gate 1:** Zero live trade, X, or RSS API calls performed. Only public-domain Natural Earth `1:50m` map vector asset was downloaded.
 
 ## [0.1.0-phase0] - 2026-12-27
 

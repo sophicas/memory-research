@@ -1,0 +1,62 @@
+source_id: filings_jp_edinet
+module: filings
+authority_tier: 3
+status: deferred
+schema_version: "1.0.0"
+expected_lag_days: 90
+
+publisher: "Financial Services Agency (FSA), Japan"
+dataset: "EDINET Electronic Disclosure System (API v2)"
+url: "https://disclosure2.edinet-fsa.go.jp/"
+access_method: "REST API (catalogue-only in V1; deferred to Phase 8)"
+reporter_coverage: "Japan-listed memory/semiconductor firms (e.g., Kioxia context, equipment/material peers)"
+partner_coverage: "N/A (company filings)"
+product_coverage: "Annual/quarterly securities reports, XBRL financial statements"
+classification: "J-GAAP / IFRS"
+frequency: "quarterly, annual, event-driven"
+historical_depth: "UNRESOLVED (API document retention window limited; verify in Phase 8)"
+revision_policy: "Corrected securities reports supersede prior versions"
+publication_lag: "~45–90 days after fiscal period-end"
+units: "JPY (million JPY)"
+valuation: "Reported financial statements"
+terms: "UNRESOLVED — Verify EDINET API v2 Terms of Use"
+commercial_use_rights: "UNRESOLVED"
+automated_access_rights: "Permitted via official EDINET API v2 with subscription key"
+local_retention_rights: "UNRESOLVED"
+redistribution_rights: "UNRESOLVED"
+attribution_requirements: "Cite FSA Japan EDINET"
+authentication_requirements: "API v2 requires registered subscription key"
+api_key_requirements: "Required free key (env var: JP_EDINET_API_KEY)"
+rate_limits: "UNRESOLVED"
+contact: "UNRESOLVED — See edinet-fsa.go.jp"
+limitations: "Deferred module (Phase 8); Japanese-language disclosures; March fiscal year-end common in Japan"
+last_review_date: "2026-12-27"
+retirement_status: deferred
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Catalogue-only entry for deferred Phase 8 module. Verify EDINET API v2 terms before use."
+  decision_status: unresolved
+  unresolved_questions:
+    - "Deferred to Phase 8; confirm EDINET API v2 retention window and terms."
+  reviewer: null
+  review_date: "2026-12-27"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public web access." }
+    automated_access: { status: unresolved, note: "Official API v2 exists; verify terms." }
+    commercial_internal_research: { status: unresolved, note: "Pending Phase 8 review." }
+    local_storage: { status: unresolved, note: "Pending Phase 8 review." }
+    retention_of_raw_files: { status: unresolved, note: "Pending Phase 8 review." }
+    retention_of_derived_observations: { status: unresolved, note: "Pending Phase 8 review." }
+    reuse_in_internal_dashboard: { status: unresolved, note: "Pending Phase 8 review." }
+    exported_reports: { status: unresolved, note: "Pending Phase 8 review." }
+    internal_distribution: { status: unresolved, note: "Pending Phase 8 review." }
+    external_distribution: { status: denied, note: "External redistribution prohibited." }
+    attribution: { status: permitted, note: "Cite FSA Japan EDINET." }
+    caching: { status: unresolved, note: "Pending Phase 8 review." }
+    backups: { status: unresolved, note: "Pending Phase 8 review." }
+    revision_history: { status: unresolved, note: "Pending Phase 8 review." }
+    api_use: { status: permitted, note: "Official EDINET API v2." }
+    rate_limit_compliance: { status: unresolved, note: "Pending Phase 8 review." }
