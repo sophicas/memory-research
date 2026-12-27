@@ -13,6 +13,10 @@ strict_ui_isolation: true
 never_mix_with_numeric_totals: true
 approval_status: blocked
 # Named X expert handles MUST remain strictly blank until maintainer populates and approves them.
+# Verified candidate handles from 2026-12-28 research review (NOT enabled):
+#   @dylan522p (Dylan Patel), @SemiAnalysis_ (SemiAnalysis), @IanCutress (Dr. Ian Cutress),
+#   @asianometry (Jon Y / Asianometry), @mingchikuo (Ming-Chi Kuo)
+# Do NOT add unverified handles (Jim Handy, Doug O'Laughlin, Dan Nystedt) until manually confirmed.
 handles: []
 
 publisher: "X Corp. (Official X API v2)"

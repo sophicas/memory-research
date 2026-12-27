@@ -20,29 +20,28 @@ publication_lag: "~45–60 days after reference month"
 units: "EUR (native), net mass (kg), supplementary units where applicable"
 valuation: "FOB-type exports / CIF-type imports (intra-EU dispatch/arrival rules differ)"
 terms: "https://ec.europa.eu/eurostat/help/copyright-notice"
-commercial_use_rights: "Eurostat generally permits reuse (including commercial) under CC BY 4.0 / EC reuse policy with exceptions noted"
-automated_access_rights: "Permitted via official Eurostat API / Comext bulk download"
-local_retention_rights: "Permitted under EC reuse notice with attribution"
-redistribution_rights: "Permitted with attribution; verify third-party exceptions"
-attribution_requirements: "Cite Eurostat (source dataset ID and extraction date)"
+commercial_use_rights: "Permitted under CC BY 4.0 EXCEPT commercial reuse barred for: (1) non-EU/EFTA/candidate data, (2) LI/CH declaring trade (1995+), (3) Austria CN8 declaring trade. Non-commercial unrestricted."
+automated_access_rights: "Permitted via official Eurostat SDMX REST API (1 request at a time; use bulk for large pulls)"
+local_retention_rights: "Permitted under EC reuse notice with attribution (no 24-month deletion rule)"
+redistribution_rights: "Permitted with attribution + edits notice + non-responsibility disclaimer (external distribution banned by project policy)"
+attribution_requirements: "Source: [DOI/datacode], [access date]; declare edits + non-responsibility disclaimer"
 authentication_requirements: "None required for public Comext API / bulk files"
 api_key_requirements: "None"
-rate_limits: "UNRESOLVED — Confirm official Eurostat API fair-use/concurrency guidance"
-contact: "https://ec.europa.eu/eurostat/help/support"
-limitations: "Values in EUR (requires exact ECB/BIS period-average FX to USD); EU aggregate must NEVER be summed with member states; UK exit break (2020-01-31)"
-last_review_date: "2026-12-27"
+rate_limits: "<500k cells sync; 500k–5M cells async; >5M cells HTTP 413 EXTRACTION_TOO_BIG (1 request at a time)"
+contact: "https://ec.europa.eu/eurostat/web/user-guides/data-browser/api-data-access/api-detailed-guidelines/asynchronous-api"
+limitations: "Values in EUR (requires exact ECB/BIS period-average FX to USD); EU aggregate must NEVER be summed with member states; UK exit break (2020-01-31); 3 commercial-reuse exceptions noted above"
+last_review_date: "2026-12-28"
 retirement_status: candidate
 
 rights_checklist:
   schema_version: "1.0.0"
   project_usage_classification: personal_non_commercial_research
-  source_terms_note: "Eurostat data generally follows European Commission open reuse policy (CC BY 4.0 with specified third-party exceptions). Confirm DS-045409 has no third-party restrictions before Gate 1 approval."
+  source_terms_note: "DS-045409 confirmed active (HTTP 200). Personal non-commercial reuse permitted without restriction; 3 commercial-reuse exceptions logged. Gate 1 status: APPROVE (awaiting maintainer sign-off)."
   decision_status: pending_review
   unresolved_questions:
-    - "Confirm exact Comext dataset identifier (DS-045409 vs successor) has no third-party copyright exceptions."
-    - "Verify API concurrency and fair-use limits for automated downloads."
+    - "Exact publication lag for DS-045409 remains UNVERIFIED (confirm in Phase 2)."
   reviewer: null
-  review_date: "2026-12-27"
+  review_date: "2026-12-28"
   approval_date: null
   items:
     one_off_manual_access:

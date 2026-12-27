@@ -6,43 +6,42 @@ schema_version: "1.0.0"
 expected_lag_days: 30
 
 publisher: "Singapore Department of Statistics (SingStat) / Enterprise Singapore"
-dataset: "Merchandise Trade (Domestic Exports, Re-Exports & Imports via SingStat Table Builder)"
-url: "https://tablebuilder.singstat.gov.sg/"
-access_method: "REST API (SingStat Table Builder API) and bulk CSV/JSON download"
+dataset: "Detailed Merchandise Trade (T010001 Value / T010002 Qty — AHTN 2022 HS6/HS8, Domestic Exports vs Re-Exports)"
+url: "https://tablebuilder.singstat.gov.sg/view-api/for-developers"
+access_method: "REST API (SingStat Table Builder Developer API; cursor pagination)"
 reporter_coverage: "Singapore (explicitly separate from Malaysia/ASEAN aggregate)"
-partner_coverage: "Major trading partners (verify HS-level partner granularity)"
-product_coverage: "HS / SITC integrated circuit series (verify HS 854232 / 852351 availability vs headline aggregates)"
-classification: "HS / SITC (verify exact Table Builder code granularity)"
+partner_coverage: "Global trading partners"
+product_coverage: "hs6Products / hs8Products (AHTN 2022) covering 854232 and 852351"
+classification: "AHTN 2022 (HS6 / HS8) with explicit DOMESTIC EXPORTS vs RE-EXPORTS split"
 frequency: "monthly, annual"
 historical_depth: "2017+ targeted"
 revision_policy: "Revised per SingStat release calendar"
-publication_lag: "~17–30 days after reference month"
-units: "SGD (thousand/million SGD — verify exact table unit)"
+publication_lag: "UNVERIFIED (typically ~17–30 days after reference month)"
+units: "SGD (verify exact table unit scaling in Phase 2)"
 valuation: "FOB (exports / re-exports) / CIF (imports)"
-terms: "https://www.singstat.gov.sg/terms-of-use"
-commercial_use_rights: "UNRESOLVED — Verify Singapore Open Data Licence (allows broad reuse including commercial with attribution) vs Table Builder terms"
-automated_access_rights: "Permitted via official SingStat Table Builder API"
-local_retention_rights: "UNRESOLVED — Confirm Singapore Open Data Licence applicability to each table"
-redistribution_rights: "UNRESOLVED — Verify attribution & share-alike/exception clauses"
-attribution_requirements: "Cite Singapore Department of Statistics (SingStat)"
+terms: "https://data.gov.sg/open-data-licence (Singapore ODL v1.0 prevails over https://www.singstat.gov.sg/terms-of-use)"
+commercial_use_rights: "Permitted (commercial & non-commercial) — Singapore ODL v1.0 grants worldwide, perpetual, royalty-free license"
+automated_access_rights: "Permitted via official SingStat Table Builder REST API"
+local_retention_rights: "Permitted — perpetual retention allowed under ODL v1.0"
+redistribution_rights: "Permitted with conspicuous source notice + latest ODL link + non-endorsement + indemnity (external distribution banned by project policy)"
+attribution_requirements: "Conspicuous notice citing SingStat + link to latest Singapore ODL v1.0; non-endorsement"
 authentication_requirements: "None required for public Table Builder API"
 api_key_requirements: "None"
-rate_limits: "UNRESOLVED — Confirm official API fair-use limits"
+rate_limits: "100 calls/min per IP; 5,000 rows/call via cursor (isMore / nextCursor; timeFilter required)"
 contact: "https://www.singstat.gov.sg/contact-us"
-limitations: "Major re-export / entrepôt hub — ALWAYS keep domestic exports and re-exports strictly separate; SGD requires exact ECB/BIS period-average FX to USD; small economy may need table fallback on world map"
-last_review_date: "2026-12-27"
+limitations: "Major re-export / entrepôt hub — ALWAYS keep DOMESTIC EXPORTS and RE-EXPORTS strictly separate; SGD requires exact ECB/BIS period-average FX to USD; small economy may need table fallback on world map"
+last_review_date: "2026-12-28"
 retirement_status: candidate
 
 rights_checklist:
   schema_version: "1.0.0"
   project_usage_classification: personal_non_commercial_research
-  source_terms_note: "Singapore Open Data Licence generally supports broad reuse with attribution; verify specific SingStat Table Builder table terms before Gate 1 approval."
+  source_terms_note: "Singapore Open Data Licence v1.0 verified (worldwide, perpetual, commercial & non-commercial). Gate 1 status: APPROVE (awaiting maintainer sign-off)."
   decision_status: pending_review
   unresolved_questions:
-    - "Confirm exact Table Builder resource IDs providing HS 854232 and HS 852351 (domestic exports vs re-exports)."
-    - "Verify API rate limits and exact SGD unit scaling."
+    - "Confirm exact publication lag and SGD scaling unit for T010001/T010002 in Phase 2 smoke check."
   reviewer: null
-  review_date: "2026-12-27"
+  review_date: "2026-12-28"
   approval_date: null
   items:
     one_off_manual_access:
