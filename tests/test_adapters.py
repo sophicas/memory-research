@@ -633,8 +633,6 @@ def test_eurostat_comext_json_stat_parsing() -> None:
 def test_national_trade_stubs_are_registered_and_guard_live_fetches() -> None:
     registry = build_default_registry()
     stub_expectations = [
-        ("trade_kr_customs", KoreaCustomsAdapter, NotImplementedError),
-        ("trade_jp_estat", JapanEStatAdapter, NotImplementedError),
         ("trade_tw_customs", TaiwanCustomsAdapter, NotImplementedError),
         ("trade_cn_gacc", ChinaGACCAdapter, BlockedSourceError),
         ("trade_hk_csd", HongKongCensusAdapter, NotImplementedError),

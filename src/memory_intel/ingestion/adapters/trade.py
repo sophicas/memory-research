@@ -9,6 +9,7 @@ from typing import Any
 
 from memory_intel.ingestion.base import BaseSourceAdapter, FetchResult, utc_now_rfc3339
 from memory_intel.ingestion.errors import AdapterFetchError, BlockedSourceError
+from memory_intel.ingestion.xml_utils import safe_parse_xml
 
 
 def _parse_json_bytes(source_id: str, raw_bytes: bytes) -> Any:
@@ -407,24 +408,269 @@ class _PendingTradeAdapterStub(BaseSourceAdapter):
         raise AdapterFetchError(self.config.source_id, "Unsupported fixture payload structure")
 
 
-class KoreaCustomsAdapter(_PendingTradeAdapterStub):
-    """Korea Customs / data.go.kr dataset 15100475 (requires free DATA_GO_KR_SERVICE_KEY; EXACT USD)."""
+def _parse_yymm(value: str, field_name: str) -> tuple[int, int]:
+    s = str(value).strip()
+    if len(s) != 6 or not s.isdigit():
+        raise ValueError(f"{field_name} must be YYYYMM format, got {value!r}")
+    year, month = int(s[:4]), int(s[4:])
+    if not 1 <= month <= 12:
+        raise ValueError(f"{field_name} month must be 01..12, got {value!r}")
+    return year, month
+
+
+def _parse_optional_number(raw: Any) -> float | None:
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text or text.lower() in {"-", "--", "...", "x", "na", "n.a.", "nil", "null"}:
+        return None
+    try:
+        return float(text.replace(",", ""))
+    except ValueError:
+        return None
+
+
+class KoreaCustomsAdapter(BaseSourceAdapter):
+    """Korea Customs Service / data.go.kr dataset 15100475 OpenAPI adapter.
+
+    Endpoint: ``https://apis.data.go.kr/1220000/nitemtrade/getNitemtradeList``
+    Requires free ``DATA_GO_KR_SERVICE_KEY`` in local ``.env``.
+
+    CRITICAL: Monetary values (``expDlr``, ``impDlr``, ``balPayments``) are
+    **EXACT USD** (달러), NOT thousand USD. Do NOT multiply by 1,000.
+    """
 
     source_id = "trade_kr_customs"
-    requires_api_key_env = "DATA_GO_KR_SERVICE_KEY"
+    base_url = "https://apis.data.go.kr/1220000/nitemtrade/getNitemtradeList"
     default_ext = "xml"
-    auth_status_note = "Required free service key (env var: DATA_GO_KR_SERVICE_KEY)"
-    format_status_note = "OpenAPI XML (dataset 15100475 getNitemtradeList; HSK 10-digit; EXACT USD, NOT thousand USD)"
+
+    def build_request(
+        self,
+        *,
+        strt_yymm: str,
+        end_yymm: str,
+        hs_sgmt: str | None = None,
+        cnty_cd: str | None = None,
+    ) -> tuple[str, dict[str, str], dict[str, str]]:
+        y1, m1 = _parse_yymm(strt_yymm, "strt_yymm")
+        y2, m2 = _parse_yymm(end_yymm, "end_yymm")
+        months = (y2 - y1) * 12 + (m2 - m1) + 1
+        if months < 1:
+            raise ValueError(f"end_yymm ({end_yymm}) must be >= strt_yymm ({strt_yymm})")
+        if months > 12:
+            raise ValueError(
+                f"data.go.kr dataset 15100475 limits queries to max 12 months per call (got {months})."
+            )
+        service_key = self._get_env("DATA_GO_KR_SERVICE_KEY")
+        if not service_key:
+            raise BlockedSourceError(
+                self.config.source_id,
+                "Missing required DATA_GO_KR_SERVICE_KEY in local environment/.env.",
+            )
+        params: dict[str, str] = {
+            "serviceKey": service_key,
+            "strtYymm": strt_yymm,
+            "endYymm": end_yymm,
+        }
+        if hs_sgmt:
+            params["hsSgn"] = hs_sgmt.strip()
+        if cnty_cd:
+            params["cntyCd"] = cnty_cd.strip().upper()
+        return self.base_url, params, {"Accept": "application/xml"}
+
+    def fetch(
+        self,
+        vintage: str,
+        *,
+        strt_yymm: str,
+        end_yymm: str,
+        hs_sgmt: str | None = None,
+        cnty_cd: str | None = None,
+        **kwargs: Any,
+    ) -> FetchResult:
+        url, params, headers = self.build_request(
+            strt_yymm=strt_yymm,
+            end_yymm=end_yymm,
+            hs_sgmt=hs_sgmt,
+            cnty_cd=cnty_cd,
+        )
+        response = self._http_get(url, params=params, headers=headers)
+        records = self.parse(response.content)
+        return FetchResult(
+            source_id=self.config.source_id,
+            vintage=vintage,
+            url=url,
+            params={k: ("***REDACTED***" if k == "serviceKey" else v) for k, v in params.items()},
+            http_status=response.status_code,
+            content_type=response.headers.get("Content-Type"),
+            body=response.content,
+            retrieved_at=utc_now_rfc3339(),
+            is_synthetic=self.is_mocked_or_synthetic,
+            records=records,
+        )
+
+    def parse(self, raw_bytes: bytes, **kwargs: Any) -> list[dict[str, Any]]:
+        text = raw_bytes.decode("utf-8-sig").lstrip()
+        root = safe_parse_xml(text, source_id=self.config.source_id, context="Korea Customs XML")
+
+        header = root.find(".//header")
+        if header is not None:
+            result_code = (header.findtext("resultCode") or "").strip()
+            result_msg = (header.findtext("resultMsg") or "").strip()
+            if result_code and result_code not in {"00", "000"}:
+                raise AdapterFetchError(
+                    self.config.source_id,
+                    f"data.go.kr error {result_code}: {result_msg}",
+                )
+
+        records: list[dict[str, Any]] = []
+        for item in root.findall(".//item"):
+            records.append(
+                {
+                    "source_id": self.config.source_id,
+                    "reporter": "KOR",
+                    "period_native": (item.findtext("year") or "").strip(),
+                    "hs_code": (item.findtext("hsCd") or "").strip(),
+                    "product_desc_native": (item.findtext("statKor") or "").strip(),
+                    "partner_code_native": (item.findtext("statCd") or "").strip(),
+                    "partner_name_native": (item.findtext("statCdCntnKor1") or "").strip(),
+                    "exp_usd": _parse_optional_number(item.findtext("expDlr")),
+                    "exp_wgt_kg": _parse_optional_number(item.findtext("expWgt")),
+                    "imp_usd": _parse_optional_number(item.findtext("impDlr")),
+                    "imp_wgt_kg": _parse_optional_number(item.findtext("impWgt")),
+                    "bal_payments_usd": _parse_optional_number(item.findtext("balPayments")),
+                    "currency": "USD",
+                    "value_unit": "exact_usd",
+                    "weight_unit": "kg",
+                }
+            )
+        return records
 
 
-class JapanEStatAdapter(_PendingTradeAdapterStub):
-    """Japan e-Stat / Trade Statistics stub (requires free JAPAN_ESTAT_APP_ID)."""
+class JapanEStatAdapter(BaseSourceAdapter):
+    """Japan e-Stat REST API v3.0 adapter.
+
+    Requires free ``JAPAN_ESTAT_APP_ID`` in local ``.env``. Supports
+    ``startPosition`` / ``NEXT_KEY`` pagination up to 100,000 rows per call.
+    Note: 9-digit 品別国別表 trade tables are e-Stat CSV file downloads linked
+    from ``https://www.customs.go.jp/toukei/info/tsdl.htm``.
+    """
 
     source_id = "trade_jp_estat"
-    requires_api_key_env = "JAPAN_ESTAT_APP_ID"
+    base_url = "https://api.e-stat.go.jp/rest/3.0/app/json/getStatsData"
     default_ext = "json"
-    auth_status_note = "Required free appId (env var: JAPAN_ESTAT_APP_ID)"
-    format_status_note = "e-Stat REST JSON API"
+
+    def build_request(
+        self,
+        *,
+        stats_data_id: str,
+        start_position: int = 1,
+        limit: int = 100000,
+        cd_time: str | None = None,
+        cd_cat01: str | None = None,
+    ) -> tuple[str, dict[str, Any], dict[str, str]]:
+        if not 1 <= limit <= 100000:
+            raise ValueError("e-Stat API limit must be between 1 and 100000.")
+        if start_position < 1:
+            raise ValueError("e-Stat start_position must be >= 1.")
+        app_id = self._get_env("JAPAN_ESTAT_APP_ID")
+        if not app_id:
+            raise BlockedSourceError(
+                self.config.source_id,
+                "Missing required JAPAN_ESTAT_APP_ID in local environment/.env.",
+            )
+        params: dict[str, Any] = {
+            "appId": app_id,
+            "statsDataId": stats_data_id.strip(),
+            "startPosition": start_position,
+            "limit": limit,
+        }
+        if cd_time:
+            params["cdTime"] = cd_time.strip()
+        if cd_cat01:
+            params["cdCat01"] = cd_cat01.strip()
+        return self.base_url, params, {"Accept": "application/json"}
+
+    def fetch(
+        self,
+        vintage: str,
+        *,
+        stats_data_id: str,
+        start_position: int = 1,
+        limit: int = 100000,
+        cd_time: str | None = None,
+        cd_cat01: str | None = None,
+        **kwargs: Any,
+    ) -> FetchResult:
+        url, params, headers = self.build_request(
+            stats_data_id=stats_data_id,
+            start_position=start_position,
+            limit=limit,
+            cd_time=cd_time,
+            cd_cat01=cd_cat01,
+        )
+        response = self._http_get(url, params=params, headers=headers)
+        records = self.parse(response.content)
+        return FetchResult(
+            source_id=self.config.source_id,
+            vintage=vintage,
+            url=url,
+            params={k: ("***REDACTED***" if k == "appId" else v) for k, v in params.items()},
+            http_status=response.status_code,
+            content_type=response.headers.get("Content-Type"),
+            body=response.content,
+            retrieved_at=utc_now_rfc3339(),
+            is_synthetic=self.is_mocked_or_synthetic,
+            records=records,
+        )
+
+    def parse(self, raw_bytes: bytes, **kwargs: Any) -> list[dict[str, Any]]:
+        payload = _parse_json_bytes(self.config.source_id, raw_bytes)
+        root = payload.get("GET_STATS_DATA") if isinstance(payload, dict) else None
+        if not isinstance(root, dict):
+            raise AdapterFetchError(
+                self.config.source_id,
+                "Unexpected e-Stat JSON envelope (missing GET_STATS_DATA).",
+            )
+        result = root.get("RESULT") or {}
+        status = result.get("STATUS")
+        if status == 2:
+            return []
+        if status not in (0, 1, "0", "1"):
+            raise AdapterFetchError(
+                self.config.source_id,
+                f"e-Stat error {status}: {result.get('ERROR_MSG', '')}",
+            )
+        stat_data = root.get("STATISTICAL_DATA") or {}
+        result_inf = stat_data.get("RESULT_INF") or {}
+        next_key = result_inf.get("NEXT_KEY")
+        table_id = (stat_data.get("TABLE_INF") or {}).get("@id", "")
+        raw_values = (stat_data.get("DATA_INF") or {}).get("VALUE") or []
+        if isinstance(raw_values, dict):
+            raw_values = [raw_values]
+
+        records: list[dict[str, Any]] = []
+        for entry in raw_values:
+            if not isinstance(entry, dict):
+                continue
+            raw_text = str(entry.get("$", "")).strip()
+            num_val = _parse_optional_number(raw_text)
+            status_marker = None if num_val is not None else (raw_text or None)
+            records.append(
+                {
+                    "source_id": self.config.source_id,
+                    "stats_data_id": table_id,
+                    "reporter": "JPN",
+                    "cat01": entry.get("@cat01"),
+                    "area": entry.get("@area"),
+                    "period_code": entry.get("@time"),
+                    "unit": entry.get("@unit"),
+                    "value": num_val,
+                    "status_marker": status_marker,
+                    "next_key": next_key,
+                }
+            )
+        return records
 
 
 class TaiwanCustomsAdapter(_PendingTradeAdapterStub):
