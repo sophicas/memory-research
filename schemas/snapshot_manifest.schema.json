@@ -102,6 +102,19 @@
         "pattern": "^[a-f0-9]{64}$"
       },
       "description": "Map of snapshot-relative file path -> lowercase 64-char SHA-256 hex digest."
+    },
+    "data_label": {
+      "type": "string",
+      "enum": ["SYNTHETIC", "OBSERVED", "MIXED"],
+      "description": "Explicit provenance label indicating whether snapshot contains synthetic, observed, or mixed data."
+    },
+    "is_synthetic": {
+      "type": "boolean",
+      "description": "True when any synthetic fixture data is included in this snapshot."
+    },
+    "validation_summary": {
+      "type": "object",
+      "description": "Summary of validation rule results and quarantine counts for this snapshot."
     }
   }
 }

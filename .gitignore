@@ -1,6 +1,6 @@
 # Runtime data and local backups (never commit real or local runtime artifacts)
 data/
-backups/
+/backups/
 exports/local/
 
 # Python virtual environments & caches
