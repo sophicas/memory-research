@@ -1,0 +1,1509 @@
+version: "0.1.0-draft"
+status: "draft"
+approved_by: null
+note: "Draft EN/ZH-CN glossary pending maintainer approval before enabling live ZH-CN UI toggle (Q19)."
+
+terms:
+  # ============================================================================
+  # DOMAIN 1: TRADE (65 terms)
+  # ============================================================================
+  - key: customs_territory
+    domain: trade
+    en: "Customs Territory"
+    zh_cn: "关税区"
+    definition_en: "A distinct geographic or administrative area applying its own customs regulations and trade statistics (e.g., Hong Kong, Macau, Taiwan)."
+    status: draft
+  - key: reporting_economy
+    domain: trade
+    en: "Reporter (Reporting Economy)"
+    zh_cn: "报告经济体（报告国/地区）"
+    definition_en: "The country or customs territory compiling and publishing a given trade observation."
+    status: draft
+  - key: partner_economy
+    domain: trade
+    en: "Partner (Partner Economy)"
+    zh_cn: "贸易伙伴"
+    definition_en: "The counterparty country, territory, or aggregate recorded on a trade flow."
+    status: draft
+  - key: country_of_origin
+    domain: trade
+    en: "Country of Origin"
+    zh_cn: "原产国/地区"
+    definition_en: "The economy where goods were wholly produced or underwent their last substantial transformation."
+    status: draft
+  - key: country_of_consignment
+    domain: trade
+    en: "Country of Consignment"
+    zh_cn: "启运国/地区"
+    definition_en: "The economy from which goods were dispatched directly to the importing country."
+    status: draft
+  - key: country_of_destination
+    domain: trade
+    en: "Country of Last Known Destination"
+    zh_cn: "最终目的国/地区"
+    definition_en: "The final economy to which exported goods are known to be delivered at the time of export."
+    status: draft
+  - key: harmonized_system
+    domain: trade
+    en: "Harmonized System (HS)"
+    zh_cn: "协调制度（HS编码）"
+    definition_en: "International standardized numerical nomenclature maintained by the WCO for classifying traded goods."
+    status: draft
+  - key: hs_2022
+    domain: trade
+    en: "HS 2022 Revision"
+    zh_cn: "HS 2022版"
+    definition_en: "The seventh edition of the Harmonized System effective 2022; used as this project's comparable baseline."
+    status: draft
+  - key: hs_2017
+    domain: trade
+    en: "HS 2017 Revision"
+    zh_cn: "HS 2017版"
+    definition_en: "Prior Harmonized System edition covering 2017–2021; treated as a separate pre-break series."
+    status: draft
+  - key: hsk
+    domain: trade
+    en: "HSK (Korea Tariff Schedule)"
+    zh_cn: "韩国协调关税表（HSK）"
+    definition_en: "South Korea's 10-digit national extension of the Harmonized System used by Korea Customs Service."
+    status: draft
+  - key: hts10
+    domain: trade
+    en: "HTS10 (US Harmonized Tariff Schedule)"
+    zh_cn: "美国协调关税表10位编码（HTS10）"
+    definition_en: "Ten-digit US statistical import classification derived from the 6-digit HS nomenclature."
+    status: draft
+  - key: schedule_b
+    domain: trade
+    en: "Schedule B"
+    zh_cn: "美国出口商品分类表（Schedule B）"
+    definition_en: "Ten-digit statistical classification used by the US Census Bureau to track merchandise exports."
+    status: draft
+  - key: cn8
+    domain: trade
+    en: "CN8 (Combined Nomenclature)"
+    zh_cn: "欧盟联合命名法8位编码（CN8）"
+    definition_en: "The European Union's 8-digit goods classification administered via Eurostat Comext."
+    status: draft
+  - key: ccc_code
+    domain: trade
+    en: "CCC Code (Taiwan)"
+    zh_cn: "台湾地区商品标准分类号列（CCC）"
+    definition_en: "Taiwan's national 10/11-digit commodity classification code extending the Harmonized System."
+    status: draft
+  - key: gacc_code
+    domain: trade
+    en: "GACC 8-Digit Code"
+    zh_cn: "中国海关总署8位编码"
+    definition_en: "China's 8-digit customs tariff and statistical code published by the General Administration of Customs."
+    status: draft
+  - key: jp_stat_code
+    domain: trade
+    en: "Japan Statistical Code (9-Digit)"
+    zh_cn: "日本贸易统计9位编码"
+    definition_en: "Japan's 9-digit trade classification published through e-Stat and Japan Customs."
+    status: draft
+  - key: hs_854232
+    domain: trade
+    en: "HS 854232 (Memory ICs)"
+    zh_cn: "HS 854232（存储器集成电路）"
+    definition_en: "Core 6-digit HS heading covering electronic integrated circuits: memories (combines DRAM, Flash/NAND, and other memory ICs)."
+    status: draft
+  - key: hs_852351
+    domain: trade
+    en: "HS 852351 (Solid-State Storage)"
+    zh_cn: "HS 852351（固态非易失性存储器件）"
+    definition_en: "Separate 6-digit HS heading covering SSDs and flash storage devices; kept distinct from HS 854232."
+    status: draft
+  - key: fob
+    domain: trade
+    en: "FOB (Free on Board)"
+    zh_cn: "离岸价（FOB）"
+    definition_en: "Export valuation basis including goods value and inland freight up to the port of export."
+    status: draft
+  - key: cif
+    domain: trade
+    en: "CIF (Cost, Insurance, and Freight)"
+    zh_cn: "到岸价（CIF）"
+    definition_en: "Import valuation basis including goods value, international insurance, and freight to the port of entry."
+    status: draft
+  - key: fas
+    domain: trade
+    en: "FAS (Free Alongside Ship)"
+    zh_cn: "船边交货价（FAS）"
+    definition_en: "Export valuation basis used by certain US statistics representing goods value delivered alongside the vessel."
+    status: draft
+  - key: customs_valuation
+    domain: trade
+    en: "Customs Valuation"
+    zh_cn: "海关估价"
+    definition_en: "Official basis used by a customs authority to assign monetary value to imported or exported goods."
+    status: draft
+  - key: direct_export
+    domain: trade
+    en: "Direct (Domestic) Export"
+    zh_cn: "直接出口（本国出口）"
+    definition_en: "Exports of goods produced or substantially transformed within the reporting economy, excluding re-exports."
+    status: draft
+  - key: re_export
+    domain: trade
+    en: "Re-Export"
+    zh_cn: "转口（复出口）"
+    definition_en: "Foreign-origin goods exported without substantial transformation; excluded from headline direct exports by default."
+    status: draft
+  - key: re_import
+    domain: trade
+    en: "Re-Import"
+    zh_cn: "复进口"
+    definition_en: "Domestic-origin goods returning into the reporting economy in substantially the same state."
+    status: draft
+  - key: entrepot_trade
+    domain: trade
+    en: "Entrepôt Trade"
+    zh_cn: "转口贸易"
+    definition_en: "Trade transiting through intermediary hubs such as Hong Kong or Singapore before reaching final destination."
+    status: draft
+  - key: general_trade_system
+    domain: trade
+    en: "General Trade System"
+    zh_cn: "总贸易体系"
+    definition_en: "Customs statistical system recording goods entering or leaving the entire economic territory, including bonded warehouses."
+    status: draft
+  - key: special_trade_system
+    domain: trade
+    en: "Special Trade System"
+    zh_cn: "专门贸易体系"
+    definition_en: "Customs statistical system recording goods crossing the free-circulation boundary, excluding certain bonded zones."
+    status: draft
+  - key: processing_trade
+    domain: trade
+    en: "Processing Trade"
+    zh_cn: "加工贸易"
+    definition_en: "Customs regime covering raw materials or wafers imported for assembly/test/packaging and subsequent re-export."
+    status: draft
+  - key: bonded_warehouse
+    domain: trade
+    en: "Bonded Warehouse"
+    zh_cn: "保税仓库"
+    definition_en: "Customs-controlled storage facility where duties are deferred until goods enter domestic circulation or re-export."
+    status: draft
+  - key: free_trade_zone
+    domain: trade
+    en: "Free Trade Zone (FTZ)"
+    zh_cn: "自由贸易区（保税区）"
+    definition_en: "Designated area where goods may be stored, handled, or processed under special customs rules."
+    status: draft
+  - key: mirror_trade
+    domain: trade
+    en: "Mirror Trade Comparison"
+    zh_cn: "镜像贸易对比"
+    definition_en: "Comparing Economy A's reported exports to B against Economy B's reported imports from A under strict 8-key compatibility."
+    status: draft
+  - key: fob_cif_gap
+    domain: trade
+    en: "FOB-vs-CIF Gap"
+    zh_cn: "FOB与CIF价差"
+    definition_en: "The unadjusted monetary or percentage gap between exporter FOB and importer CIF reports."
+    status: draft
+  - key: symmetric_pct_diff
+    domain: trade
+    en: "Symmetric Percentage Difference"
+    zh_cn: "对称百分比差异"
+    definition_en: "Bounded relative gap computed as 200 * (A - B) / (|A| + |B|), ranging from -200% to +200%."
+    status: draft
+  - key: areas_nes
+    domain: trade
+    en: "Areas, Not Elsewhere Specified"
+    zh_cn: "未列名地区（Areas, nes）"
+    definition_en: "Standard UN Comtrade partner bucket for flows without an assignable economy or kept confidential."
+    status: draft
+  - key: confidential_partner
+    domain: trade
+    en: "Confidential Partner"
+    zh_cn: "保密贸易伙伴"
+    definition_en: "Partner code masked by a statistical authority to prevent disclosure of individual company shipments."
+    status: draft
+  - key: world_aggregate
+    domain: trade
+    en: "World Total Aggregate"
+    zh_cn: "全球合计（World）"
+    definition_en: "Reported sum across all partners; never added to individual partner rows."
+    status: draft
+  - key: bilateral_corridor
+    domain: trade
+    en: "Bilateral Trade Corridor"
+    zh_cn: "双边贸易走廊"
+    definition_en: "Directional trade flow between one reporting economy and one specific partner economy."
+    status: draft
+  - key: trade_balance
+    domain: trade
+    en: "Net Trade Balance"
+    zh_cn: "贸易差额（净出口）"
+    definition_en: "Exports minus imports (X - M); positive indicates surplus, negative indicates deficit."
+    status: draft
+  - key: trade_surplus
+    domain: trade
+    en: "Trade Surplus"
+    zh_cn: "贸易顺差"
+    definition_en: "Condition where export value exceeds import value over a given period and product scope."
+    status: draft
+  - key: trade_deficit
+    domain: trade
+    en: "Trade Deficit"
+    zh_cn: "贸易逆差"
+    definition_en: "Condition where import value exceeds export value over a given period and product scope."
+    status: draft
+  - key: data_vintage
+    domain: trade
+    en: "Data Vintage"
+    zh_cn: "数据版本（时点快照）"
+    definition_en: "An immutable copy of a dataset as published or retrieved at a specific timestamp."
+    status: draft
+  - key: revision_status
+    domain: trade
+    en: "Revision Status"
+    zh_cn: "修订状态"
+    definition_en: "Indicator of whether a trade record is initial, provisional, revised, final, or withdrawn."
+    status: draft
+  - key: publication_lag
+    domain: trade
+    en: "Publication Lag"
+    zh_cn: "发布滞后"
+    definition_en: "Elapsed calendar time between the end of a reference period and the source authority's official release."
+    status: draft
+  - key: stale_series
+    domain: trade
+    en: "Stale Series"
+    zh_cn: "过期/滞后序列"
+    definition_en: "A series remaining past its expected release lag threshold (>15 days) or retained after a failed refresh."
+    status: draft
+  - key: concordance_table
+    domain: trade
+    en: "Concordance Table"
+    zh_cn: "编码对照表"
+    definition_en: "Structured mapping linking product codes across nomenclature revisions or national schedules."
+    status: draft
+  - key: classification_break
+    domain: trade
+    en: "Classification Break"
+    zh_cn: "分类断层"
+    definition_en: "Structural discontinuity in a time series caused by changes in HS or national code definitions."
+    status: draft
+  - key: implied_unit_value
+    domain: trade
+    en: "Implied Unit Value"
+    zh_cn: "隐含单位价值（海关均价）"
+    definition_en: "Trade value divided by physical quantity; suppressed when quantity is missing, non-positive, or unit-mismatched."
+    status: draft
+  - key: net_weight
+    domain: trade
+    en: "Net Weight (kg)"
+    zh_cn: "净重（千克）"
+    definition_en: "Physical mass of goods excluding external transport packaging."
+    status: draft
+  - key: supplementary_unit
+    domain: trade
+    en: "Supplementary Quantity Unit"
+    zh_cn: "补充数量单位"
+    definition_en: "Second physical quantity measure (e.g., pieces or units) reported alongside or instead of kilograms."
+    status: draft
+  - key: export_control
+    domain: trade
+    en: "Export Control"
+    zh_cn: "出口管制"
+    definition_en: "Government licensing or restriction rules governing cross-border shipment of controlled semiconductor items."
+    status: draft
+  - key: entity_list
+    domain: trade
+    en: "Entity List"
+    zh_cn: "实体清单"
+    definition_en: "Official restricted-party list imposing heightened licensing requirements on designated foreign entities."
+    status: draft
+  - key: tariff_rate
+    domain: trade
+    en: "Tariff Rate"
+    zh_cn: "关税税率"
+    definition_en: "Statutory or applied duty percentage/amount levied on imported goods."
+    status: draft
+  - key: mfn_rate
+    domain: trade
+    en: "Most-Favored-Nation (MFN) Rate"
+    zh_cn: "最惠国税率（MFN）"
+    definition_en: "Standard non-discriminatory tariff applied among WTO member economies."
+    status: draft
+  - key: information_technology_agreement
+    domain: trade
+    en: "Information Technology Agreement (ITA)"
+    zh_cn: "信息技术协定（ITA）"
+    definition_en: "Plurilateral WTO agreement eliminating tariffs on covered semiconductors and IT hardware."
+    status: draft
+  - key: rules_of_origin
+    domain: trade
+    en: "Rules of Origin"
+    zh_cn: "原产地规则"
+    definition_en: "Legal criteria determining the national source of a traded product for customs and tariff purposes."
+    status: draft
+  - key: trade_coverage_ratio
+    domain: trade
+    en: "Coverage Ratio"
+    zh_cn: "数据覆盖率"
+    definition_en: "Share of target reporters or periods with complete observed records in a given view."
+    status: draft
+  - key: quarantine_queue
+    domain: trade
+    en: "Quarantine Queue"
+    zh_cn: "隔离审查队列"
+    definition_en: "Staging area holding observations that triggered validation or anomaly rules pending maintainer review."
+    status: draft
+  - key: observed_true_zero
+    domain: trade
+    en: "Observed True Zero"
+    zh_cn: "观测真零值"
+    definition_en: "An explicitly reported numeric zero; kept strictly distinct from missing or suppressed records."
+    status: draft
+  - key: unreported_observation
+    domain: trade
+    en: "Unreported Observation"
+    zh_cn: "未报告观测值"
+    definition_en: "An observation known not to be published by the reporting authority for that period or product."
+    status: draft
+  - key: blocked_source
+    domain: trade
+    en: "Blocked Source"
+    zh_cn: "受阻数据源"
+    definition_en: "A source inaccessible due to licensing, authentication, API key, paywall, or geo-restrictions."
+    status: draft
+  - key: annual_month_reconciliation
+    domain: trade
+    en: "Annual-to-Months Reconciliation"
+    zh_cn: "年度与月度数据核对"
+    definition_en: "Validation comparing the sum of 12 complete monthly observations against the reported annual total."
+    status: draft
+  - key: customs_regime
+    domain: trade
+    en: "Customs Regime"
+    zh_cn: "海关监管方式"
+    definition_en: "Procedure code specifying the nature of a shipment (e.g., general trade, processing, warehouse)."
+    status: draft
+  - key: incoterms
+    domain: trade
+    en: "Incoterms"
+    zh_cn: "国际贸易术语解释通则"
+    definition_en: "Standardized ICC commercial trade terms defining delivery point, risk transfer, and freight responsibility."
+    status: draft
+  - key: eu_intra_extra
+    domain: trade
+    en: "EU Intra-/Extra-Trade"
+    zh_cn: "欧盟内部/外部贸易"
+    definition_en: "Distinction between trade among EU member states and trade between the EU aggregate and non-EU partners."
+    status: draft
+
+  # ============================================================================
+  # DOMAIN 2: MEMORY TECHNOLOGY (68 terms)
+  # ============================================================================
+  - key: dram
+    domain: memory_tech
+    en: "DRAM (Dynamic Random-Access Memory)"
+    zh_cn: "动态随机存取存储器（DRAM）"
+    definition_en: "Volatile semiconductor memory storing each bit in a capacitor cell requiring periodic refresh."
+    status: draft
+  - key: nand_flash
+    domain: memory_tech
+    en: "NAND Flash"
+    zh_cn: "NAND闪存"
+    definition_en: "Non-volatile flash memory architecture organized in series-connected strings, dominant in SSDs and mobile storage."
+    status: draft
+  - key: nor_flash
+    domain: memory_tech
+    en: "NOR Flash"
+    zh_cn: "NOR闪存"
+    definition_en: "Non-volatile memory supporting fast random-read execute-in-place operations for firmware and embedded code."
+    status: draft
+  - key: hbm
+    domain: memory_tech
+    en: "HBM (High Bandwidth Memory)"
+    zh_cn: "高带宽内存（HBM）"
+    definition_en: "Vertically stacked DRAM dies linked via through-silicon vias (TSVs) for ultra-wide memory bandwidth in AI/HPC accelerators."
+    status: draft
+  - key: hbm2e
+    domain: memory_tech
+    en: "HBM2E"
+    zh_cn: "HBM2E高带宽内存"
+    definition_en: "Enhanced second-generation HBM standard supporting up to 3.2–3.6 Gbps per pin."
+    status: draft
+  - key: hbm3
+    domain: memory_tech
+    en: "HBM3"
+    zh_cn: "HBM3高带宽内存"
+    definition_en: "Third-generation HBM standard doubling per-pin bandwidth to ~6.4 Gbps and enabling 8-Hi/12-Hi stacks."
+    status: draft
+  - key: hbm3e
+    domain: memory_tech
+    en: "HBM3E"
+    zh_cn: "HBM3E高带宽内存"
+    definition_en: "Extended HBM3 generation reaching ~9+ Gbps per pin, widely deployed in modern AI GPUs."
+    status: draft
+  - key: hbm4
+    domain: memory_tech
+    en: "HBM4"
+    zh_cn: "HBM4高带宽内存"
+    definition_en: "Next-generation HBM standard expanding the interface bus to 2048 bits with custom logic base dies."
+    status: draft
+  - key: ddr4
+    domain: memory_tech
+    en: "DDR4 SDRAM"
+    zh_cn: "DDR4内存"
+    definition_en: "Fourth-generation Double Data Rate synchronous DRAM operating at 1.2V."
+    status: draft
+  - key: ddr5
+    domain: memory_tech
+    en: "DDR5 SDRAM"
+    zh_cn: "DDR5内存"
+    definition_en: "Fifth-generation Double Data Rate DRAM featuring dual 32-bit sub-channels, on-die ECC, and PMIC power management."
+    status: draft
+  - key: lpddr4x
+    domain: memory_tech
+    en: "LPDDR4X"
+    zh_cn: "LPDDR4X低功耗内存"
+    definition_en: "Low-power mobile DRAM variant reducing I/O voltage for extended battery life."
+    status: draft
+  - key: lpddr5
+    domain: memory_tech
+    en: "LPDDR5"
+    zh_cn: "LPDDR5低功耗内存"
+    definition_en: "Fifth-generation low-power DRAM targeting smartphones, ultrabooks, and edge AI devices."
+    status: draft
+  - key: lpddr5x
+    domain: memory_tech
+    en: "LPDDR5X"
+    zh_cn: "LPDDR5X低功耗内存"
+    definition_en: "Enhanced LPDDR5 delivering higher peak data rates (up to 8.5–9.6 Gbps) with improved power efficiency."
+    status: draft
+  - key: lpddr5t
+    domain: memory_tech
+    en: "LPDDR5T"
+    zh_cn: "LPDDR5T低功耗内存"
+    definition_en: "Turbo-speed extension of LPDDR5X reaching 9.6 Gbps for flagship mobile AI workloads."
+    status: draft
+  - key: gddr6
+    domain: memory_tech
+    en: "GDDR6"
+    zh_cn: "GDDR6显存"
+    definition_en: "High-speed graphics DRAM engineered for GPUs, gaming consoles, and inference accelerators."
+    status: draft
+  - key: gddr7
+    domain: memory_tech
+    en: "GDDR7"
+    zh_cn: "GDDR7显存"
+    definition_en: "Next-generation graphics DRAM introducing PAM3 signaling for significantly higher bandwidth."
+    status: draft
+  - key: three_d_nand
+    domain: memory_tech
+    en: "3D NAND"
+    zh_cn: "三维闪存（3D NAND）"
+    definition_en: "Flash memory architecture stacking memory cells vertically in dozens to hundreds of layers to raise bit density."
+    status: draft
+  - key: slc
+    domain: memory_tech
+    en: "SLC (Single-Level Cell)"
+    zh_cn: "单层单元（SLC）"
+    definition_en: "Flash cell storing 1 bit per cell, offering highest endurance and lowest latency at highest cost per bit."
+    status: draft
+  - key: mlc
+    domain: memory_tech
+    en: "MLC (Multi-Level Cell)"
+    zh_cn: "多层单元（MLC）"
+    definition_en: "Flash cell storing 2 bits per cell, balancing endurance and density."
+    status: draft
+  - key: tlc
+    domain: memory_tech
+    en: "TLC (Triple-Level Cell)"
+    zh_cn: "三层单元（TLC）"
+    definition_en: "Flash cell storing 3 bits per cell; mainstream workhorse for client and enterprise SSDs."
+    status: draft
+  - key: qlc
+    domain: memory_tech
+    en: "QLC (Quad-Level Cell)"
+    zh_cn: "四层单元（QLC）"
+    definition_en: "Flash cell storing 4 bits per cell, maximizing storage density and lowering cost per TB for read-heavy workloads."
+    status: draft
+  - key: plc
+    domain: memory_tech
+    en: "PLC (Penta-Level Cell)"
+    zh_cn: "五层单元（PLC）"
+    definition_en: "Emerging flash design storing 5 bits per cell to push archival SSD density further."
+    status: draft
+  - key: layer_count
+    domain: memory_tech
+    en: "3D NAND Layer Count"
+    zh_cn: "3D NAND堆叠层数"
+    definition_en: "Number of vertical wordline tiers stacked in a 3D NAND chip (e.g., 128L, 176L, 232L, 238L, 300L+)."
+    status: draft
+  - key: tsv
+    domain: memory_tech
+    en: "TSV (Through-Silicon Via)"
+    zh_cn: "硅通孔（TSV）"
+    definition_en: "Vertical electrical interconnect etched directly through a silicon die to stack HBM or logic chips."
+    status: draft
+  - key: cowos
+    domain: memory_tech
+    en: "CoWoS (Chip-on-Wafer-on-Substrate)"
+    zh_cn: "CoWoS先进封装"
+    definition_en: "TSMC's 2.5D packaging technology integrating AI accelerators with HBM stacks on a silicon or organic interposer."
+    status: draft
+  - key: silicon_interposer
+    domain: memory_tech
+    en: "Silicon Interposer"
+    zh_cn: "硅中介层"
+    definition_en: "High-density passive silicon layer carrying ultra-fine routing between GPU/ASIC and HBM stacks."
+    status: draft
+  - key: base_die
+    domain: memory_tech
+    en: "HBM Base Die (Buffer Die)"
+    zh_cn: "HBM基础裸片（逻辑底座）"
+    definition_en: "Bottom die of an HBM stack providing physical interface, test logic, and increasingly custom foundry logic in HBM4."
+    status: draft
+  - key: kgd
+    domain: memory_tech
+    en: "KGD (Known Good Die)"
+    zh_cn: "已知合格裸片（KGD）"
+    definition_en: "Individually tested bare silicon die certified to meet specification before multi-die packaging."
+    status: draft
+  - key: hybrid_bonding
+    domain: memory_tech
+    en: "Hybrid Bonding"
+    zh_cn: "混合键合"
+    definition_en: "Direct copper-to-copper and oxide-to-oxide wafer/die bonding enabling ultra-fine pitch stacking without micro-bumps."
+    status: draft
+  - key: mr_muf
+    domain: memory_tech
+    en: "MR-MUF (Mass Reflow Molded Underfill)"
+    zh_cn: "批量回流模塑底部填充（MR-MUF）"
+    definition_en: "Packaging technique that stacks HBM dies, reflows solder bumps simultaneously, and injects thermal underfill."
+    status: draft
+  - key: tc_ncf
+    domain: memory_tech
+    en: "TC-NCF (Thermal Compression Non-Conductive Film)"
+    zh_cn: "热压非导电薄膜键合（TC-NCF）"
+    definition_en: "Die-stacking bonding process applying heat and pressure with insulating film between each HBM layer."
+    status: draft
+  - key: wafer
+    domain: memory_tech
+    en: "Silicon Wafer"
+    zh_cn: "硅晶圆"
+    definition_en: "Circular monocrystalline silicon slice (commonly 300 mm for memory fabs) on which integrated circuits are fabricated."
+    status: draft
+  - key: die
+    domain: memory_tech
+    en: "Die (Bare Chip)"
+    zh_cn: "裸片（晶粒）"
+    definition_en: "Individual rectangular circuit block diced from a finished wafer prior to final packaging."
+    status: draft
+  - key: gigabit
+    domain: memory_tech
+    en: "Gigabit (Gb)"
+    zh_cn: "千兆比特（Gb）"
+    definition_en: "Unit of memory die density equal to 10^9 (or 2^30 binary) bits; distinct from gigabyte (GB)."
+    status: draft
+  - key: gigabyte
+    domain: memory_tech
+    en: "Gigabyte (GB)"
+    zh_cn: "千兆字节（GB）"
+    definition_en: "Unit of memory or storage capacity equal to 8 gigabits."
+    status: draft
+  - key: exabyte
+    domain: memory_tech
+    en: "Exabyte (EB)"
+    zh_cn: "艾字节（EB）"
+    definition_en: "Macro-scale storage capacity unit equal to 1 million terabytes, used for global NAND demand tracking."
+    status: draft
+  - key: bit_density
+    domain: memory_tech
+    en: "Bit Density"
+    zh_cn: "位密度"
+    definition_en: "Storage bits packed per square millimeter of silicon die or per wafer."
+    status: draft
+  - key: bit_equivalent
+    domain: memory_tech
+    en: "8Gb / 1Gb Equivalent"
+    zh_cn: "等效比特量（如8Gb等效）"
+    definition_en: "Normalized unit converting heterogeneous memory die sizes into a single comparable bit count."
+    status: draft
+  - key: process_node
+    domain: memory_tech
+    en: "DRAM Process Node (e.g., 1a, 1b, 1c)"
+    zh_cn: "DRAM制程节点（如1a/1b/1c）"
+    definition_en: "Sub-20nm DRAM technology generation naming denoting successive shrinks in cell feature size."
+    status: draft
+  - key: ssd
+    domain: memory_tech
+    en: "SSD (Solid-State Drive)"
+    zh_cn: "固态硬盘（SSD）"
+    definition_en: "Non-volatile storage drive combining NAND flash, a controller, and optional DRAM cache (HS 852351)."
+    status: draft
+  - key: enterprise_ssd
+    domain: memory_tech
+    en: "Enterprise SSD (eSSD)"
+    zh_cn: "企业级固态硬盘（eSSD）"
+    definition_en: "High-endurance, high-capacity SSD designed for hyperscale cloud and data-center workloads."
+    status: draft
+  - key: client_ssd
+    domain: memory_tech
+    en: "Client SSD (cSSD)"
+    zh_cn: "消费级/客户端固态硬盘（cSSD）"
+    definition_en: "SSD engineered for laptops, desktops, and consumer workstations."
+    status: draft
+  - key: nvme
+    domain: memory_tech
+    en: "NVMe (Non-Volatile Memory Express)"
+    zh_cn: "NVMe高速存储协议"
+    definition_en: "Low-latency storage interface protocol designed specifically for PCIe-attached SSDs."
+    status: draft
+  - key: pcie_gen5
+    domain: memory_tech
+    en: "PCIe Gen 5"
+    zh_cn: "PCIe 5.0总线"
+    definition_en: "Fifth-generation PCI Express interconnect delivering up to 32 GT/s per lane for next-gen SSDs and servers."
+    status: draft
+  - key: ssd_controller
+    domain: memory_tech
+    en: "SSD Controller"
+    zh_cn: "SSD主控芯片"
+    definition_en: "Dedicated processor managing flash translation, wear leveling, garbage collection, and error correction."
+    status: draft
+  - key: ufs
+    domain: memory_tech
+    en: "UFS (Universal Flash Storage)"
+    zh_cn: "通用闪存存储（UFS）"
+    definition_en: "High-speed serial non-volatile storage standard widely used in flagship smartphones and automotive systems."
+    status: draft
+  - key: emmc
+    domain: memory_tech
+    en: "eMMC (Embedded MultiMediaCard)"
+    zh_cn: "嵌入式多媒体卡（eMMC）"
+    definition_en: "Entry-level embedded flash package combining NAND and controller for budget devices and IoT."
+    status: draft
+  - key: rdimm
+    domain: memory_tech
+    en: "RDIMM (Registered DIMM)"
+    zh_cn: "寄存式双列直插内存模组（RDIMM）"
+    definition_en: "Server memory module featuring a registering clock driver (RCD) for signal integrity at high capacities."
+    status: draft
+  - key: mrdimm
+    domain: memory_tech
+    en: "MRDIMM (Multiplexed Rank DIMM)"
+    zh_cn: "多路复用双列内存模组（MRDIMM）"
+    definition_en: "High-bandwidth server DDR5 module architecture doubling effective data rate via multiplexing buffers."
+    status: draft
+  - key: udimm
+    domain: memory_tech
+    en: "UDIMM (Unbuffered DIMM)"
+    zh_cn: "无缓冲内存模组（UDIMM）"
+    definition_en: "Standard desktop memory module without an on-module register buffer."
+    status: draft
+  - key: sodimm
+    domain: memory_tech
+    en: "SO-DIMM"
+    zh_cn: "小外形内存模组（SO-DIMM）"
+    definition_en: "Compact memory module form factor used in laptops and mini-PCs."
+    status: draft
+  - key: camm2
+    domain: memory_tech
+    en: "CAMM2"
+    zh_cn: "CAMM2压缩连接内存模组"
+    definition_en: "JEDEC low-profile compression-attached memory module replacing SO-DIMM in thin laptops."
+    status: draft
+  - key: cxl
+    domain: memory_tech
+    en: "CXL (Compute Express Link)"
+    zh_cn: "CXL高速互联标准"
+    definition_en: "Cache-coherent interconnect over PCIe enabling memory expansion, pooling, and sharing in servers."
+    status: draft
+  - key: cxl_memory_expander
+    domain: memory_tech
+    en: "CXL Memory Expander"
+    zh_cn: "CXL内存扩展卡"
+    definition_en: "Type-3 CXL device adding DRAM capacity and bandwidth to server CPUs beyond native DIMM channels."
+    status: draft
+  - key: ecc
+    domain: memory_tech
+    en: "ECC (Error-Correcting Code)"
+    zh_cn: "纠错码（ECC）"
+    definition_en: "Hardware mechanism detecting and correcting single- or multi-bit memory errors for data integrity."
+    status: draft
+  - key: sram
+    domain: memory_tech
+    en: "SRAM (Static RAM)"
+    zh_cn: "静态随机存取存储器（SRAM）"
+    definition_en: "Fast volatile memory built from flip-flops used mainly for on-die CPU/GPU caches rather than discrete modules."
+    status: draft
+  - key: wafer_bonding_cmos
+    domain: memory_tech
+    en: "CBA / CuA (CMOS Under Array)"
+    zh_cn: "阵列下CMOS（CuA/CBA）"
+    definition_en: "3D NAND architecture placing peripheral CMOS logic beneath or wafer-bonded to the cell array to shrink die area."
+    status: draft
+  - key: memory_stack_hi
+    domain: memory_tech
+    en: "8-Hi / 12-Hi / 16-Hi Stack"
+    zh_cn: "8层/12层/16层堆叠"
+    definition_en: "Number of DRAM dies stacked vertically within a single HBM package."
+    status: draft
+  - key: mcp_umcp
+    domain: memory_tech
+    en: "MCP / uMCP (Multi-Chip Package)"
+    zh_cn: "多芯片封装（MCP/uMCP）"
+    definition_en: "Mobile package combining DRAM and NAND/UFS dies inside a single footprint."
+    status: draft
+  - key: jedec
+    domain: memory_tech
+    en: "JEDEC"
+    zh_cn: "固态技术协会（JEDEC）"
+    definition_en: "Open industry body defining global standards for DRAM, DDR, LPDDR, HBM, and UFS memory."
+    status: draft
+  - key: memory_ic
+    domain: memory_tech
+    en: "Memory Integrated Circuit"
+    zh_cn: "存储器集成电路"
+    definition_en: "Top-level product family encompassing DRAM, NAND flash, NOR flash, HBM, and unclassified memory ICs."
+    status: draft
+  - key: memory_module
+    domain: memory_tech
+    en: "Memory Module"
+    zh_cn: "内存模组（内存条）"
+    definition_en: "Printed circuit board assembly mounting multiple DRAM ICs (e.g., RDIMM, UDIMM, SO-DIMM)."
+    status: draft
+  - key: advanced_package
+    domain: memory_tech
+    en: "Advanced Package"
+    zh_cn: "先进封装器件"
+    definition_en: "Multi-die 2.5D/3D semiconductor assembly integrating memory with logic accelerators."
+    status: draft
+  - key: high_k_metal_gate
+    domain: memory_tech
+    en: "HKMG (High-k Metal Gate)"
+    zh_cn: "高k金属栅极（HKMG）"
+    definition_en: "Gate dielectric technology adopted in advanced DRAM peripheral transistors to cut leakage."
+    status: draft
+  - key: pim
+    domain: memory_tech
+    en: "PIM (Processing-in-Memory)"
+    zh_cn: "存算一体/内存内计算（PIM）"
+    definition_en: "Memory architecture embedding lightweight compute logic inside DRAM banks to reduce data movement."
+    status: draft
+  - key: euv_dram
+    domain: memory_tech
+    en: "EUV-Enabled DRAM"
+    zh_cn: "EUV光刻DRAM"
+    definition_en: "Leading-edge DRAM manufactured with extreme ultraviolet lithography layers to reduce multi-patterning."
+    status: draft
+  - key: bandwidth
+    domain: memory_tech
+    en: "Memory Bandwidth (GB/s, TB/s)"
+    zh_cn: "内存带宽"
+    definition_en: "Maximum rate at which data can be read from or written to memory."
+    status: draft
+  - key: latency
+    domain: memory_tech
+    en: "Memory Latency (ns)"
+    zh_cn: "内存延迟"
+    definition_en: "Time delay between issuing a memory access command and receiving the first data bit."
+    status: draft
+
+  # ============================================================================
+  # DOMAIN 3: SUPPLY CHAIN (58 terms)
+  # ============================================================================
+  - key: fab
+    domain: supply_chain
+    en: "Wafer Fab (Fabrication Plant)"
+    zh_cn: "晶圆厂（Fab）"
+    definition_en: "Front-end semiconductor manufacturing facility that processes raw silicon wafers into patterned dies."
+    status: draft
+  - key: cleanroom
+    domain: supply_chain
+    en: "Cleanroom"
+    zh_cn: "洁净室（无尘车间）"
+    definition_en: "Environmentally controlled fabrication space restricting airborne particles to protect nanometre circuits."
+    status: draft
+  - key: idm
+    domain: supply_chain
+    en: "IDM (Integrated Device Manufacturer)"
+    zh_cn: "整合器件制造商（IDM）"
+    definition_en: "Semiconductor firm that designs, fabricates, packages, and sells its own chips (typical for major memory makers)."
+    status: draft
+  - key: foundry
+    domain: supply_chain
+    en: "Foundry"
+    zh_cn: "晶圆代工厂"
+    definition_en: "Pure-play contract manufacturer fabricating logic, analog, or base-die wafers for fabless and IDM customers."
+    status: draft
+  - key: fabless
+    domain: supply_chain
+    en: "Fabless Company"
+    zh_cn: "无晶圆厂芯片设计企业"
+    definition_en: "Semiconductor company that designs chips and outsources manufacturing to foundries and OSATs."
+    status: draft
+  - key: osat
+    domain: supply_chain
+    en: "OSAT (Outsourced Semiconductor Assembly and Test)"
+    zh_cn: "委外封测厂（OSAT）"
+    definition_en: "Third-party provider performing back-end dicing, packaging, wire/flip-chip bonding, and final chip testing."
+    status: draft
+  - key: front_end_process
+    domain: supply_chain
+    en: "Front-End-of-Line (FEOL)"
+    zh_cn: "前道工艺"
+    definition_en: "Initial wafer fabrication stages forming transistors and memory cells directly inside silicon."
+    status: draft
+  - key: back_end_process
+    domain: supply_chain
+    en: "Back-End Assembly & Test (ATP)"
+    zh_cn: "后道封测工艺"
+    definition_en: "Post-fab stages including wafer probe, dicing, packaging, burn-in, and final electrical testing."
+    status: draft
+  - key: lithography
+    domain: supply_chain
+    en: "Photolithography"
+    zh_cn: "光刻"
+    definition_en: "Optical process transferring circuit patterns from a photomask onto photoresist-coated wafers."
+    status: draft
+  - key: euv
+    domain: supply_chain
+    en: "EUV (Extreme Ultraviolet Lithography)"
+    zh_cn: "极紫外光刻（EUV）"
+    definition_en: "13.5 nm wavelength lithography essential for leading-edge logic and advanced DRAM layers."
+    status: draft
+  - key: duv
+    domain: supply_chain
+    en: "DUV (Deep Ultraviolet Lithography)"
+    zh_cn: "深紫外光刻（DUV）"
+    definition_en: "193 nm ArF / 248 nm KrF lithography widely used across DRAM, 3D NAND, and mature nodes."
+    status: draft
+  - key: etching
+    domain: supply_chain
+    en: "Etching"
+    zh_cn: "刻蚀"
+    definition_en: "Selective removal of silicon, oxide, or metal films to carve vertical channels and circuit patterns."
+    status: draft
+  - key: deposition
+    domain: supply_chain
+    en: "Thin-Film Deposition (CVD/ALD/PVD)"
+    zh_cn: "薄膜沉积"
+    definition_en: "Layer-by-layer chemical or physical growth of insulating and conductive films on a wafer."
+    status: draft
+  - key: cmp
+    domain: supply_chain
+    en: "CMP (Chemical Mechanical Planarization)"
+    zh_cn: "化学机械抛光（CMP）"
+    definition_en: "Process smoothing wafer surfaces flat after deposition or metal fill before subsequent lithography."
+    status: draft
+  - key: metrology_inspection
+    domain: supply_chain
+    en: "Metrology & Inspection"
+    zh_cn: "量测与检测"
+    definition_en: "Optical and e-beam measurement systems tracking critical dimensions, overlay, and defect density."
+    status: draft
+  - key: wfe
+    domain: supply_chain
+    en: "WFE (Wafer Fab Equipment)"
+    zh_cn: "晶圆制造设备（WFE）"
+    definition_en: "Capital equipment installed in cleanrooms for lithography, etch, deposition, CMP, and inspection."
+    status: draft
+  - key: wspm
+    domain: supply_chain
+    en: "Wafer Starts Per Month (WSPM)"
+    zh_cn: "月投片量（WSPM）"
+    definition_en: "Standard capacity metric counting blank wafers entering the front-end line each month."
+    status: draft
+  - key: capacity_utilization
+    domain: supply_chain
+    en: "Fab Utilization Rate"
+    zh_cn: "晶圆厂产能利用率"
+    definition_en: "Actual wafer starts divided by installed cleanroom equipment capacity, expressed as a percentage."
+    status: draft
+  - key: yield_rate
+    domain: supply_chain
+    en: "Yield Rate"
+    zh_cn: "良率"
+    definition_en: "Percentage of functional good dies per wafer or finished packages passing final test."
+    status: draft
+  - key: cycle_time
+    domain: supply_chain
+    en: "Wafer Cycle Time"
+    zh_cn: "晶圆制造周期"
+    definition_en: "Total elapsed days/weeks from wafer start to completed front-end processing."
+    status: draft
+  - key: lead_time
+    domain: supply_chain
+    en: "Lead Time"
+    zh_cn: "交期（交付周期）"
+    definition_en: "Time elapsed between placing a procurement order and receiving delivered chips or equipment."
+    status: draft
+  - key: wafer_bank
+    domain: supply_chain
+    en: "Wafer Bank (Semi-Finished Inventory)"
+    zh_cn: "晶圆库存（半成品库）"
+    definition_en: "Stockpile of completed or probed wafers held prior to final packaging and customer shipment."
+    status: draft
+  - key: channel_inventory
+    domain: supply_chain
+    en: "Channel Inventory"
+    zh_cn: "渠道库存"
+    definition_en: "Memory stock held by distributors, module houses, and resellers between producers and end OEMs."
+    status: draft
+  - key: days_of_inventory
+    domain: supply_chain
+    en: "Days of Inventory (DOI)"
+    zh_cn: "库存周转天数（DOI）"
+    definition_en: "Estimated number of days current inventory can satisfy sales or demand at the prevailing run rate."
+    status: draft
+  - key: inventory_digestion
+    domain: supply_chain
+    en: "Inventory Digestion (Destocking)"
+    zh_cn: "去库存"
+    definition_en: "Cycle phase in which buyers work down excess stock by curtailing new orders."
+    status: draft
+  - key: restocking
+    domain: supply_chain
+    en: "Restocking"
+    zh_cn: "补库存"
+    definition_en: "Cycle phase in which buyers rebuild depleted inventories, amplifying upstream order demand."
+    status: draft
+  - key: production_cut
+    domain: supply_chain
+    en: "Wafer Input Cut (Production Cut)"
+    zh_cn: "减产（削减投片）"
+    definition_en: "Deliberate reduction in wafer starts by memory suppliers to rebalance supply and stem price declines."
+    status: draft
+  - key: greenfield_fab
+    domain: supply_chain
+    en: "Greenfield Fab"
+    zh_cn: "新建晶圆厂"
+    definition_en: "Entirely new fabrication site constructed from the ground up, requiring multi-year buildout."
+    status: draft
+  - key: brownfield_expansion
+    domain: supply_chain
+    en: "Brownfield Expansion"
+    zh_cn: "现有厂房扩产"
+    definition_en: "Adding equipment or upgrading lines inside an existing fab shell or cleanroom."
+    status: draft
+  - key: node_migration
+    domain: supply_chain
+    en: "Node Migration"
+    zh_cn: "制程节点迁移"
+    definition_en: "Transitioning existing fab capacity to a smaller DRAM node or higher-layer 3D NAND generation."
+    status: draft
+  - key: substrate
+    domain: supply_chain
+    en: "IC Substrate (ABF / BT)"
+    zh_cn: "IC载板（ABF/BT载板）"
+    definition_en: "High-density organic laminate carrier linking a semiconductor die or interposer to the main PCB."
+    status: draft
+  - key: pcb
+    domain: supply_chain
+    en: "PCB (Printed Circuit Board)"
+    zh_cn: "印制电路板（PCB）"
+    definition_en: "Rigid board hosting memory modules, controllers, GPUs, and system interconnects."
+    status: draft
+  - key: photoresist
+    domain: supply_chain
+    en: "Photoresist"
+    zh_cn: "光刻胶"
+    definition_en: "Light-sensitive polymer chemical applied to wafers for pattern transfer during lithography."
+    status: draft
+  - key: hydrogen_fluoride
+    domain: supply_chain
+    en: "High-Purity Hydrogen Fluoride"
+    zh_cn: "高纯氟化氢"
+    definition_en: "Ultra-pure etching and cleaning chemical critical to DRAM and 3D NAND manufacturing."
+    status: draft
+  - key: photomask
+    domain: supply_chain
+    en: "Photomask (Reticle)"
+    zh_cn: "光掩模版"
+    definition_en: "Precision quartz plate bearing circuit patterns projected onto wafers during exposure."
+    status: draft
+  - key: probe_card
+    domain: supply_chain
+    en: "Probe Card"
+    zh_cn: "探针卡"
+    definition_en: "Precision test interface contacting die pads on a wafer during electrical sorting."
+    status: draft
+  - key: burn_in_test
+    domain: supply_chain
+    en: "Burn-In Testing"
+    zh_cn: "老化测试"
+    definition_en: "Elevated-temperature stress testing designed to screen out early-life memory defects."
+    status: draft
+  - key: qualification
+    domain: supply_chain
+    en: "Customer Qualification"
+    zh_cn: "客户认证"
+    definition_en: "Multi-month validation process approving a new memory generation or supplier for OEM/cloud deployment."
+    status: draft
+  - key: lta
+    domain: supply_chain
+    en: "LTA (Long-Term Agreement)"
+    zh_cn: "长期供应协议（LTA）"
+    definition_en: "Multi-year supply contract committing allocated volume or prepayment between supplier and buyer."
+    status: draft
+  - key: oem
+    domain: supply_chain
+    en: "OEM (Original Equipment Manufacturer)"
+    zh_cn: "原始设备制造商（OEM）"
+    definition_en: "Branded hardware manufacturer procuring memory for servers, PCs, smartphones, or vehicles."
+    status: draft
+  - key: odm
+    domain: supply_chain
+    en: "ODM (Original Design Manufacturer)"
+    zh_cn: "原始设计制造商（ODM）"
+    definition_en: "Contract designer and assembler producing white-box servers, laptops, or boards for hyperscalers and brands."
+    status: draft
+  - key: csp_hyperscaler
+    domain: supply_chain
+    en: "CSP / Hyperscaler"
+    zh_cn: "云服务商/超大规模数据中心"
+    definition_en: "Large cloud platform operators driving enterprise DRAM, HBM, and eSSD demand."
+    status: draft
+  - key: module_maker
+    domain: supply_chain
+    en: "Memory Module Maker"
+    zh_cn: "内存模组厂"
+    definition_en: "Specialized assembler purchasing DRAM/NAND dies to manufacture branded DIMMs, SSDs, and cards."
+    status: draft
+  - key: distributor
+    domain: supply_chain
+    en: "Authorized Distributor"
+    zh_cn: "授权分销商"
+    definition_en: "Official sales intermediary supplying standard memory components to downstream OEMs and EMS firms."
+    status: draft
+  - key: spot_market
+    domain: supply_chain
+    en: "Spot Market"
+    zh_cn: "现货市场"
+    definition_en: "Open short-term trading market for memory chips; reacts faster than quarterly contract prices."
+    status: draft
+  - key: contract_market
+    domain: supply_chain
+    en: "Contract Market"
+    zh_cn: "合约市场"
+    definition_en: "Negotiated direct supply pricing (monthly or quarterly) between memory makers and major OEM/CSP buyers."
+    status: draft
+  - key: supply_bottleneck
+    domain: supply_chain
+    en: "Supply Bottleneck"
+    zh_cn: "供应链瓶颈"
+    definition_en: "Constrained stage—such as CoWoS packaging or EUV tools—capping total finished-product output."
+    status: draft
+  - key: allocation
+    domain: supply_chain
+    en: "Supply Allocation"
+    zh_cn: "产能配额（配货）"
+    definition_en: "Rationed distribution of scarce memory supply among prioritized customers during tight cycles."
+    status: draft
+  - key: dual_sourcing
+    domain: supply_chain
+    en: "Dual Sourcing"
+    zh_cn: "双源采购"
+    definition_en: "Procurement practice qualifying at least two independent suppliers to reduce disruption risk."
+    status: draft
+  - key: silicon_content
+    domain: supply_chain
+    en: "Memory Content per Box"
+    zh_cn: "单机内存搭载量"
+    definition_en: "Average DRAM GB or NAND GB installed per server, smartphone, PC, or vehicle."
+    status: draft
+  - key: server_refresh
+    domain: supply_chain
+    en: "Server Refresh Cycle"
+    zh_cn: "服务器换代周期"
+    definition_en: "Periodic replacement of aging data-center hardware that triggers step-changes in DDR5/eSSD adoption."
+    status: draft
+  - key: wafer_allocation_shift
+    domain: supply_chain
+    en: "Wafer Allocation Shift"
+    zh_cn: "晶圆产能切换"
+    definition_en: "Reallocating fab wafer starts from legacy DDR4 toward HBM or DDR5, tightening legacy supply."
+    status: draft
+  - key: fab_ramp
+    domain: supply_chain
+    en: "Fab Ramp-Up"
+    zh_cn: "产能爬坡"
+    definition_en: "Gradual increase in wafer output and yield toward full rated capacity after tool installation."
+    status: draft
+  - key: end_of_life
+    domain: supply_chain
+    en: "EOL (End of Life)"
+    zh_cn: "停产（EOL）"
+    definition_en: "Supplier notice terminating production of an older memory generation or part number."
+    status: draft
+  - key: automotive_grade
+    domain: supply_chain
+    en: "Automotive-Grade Memory"
+    zh_cn: "车规级存储"
+    definition_en: "Memory qualified for extended temperature, shock, and long-term reliability standards (e.g., AEC-Q100)."
+    status: draft
+  - key: bonded_assembly
+    domain: supply_chain
+    en: "Bonded Assembly Hub"
+    zh_cn: "保税组装枢纽"
+    definition_en: "Cross-border assembly center performing module mounting or SSD integration inside a customs-bonded zone."
+    status: draft
+  - key: chip_shortage
+    domain: supply_chain
+    en: "Chip Shortage"
+    zh_cn: "缺芯（芯片短缺）"
+    definition_en: "Market imbalance where committed demand exceeds deliverable output across key product lines."
+    status: draft
+  - key: foundry_capacity_reservation
+    domain: supply_chain
+    en: "Packaging / Foundry Slot Reservation"
+    zh_cn: "先进封装/代工产能预订"
+    definition_en: "Advance booking of constrained CoWoS or logic base-die wafer slots required for HBM integration."
+    status: draft
+
+  # ============================================================================
+  # DOMAIN 4: FINANCIALS (57 terms)
+  # ============================================================================
+  - key: asp
+    domain: financials
+    en: "ASP (Average Selling Price)"
+    zh_cn: "平均售价（ASP）"
+    definition_en: "Total product revenue divided by units or normalized bits sold during a reporting period."
+    status: draft
+  - key: bit_growth
+    domain: financials
+    en: "Bit Shipment Growth"
+    zh_cn: "位元出货量增速"
+    definition_en: "Period-over-period percentage change in total normalized memory bits shipped."
+    status: draft
+  - key: bit_supply_growth
+    domain: financials
+    en: "Bit Supply Growth"
+    zh_cn: "位元供给增速"
+    definition_en: "Percentage expansion in total industry bit production driven by wafer starts, node shrinks, and layer stacks."
+    status: draft
+  - key: bit_demand_growth
+    domain: financials
+    en: "Bit Demand Growth"
+    zh_cn: "位元需求增速"
+    definition_en: "Percentage expansion in end-market bit consumption from unit shipments and content-per-box growth."
+    status: draft
+  - key: nominal_usd
+    domain: financials
+    en: "Nominal USD"
+    zh_cn: "名义美元"
+    definition_en: "Monetary value expressed in current-period US dollars without inflation adjustment (V1 baseline)."
+    status: draft
+  - key: real_usd
+    domain: financials
+    en: "Real (Inflation-Adjusted) USD"
+    zh_cn: "实际美元（经通胀调整）"
+    definition_en: "Constant-dollar value deflated by a reference price index; not applied in V1."
+    status: draft
+  - key: fx_period_average
+    domain: financials
+    en: "Period-Average Exchange Rate"
+    zh_cn: "期间平均汇率"
+    definition_en: "Mean exchange rate over a matching month or year (ECB/BIS source) used to convert native-currency trade flows."
+    status: draft
+  - key: fx_translation_effect
+    domain: financials
+    en: "FX Translation Effect"
+    zh_cn: "汇率折算效应"
+    definition_en: "Portion of nominal USD change driven solely by exchange-rate fluctuations rather than local-currency volume or price."
+    status: draft
+  - key: revenue
+    domain: financials
+    en: "Revenue (Net Sales)"
+    zh_cn: "营业收入（净销售额）"
+    definition_en: "Gross top-line income recognized from semiconductor sales net of returns and rebates."
+    status: draft
+  - key: cogs
+    domain: financials
+    en: "COGS (Cost of Goods Sold)"
+    zh_cn: "营业成本（销货成本）"
+    definition_en: "Direct production costs including wafer materials, depreciation, utilities, packaging, and fab labor."
+    status: draft
+  - key: gross_profit
+    domain: financials
+    en: "Gross Profit"
+    zh_cn: "毛利润"
+    definition_en: "Revenue minus cost of goods sold."
+    status: draft
+  - key: gross_margin
+    domain: financials
+    en: "Gross Margin (%)"
+    zh_cn: "毛利率"
+    definition_en: "Gross profit divided by revenue; highly cyclical in DRAM and NAND manufacturing."
+    status: draft
+  - key: operating_income
+    domain: financials
+    en: "Operating Income (EBIT)"
+    zh_cn: "营业利润（EBIT）"
+    definition_en: "Profit from core operations after deducting COGS, R&D, and SG&A expenses."
+    status: draft
+  - key: operating_margin
+    domain: financials
+    en: "Operating Margin (%)"
+    zh_cn: "营业利润率"
+    definition_en: "Operating income divided by revenue."
+    status: draft
+  - key: ebitda
+    domain: financials
+    en: "EBITDA"
+    zh_cn: "息税折旧摊销前利润（EBITDA）"
+    definition_en: "Operating income plus depreciation and amortization, commonly used to compare capital-intensive fabs."
+    status: draft
+  - key: net_income
+    domain: financials
+    en: "Net Income"
+    zh_cn: "净利润"
+    definition_en: "Bottom-line earnings after interest, taxes, and non-operating items."
+    status: draft
+  - key: capex
+    domain: financials
+    en: "CapEx (Capital Expenditure)"
+    zh_cn: "资本开支（CapEx）"
+    definition_en: "Cash invested in new fab buildings, cleanrooms, and wafer fab equipment."
+    status: draft
+  - key: capex_intensity
+    domain: financials
+    en: "CapEx Intensity (%)"
+    zh_cn: "资本开支强度"
+    definition_en: "Capital expenditure divided by revenue, indicating investment aggressiveness across the cycle."
+    status: draft
+  - key: depreciation
+    domain: financials
+    en: "Depreciation Expense"
+    zh_cn: "折旧费用"
+    definition_en: "Non-cash allocation of fab and equipment cost over useful life; a major component of memory COGS."
+    status: draft
+  - key: free_cash_flow
+    domain: financials
+    en: "Free Cash Flow (FCF)"
+    zh_cn: "自由现金流（FCF）"
+    definition_en: "Operating cash flow minus capital expenditures."
+    status: draft
+  - key: operating_cash_flow
+    domain: financials
+    en: "Operating Cash Flow (OCF)"
+    zh_cn: "经营活动现金流"
+    definition_en: "Cash generated by core business operations before capital investment and financing."
+    status: draft
+  - key: inventory_turnover
+    domain: financials
+    en: "Inventory Turnover"
+    zh_cn: "存货周转率"
+    definition_en: "COGS divided by average inventory over a period; gauges sell-through velocity."
+    status: draft
+  - key: inventory_writedown
+    domain: financials
+    en: "Inventory Write-Down (LCM)"
+    zh_cn: "存货跌价准备"
+    definition_en: "Accounting charge reducing inventory book value to net realizable value during severe downturns."
+    status: draft
+  - key: gross_margin_bridge
+    domain: financials
+    en: "Margin Bridge"
+    zh_cn: "利润率桥接分析"
+    definition_en: "Decomposition of period-over-period margin change across ASP, bit cost, FX, utilization, and write-downs."
+    status: draft
+  - key: bit_cost_reduction
+    domain: financials
+    en: "Cost per Bit Reduction"
+    zh_cn: "单位比特成本降幅"
+    definition_en: "Annualized percentage decline in manufacturing cost per normalized bit via node shrink or yield gains."
+    status: draft
+  - key: break_even_price
+    domain: financials
+    en: "Cash Cost / Break-Even Price"
+    zh_cn: "现金成本/盈亏平衡价"
+    definition_en: "Minimum ASP required to cover variable cash cost (or full COGS including depreciation)."
+    status: draft
+  - key: cash_cost
+    domain: financials
+    en: "Variable Cash Cost"
+    zh_cn: "可变现金成本"
+    definition_en: "Out-of-pocket manufacturing cost per unit/bit excluding non-cash depreciation."
+    status: draft
+  - key: r_and_d_expense
+    domain: financials
+    en: "R&D Expense"
+    zh_cn: "研发费用"
+    definition_en: "Spending on next-generation node, HBM, 3D NAND, and controller development."
+    status: draft
+  - key: sg_and_a
+    domain: financials
+    en: "SG&A Expense"
+    zh_cn: "销售及管理费用（SG&A）"
+    definition_en: "Selling, general, and administrative overhead outside direct manufacturing and R&D."
+    status: draft
+  - key: book_to_bill
+    domain: financials
+    en: "Book-to-Bill Ratio"
+    zh_cn: "订单出货比（BB值）"
+    definition_en: "Ratio of new orders received to shipments billed; values above 1.0 signal expanding demand."
+    status: draft
+  - key: backlog
+    domain: financials
+    en: "Order Backlog"
+    zh_cn: "在手订单"
+    definition_en: "Value of firm customer orders booked but not yet shipped or recognized as revenue."
+    status: draft
+  - key: prepayment
+    domain: financials
+    en: "Customer Prepayment / Deposit"
+    zh_cn: "客户预付款/保证金"
+    definition_en: "Upfront cash paid under LTAs to secure future DRAM, HBM, or NAND supply allocations."
+    status: draft
+  - key: yoy
+    domain: financials
+    en: "YoY (Year-over-Year)"
+    zh_cn: "同比（YoY）"
+    definition_en: "Percentage change comparing a period to the same calendar period one year earlier."
+    status: draft
+  - key: mom
+    domain: financials
+    en: "MoM (Month-over-Month)"
+    zh_cn: "环比（月度 MoM）"
+    definition_en: "Percentage change comparing a monthly observation to the immediately preceding month."
+    status: draft
+  - key: qoq
+    domain: financials
+    en: "QoQ (Quarter-over-Quarter)"
+    zh_cn: "环比（季度 QoQ）"
+    definition_en: "Percentage change comparing a quarterly figure to the immediately preceding quarter."
+    status: draft
+  - key: ytd
+    domain: financials
+    en: "YTD (Year-to-Date)"
+    zh_cn: "年初至今累计（YTD）"
+    definition_en: "Cumulative sum from January through the latest complete observed month of the calendar year."
+    status: draft
+  - key: ttm
+    domain: financials
+    en: "TTM (Trailing Twelve Months)"
+    zh_cn: "滚动十二个月（TTM）"
+    definition_en: "Rolling sum of the 12 most recent complete monthly observations."
+    status: draft
+  - key: cagr
+    domain: financials
+    en: "CAGR (Compound Annual Growth Rate)"
+    zh_cn: "复合年均增长率（CAGR）"
+    definition_en: "Smoothed annualized growth rate linking start and end values over multiple years."
+    status: draft
+  - key: hhi
+    domain: financials
+    en: "HHI (Herfindahl-Hirschman Index)"
+    zh_cn: "赫芬达尔-赫希曼指数（HHI）"
+    definition_en: "Concentration index equal to the sum of squared percentage market shares (0 to 10,000, displayed as integer)."
+    status: draft
+  - key: market_share
+    domain: financials
+    en: "Market Share (%)"
+    zh_cn: "市场份额"
+    definition_en: "An entity's value divided by the mutually exclusive universe total, expressed as a percentage."
+    status: draft
+  - key: basis_points
+    domain: financials
+    en: "Basis Points (bps)"
+    zh_cn: "基点（bps）"
+    definition_en: "One hundredth of a percentage point (100 bps = 1.0%)."
+    status: draft
+  - key: percentage_points
+    domain: financials
+    en: "Percentage Points (pp)"
+    zh_cn: "百分点（pp）"
+    definition_en: "Absolute arithmetic difference between two percentages."
+    status: draft
+  - key: fiscal_year
+    domain: financials
+    en: "Fiscal Year (FY)"
+    zh_cn: "财政年度（FY）"
+    definition_en: "A company's 12-month financial reporting period, which may differ from the calendar year."
+    status: draft
+  - key: calendarization
+    domain: financials
+    en: "Calendarization"
+    zh_cn: "财年日历化"
+    definition_en: "Documented alignment of non-calendar corporate fiscal quarters with calendar periods."
+    status: draft
+  - key: working_capital
+    domain: financials
+    en: "Working Capital"
+    zh_cn: "营运资金"
+    definition_en: "Current assets minus current liabilities (notably inventory, receivables, and payables)."
+    status: draft
+  - key: roic
+    domain: financials
+    en: "ROIC (Return on Invested Capital)"
+    zh_cn: "投入资本回报率（ROIC）"
+    definition_en: "After-tax operating profit divided by average invested capital."
+    status: draft
+  - key: roe
+    domain: financials
+    en: "ROE (Return on Equity)"
+    zh_cn: "净资产收益率（ROE）"
+    definition_en: "Net income divided by average shareholders' equity."
+    status: draft
+  - key: price_to_book
+    domain: financials
+    en: "Price-to-Book Ratio (P/B)"
+    zh_cn: "市净率（P/B）"
+    definition_en: "Equity valuation multiple often referenced for cyclical memory manufacturers."
+    status: draft
+  - key: ev_ebitda
+    domain: financials
+    en: "EV / EBITDA"
+    zh_cn: "企业价值倍数（EV/EBITDA）"
+    definition_en: "Enterprise value divided by EBITDA, normalizing capital structure differences."
+    status: draft
+  - key: consensus_estimate
+    domain: financials
+    en: "Consensus Estimate"
+    zh_cn: "市场一致预期"
+    definition_en: "Aggregated analyst forecast; strictly excluded from observed historical totals."
+    status: draft
+  - key: guidance
+    domain: financials
+    en: "Management Guidance"
+    zh_cn: "管理层业绩指引"
+    definition_en: "Forward-looking revenue, margin, bit-growth, or CapEx outlook issued by a company."
+    status: draft
+  - key: government_subsidy
+    domain: financials
+    en: "Semiconductor Subsidy / Grant"
+    zh_cn: "半导体政府补贴"
+    definition_en: "Public capital grant or tax credit offsetting domestic fab construction or equipment costs."
+    status: draft
+  - key: cycle_peak
+    domain: financials
+    en: "Cycle Peak"
+    zh_cn: "行业周期高点"
+    definition_en: "Phase characterized by tight supply, elevated ASPs, peak gross margins, and aggressive CapEx commitments."
+    status: draft
+  - key: cycle_trough
+    domain: financials
+    en: "Cycle Trough"
+    zh_cn: "行业周期低谷"
+    definition_en: "Phase characterized by oversupply, falling ASPs, inventory write-downs, and wafer input cuts."
+    status: draft
+  - key: price_elasticity
+    domain: financials
+    en: "Price Elasticity of Demand"
+    zh_cn: "需求价格弹性"
+    definition_en: "Sensitivity of memory bit content/demand to changes in ASP per gigabyte."
+    status: draft
+  - key: operating_leverage
+    domain: financials
+    en: "Operating Leverage"
+    zh_cn: "经营杠杆"
+    definition_en: "High fixed-cost sensitivity causing memory profits to swing sharply with ASP and utilization changes."
+    status: draft
+  - key: cost_of_capital
+    domain: financials
+    en: "WACC (Weighted Average Cost of Capital)"
+    zh_cn: "加权平均资本成本（WACC）"
+    definition_en: "Blended required return across debt and equity used to evaluate fab investments."
+    status: draft

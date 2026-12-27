@@ -1,0 +1,43 @@
+# Runtime data and local backups (never commit real or local runtime artifacts)
+data/
+backups/
+exports/local/
+
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Secrets & local environment files (never commit .env!)
+.env
+.env.*
+!.env.example
+
+# Node / frontend build caches
+node_modules/
+/dist/
+# Explicitly keep compiled frontend bundle committed for Python-only Windows runtime
+!frontend/dist/
+!frontend/dist/**
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Logs
+*.log
