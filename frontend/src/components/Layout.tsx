@@ -54,8 +54,8 @@ export function Layout({ health, children }: LayoutProps) {
       )}
 
       {/* Executive Deep Navy-Slate Header Bar */}
-      <header className="no-print bg-[#051c2c] text-white border-b border-[#102a43] px-4 lg:px-6 h-14 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 shrink-0">
+      <header className="no-print bg-[#051c2c] text-white border-b border-[#102a43] px-3 lg:px-5 h-14 flex items-center justify-between gap-2 xl:gap-3">
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
@@ -65,10 +65,10 @@ export function Layout({ health, children }: LayoutProps) {
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
           <div className="whitespace-nowrap">
-            <div className="font-editorial text-[15px] tracking-tight text-white leading-tight">
+            <div className="font-editorial text-[14px] xl:text-[15px] tracking-tight text-white leading-tight">
               {t.app.title}
             </div>
-            <div className="text-[10px] uppercase tracking-[0.12em] text-slate-300/90 leading-tight mt-0.5">
+            <div className="text-[10px] uppercase tracking-[0.09em] text-slate-300/90 leading-tight mt-0.5">
               {t.app.subtitle}
               <span className="hidden 2xl:inline code-mono tracking-normal normal-case text-slate-400">
                 {" "}• {t.app.localhostOnly}
@@ -78,14 +78,14 @@ export function Layout({ health, children }: LayoutProps) {
         </div>
 
         {/* Minimal Underline Desktop Nav */}
-        <nav aria-label="Primary navigation" className="hidden lg:flex items-stretch h-full gap-1 xl:gap-2">
+        <nav aria-label="Primary navigation" className="hidden lg:flex items-stretch h-full gap-0.5 xl:gap-1.5 min-w-0">
           {NAV_ITEMS.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
-                `inline-flex items-center px-2 xl:px-2.5 text-xs font-medium tracking-wide whitespace-nowrap border-b-2 transition-colors ${
+                `inline-flex items-center px-1.5 xl:px-2.5 text-[11px] xl:text-xs font-medium tracking-wide whitespace-nowrap border-b-2 transition-colors ${
                   isActive
                     ? "border-[#2251ff] text-white"
                     : "border-transparent text-slate-300 hover:text-white hover:border-slate-500"
@@ -98,8 +98,8 @@ export function Layout({ health, children }: LayoutProps) {
         </nav>
 
         {/* Gate Badge & Gated ZH-CN Toggle */}
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="hidden xl:inline-flex items-center rounded-sm border border-white/20 bg-white/5 px-2 py-0.5 text-[10px] tracking-wider text-slate-200 code-mono whitespace-nowrap">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="hidden xl:inline-flex items-center rounded-sm border border-white/20 bg-white/5 px-1.5 py-0.5 text-[10px] tracking-wide text-slate-200 code-mono whitespace-nowrap">
             {health?.gate_1_approved ? "GATE 1: OPEN" : "GATE 1: CLOSED"}
           </span>
           <button
@@ -107,9 +107,9 @@ export function Layout({ health, children }: LayoutProps) {
             disabled
             title={zhGatedReason}
             aria-label={`ZH-CN toggle disabled: ${zhGatedReason}`}
-            className="inline-flex items-center gap-1 rounded-sm border border-white/20 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300 cursor-not-allowed opacity-80 whitespace-nowrap"
+            className="inline-flex items-center gap-1 rounded-sm border border-white/20 bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300 cursor-not-allowed opacity-80 whitespace-nowrap"
           >
-            <Languages className="h-3 w-3" aria-hidden="true" />
+            <Languages className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span className="font-semibold text-white">EN</span>
             <span className="text-slate-400">/</span>
             <span className="line-through text-slate-400">中文</span>

@@ -2,7 +2,7 @@
 
 A local-first, auditable trade-intelligence platform focused on global memory semiconductors (`HS 854232` baseline, separate SSD `HS 852351`, and national 8/10-digit extensions where defensible).
 
-> **Status: Phase 1 — Schemas, Source Catalogue, Rights Logs & Reference Taxonomies (STOPPED at Gate 1)**
+> **Status: V1 Release Candidate — Phase 7 Packaging & Acceptance (Gate 1 Closed for Live Ingestion)**
 > No live trade, X, or RSS API calls or real-data ingestion have been executed. Live ingestion begins only after explicit maintainer **Gate 1** sign-off in `docs/06_rights_decision_log.md` (`config/app.yaml`: `live_ingestion_enabled: false`, `gate_1_approved: false`).
 
 ---
@@ -25,18 +25,17 @@ Qualitative/expert commentary (`config/sources/qualitative/`) is strictly isolat
 
 ## Quickstart
 
-### Windows 10/11 (Target Runtime)
+### Windows 10/11 (Target Runtime — Zero Admin, Zero Node.js)
 
 ```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-Copy-Item .env.example .env
-pytest -v
+# One-time setup (creates .venv, installs pinned requirements, copies .env, builds demo snapshot)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\setup.ps1
+
+# Launch server strictly on http://127.0.0.1:8000 and open default browser
+scripts\windows\run.bat
 ```
 
-*(Automated launchers `scripts/windows/setup.ps1`, `scripts/windows/start.ps1`, and `scripts/windows/run.bat` will be added in the application phase. Node.js is only required when rebuilding `frontend/`.)*
+*(Node.js is only required when rebuilding `frontend/`. The pre-compiled `frontend/dist/` bundle is committed in Git.)*
 
 ### Linux / Development
 
@@ -90,6 +89,13 @@ memory-research/
 - [`docs/03_data_dictionary.md`](docs/03_data_dictionary.md) — 36 observation fields, 17 `observation_status` enums, core tables (13 attributes/field)
 - [`docs/04_formula_catalog.md`](docs/04_formula_catalog.md) — Financial conventions, USD/FX rules, rounding, unit-value guards, formulas
 - [`docs/05_validation_spec.md`](docs/05_validation_spec.md) — 21 validation rules, quarantine workflow, calibrated review triggers
+- [`docs/06_rights_decision_log.md`](docs/06_rights_decision_log.md) — Source rights review & Gate 1 approval log
+- [`docs/07_rejected_sources_log.md`](docs/07_rejected_sources_log.md) — Rejected/deferred sources & unverified leads
+- [`docs/08_research_methodology.md`](docs/08_research_methodology.md) — Research methodology & evidence labelling
+- [`docs/09_refresh_runbook.md`](docs/09_refresh_runbook.md) — 13-step refresh orchestrator, stale fallback & recovery runbook
+- [`docs/10_acceptance_checklist.md`](docs/10_acceptance_checklist.md) — 18-point Section 23 Acceptance Checklist & 11-point Definition of Done
+- [`docs/11_monthly_briefing_process.md`](docs/11_monthly_briefing_process.md) — Monthly executive briefing workflow
+- [`docs/12_maintenance_handover.md`](docs/12_maintenance_handover.md) — Windows/Linux operations, backups, Gate 1 procedure & Phase 8 roadmap
 - [`docs/glossary_en_zh.yaml`](docs/glossary_en_zh.yaml) — Draft EN ↔ ZH-CN industry glossary (pending maintainer approval)
 
 ---

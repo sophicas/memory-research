@@ -350,3 +350,58 @@ def test_cli_export_commands(demo_env: dict[str, Path], tmp_path: Path) -> None:
     assert out_html.is_file() and out_html.stat().st_size > 500_000
     assert out_csv.read_bytes().startswith(b"\xef\xbb\xbf")
     assert json.loads(out_json.read_text(encoding="utf-8"))["generated_ts"] == FIXED_TS
+
+
+def test_briefing_corridors_separate_export_and_import_flows(
+    active_bundle: tuple[SnapshotBundle, list[dict]],
+) -> None:
+    """Phase 6 Reviewer M1: export and import between the same pair must not be conflated."""
+    from memory_intel.reporting.html_briefing import _build_context
+
+    bundle, _ = active_bundle
+    catalog = CatalogReader(REPO_ROOT)
+    pair_rows = [
+        {
+            "observation_id": "obs_exp_1",
+            "source_id": "synthetic_demo",
+            "period_key": "2025-01",
+            "frequency": "M",
+            "reporter_entity_id": "KOR",
+            "reporter_name_native": "Republic of Korea",
+            "partner_entity_id": "USA",
+            "partner_name_native": "United States",
+            "flow_code": "export",
+            "product_code_native": "854232",
+            "observation_status": "observed_positive",
+            "quality_status": "observed_positive",
+            "canonical_usd_value": 100.0,
+            "derived_usd_value": 100.0,
+            "source_usd_value": 100.0,
+            "re_export_indicator": False,
+        },
+        {
+            "observation_id": "obs_imp_1",
+            "source_id": "synthetic_demo",
+            "period_key": "2025-01",
+            "frequency": "M",
+            "reporter_entity_id": "KOR",
+            "reporter_name_native": "Republic of Korea",
+            "partner_entity_id": "USA",
+            "partner_name_native": "United States",
+            "flow_code": "import",
+            "product_code_native": "854232",
+            "observation_status": "observed_positive",
+            "quality_status": "observed_positive",
+            "canonical_usd_value": 40.0,
+            "derived_usd_value": 40.0,
+            "source_usd_value": 40.0,
+            "re_export_indicator": False,
+        },
+    ]
+
+    ctx = _build_context(bundle, pair_rows, catalog, generated_ts=FIXED_TS)
+    corridors = ctx["top_corridors"]
+    assert len(corridors) == 2
+    by_flow = {c["flow"]: c["value_usd"] for c in corridors}
+    assert by_flow == {"export": 100.0, "import": 40.0}
+
