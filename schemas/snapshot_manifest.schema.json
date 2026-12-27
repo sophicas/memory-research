@@ -105,8 +105,8 @@
     },
     "data_label": {
       "type": "string",
-      "enum": ["SYNTHETIC", "OBSERVED", "MIXED"],
-      "description": "Explicit provenance label indicating whether snapshot contains synthetic, observed, or mixed data."
+      "enum": ["SYNTHETIC", "OBSERVED", "REAL_PARTIAL", "MIXED"],
+      "description": "Explicit provenance label indicating whether snapshot contains synthetic, observed, partial live, or mixed data."
     },
     "is_synthetic": {
       "type": "boolean",

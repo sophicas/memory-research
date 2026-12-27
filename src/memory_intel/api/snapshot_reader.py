@@ -70,7 +70,12 @@ class SnapshotBundle:
                 else (
                     "NO SNAPSHOT LOADED. Build a synthetic demo snapshot or run refresh in /operator."
                     if self.snapshot_id is None
-                    else f"Snapshot {self.snapshot_id} ({self.data_label})"
+                    else (
+                        "LIVE PARTIAL DATA — WAVE 1 (EU + SG + ECB non-TWD). "
+                        "Partial keyless coverage only; NOT complete global trade totals."
+                        if self.data_label.upper() == "REAL_PARTIAL"
+                        else f"Snapshot {self.snapshot_id} ({self.data_label})"
+                    )
                 )
             ),
             "stale_sources": list(self.manifest.get("stale_sources") or []),

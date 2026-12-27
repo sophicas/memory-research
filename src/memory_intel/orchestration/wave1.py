@@ -1,0 +1,986 @@
+"""Wave 1 keyless real-data normalizer and REAL_PARTIAL snapshot builder.
+
+Ingests a bounded, polite read-only pull strictly from the 3 verified keyless
+Wave 1 sources:
+  - ``fx_ecb`` (ECB EXR reference rates, non-TWD currencies only)
+  - ``trade_eurostat_comext`` (DS-045409, EU-27 and member states kept separate)
+  - ``trade_sg_singstat`` (T010001, Thousand SGD, domestic exports vs re-exports)
+
+Hard guardrails:
+  - ``config/app.yaml`` defaults remain ``gate_1_approved: false`` and
+    ``live_ingestion_enabled: false``.
+  - Execution requires explicit ``allow_wave1_keyless=True`` (CLI
+    ``--allow-wave1-keyless``).
+  - Native values and units are preserved in ``observations_normalized``;
+    derived USD & kg are computed strictly in ``trade_observations_derived``
+    without overwriting native columns.
+  - Snapshots are stamped ``is_synthetic=False`` and ``data_label="REAL_PARTIAL"``
+    and NEVER substitute synthetic fixtures on live HTTP failures.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+import yaml
+
+from memory_intel.audit.log import AuditLog, DeletionLog
+from memory_intel.backups.manager import BackupManager
+from memory_intel.core.constants import build_geo_lookup
+from memory_intel.derived import DerivedIndicatorBuilder
+from memory_intel.ingestion.adapters.fx import ECBFxAdapter
+from memory_intel.ingestion.adapters.trade import EurostatComextAdapter, SingaporeStatAdapter
+from memory_intel.ingestion.base import SourceConfig
+from memory_intel.ingestion.errors import GateNotApprovedError, IngestionError
+from memory_intel.ingestion.raw_writer import RawArtifactWriter
+from memory_intel.mirror import MirrorComparisonEngine
+from memory_intel.normalization import ObservationNormalizer
+from memory_intel.snapshots.builder import SnapshotBuilder
+from memory_intel.storage.duckdb_backend import DuckDBStorageBackend
+from memory_intel.validation import QuarantineQueue, ValidationEngine, ValidationThresholds
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+
+WAVE1_ALLOWLIST: tuple[str, ...] = (
+    "fx_ecb",
+    "trade_eurostat_comext",
+    "trade_sg_singstat",
+)
+DEFAULT_ECB_CURRENCIES: tuple[str, ...] = ("USD", "SGD", "JPY", "KRW", "CNY", "HKD")
+DEFAULT_WAVE1_PRODUCTS: tuple[str, ...] = ("854232", "852351")
+DEFAULT_EUROSTAT_REPORTERS: tuple[str, ...] = ("EU27_2020",)
+
+_MONTH_ABBR: dict[str, str] = {
+    "jan": "01",
+    "feb": "02",
+    "mar": "03",
+    "apr": "04",
+    "may": "05",
+    "jun": "06",
+    "jul": "07",
+    "aug": "08",
+    "sep": "09",
+    "oct": "10",
+    "nov": "11",
+    "dec": "12",
+}
+
+_EUROSTAT_FLOW_MAP: dict[str, tuple[str, str, str]] = {
+    "1": ("import", "CIF", "cif"),
+    "2": ("export", "FOB", "fob"),
+}
+
+_SINGSTAT_TRADE_TYPE_MAP: dict[str, tuple[str, str, str, str]] = {
+    "DOMESTIC EXPORTS": ("export", "direct_only", "FOB", "fob"),
+    "RE-EXPORTS": ("re_export", "re_export_only", "FOB", "fob"),
+    "IMPORTS": ("import", "unspecified", "CIF", "cif"),
+}
+
+_RE_YYYY_MM = re.compile(r"^([0-9]{4})-(0[1-9]|1[0-2])$")
+_RE_YYYY_M_MM = re.compile(r"^([0-9]{4})M(0[1-9]|1[0-2])$", re.IGNORECASE)
+_RE_YYYY_MON = re.compile(r"^([0-9]{4})\s+([A-Za-z]{3})$")
+_RE_YYYY = re.compile(r"^([0-9]{4})$")
+
+
+def _utc_iso() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _utc_vintage(prefix: str = "v") -> str:
+    return f"{prefix}{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}"
+
+
+def _unique_artifact_id(prefix: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", prefix).strip("_")
+    return f"{cleaned}_{uuid.uuid4().hex[:8]}"
+
+
+def _load_source_config(source_id: str, config_dir: Path | None = None) -> SourceConfig:
+    if source_id not in WAVE1_ALLOWLIST:
+        raise ValueError(
+            f"Source {source_id!r} is not in WAVE1_ALLOWLIST {WAVE1_ALLOWLIST}"
+        )
+    cfg_root = config_dir or (REPO_ROOT / "config" / "sources")
+    path = cfg_root / f"{source_id}.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"Invalid source config YAML: {path}")
+    return SourceConfig.from_dict(data)
+
+
+def _dim_get(record: Mapping[str, Any], *keys: str) -> Any:
+    lowered = {str(k).lower(): v for k, v in record.items()}
+    for key in keys:
+        if key in record:
+            return record[key]
+        if key.lower() in lowered:
+            return lowered[key.lower()]
+    return None
+
+
+def parse_eurostat_period(raw: Any) -> str | None:
+    """Normalize Eurostat period strings (``2025-11``, ``2025M11``, ``2025``)."""
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    if _RE_YYYY_MM.match(text):
+        return text
+    m = _RE_YYYY_M_MM.match(text)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}"
+    if _RE_YYYY.match(text):
+        return text
+    return None
+
+
+def parse_singstat_period(raw: Any) -> str | None:
+    """Parse SingStat period strings such as ``'2025 Nov'`` into ``'2025-11'``."""
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    if _RE_YYYY_MM.match(text):
+        return text
+    m = _RE_YYYY_MON.match(text)
+    if m:
+        month = _MONTH_ABBR.get(m.group(2).lower())
+        if month:
+            return f"{m.group(1)}-{month}"
+    if _RE_YYYY.match(text):
+        return text
+    return None
+
+
+def period_to_singstat_time_filter(period: str) -> str:
+    """Convert ``YYYY-MM`` to SingStat ``YYYY Mon`` timeFilter format."""
+    m = _RE_YYYY_MM.match(period.strip())
+    if not m:
+        return period.strip()
+    year, month = m.group(1), m.group(2)
+    abbr_map = {v: k.title() for k, v in _MONTH_ABBR.items()}
+    return f"{year} {abbr_map[month]}"
+
+
+def _period_frequency(period_key: str) -> str:
+    return "M" if _RE_YYYY_MM.match(period_key) else "A"
+
+
+def build_ecb_cross_rates(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    vintage_id: str,
+    is_synthetic: bool = False,
+) -> list[dict[str, Any]]:
+    """Build exact period-average ``fx_rates`` rows from parsed ECB EXR records.
+
+    Rules:
+      - ``TWD`` is explicitly excluded (absent from ECB reference rates).
+      - Given ``rate(CCY/EUR, p)`` and ``rate(USD/EUR, p)`` for the exact same
+        period ``p``:
+          * ``EUR``: ``usd_per_native = rate(USD/EUR, p)``
+          * ``CCY != EUR``: ``usd_per_native = rate(USD/EUR, p) / rate(CCY/EUR, p)``
+      - Only emits rows when both rates exist and are strictly ``> 0``.
+      - NEVER carries forward rates across periods.
+    """
+    rates_by_period: dict[str, dict[str, tuple[float, str]]] = {}
+    for rec in records:
+        currency = str(rec.get("currency") or "").strip().upper()
+        base = str(rec.get("base_currency") or "EUR").strip().upper()
+        period_key = str(rec.get("period") or "").strip()
+        freq = str(rec.get("freq") or _period_frequency(period_key)).strip().upper()
+        raw_rate = rec.get("rate")
+
+        if not currency or currency == "TWD":
+            continue
+        if base != "EUR" or not period_key or raw_rate is None:
+            continue
+        try:
+            rate_val = float(raw_rate)
+        except (TypeError, ValueError):
+            continue
+        if rate_val <= 0:
+            continue
+        rates_by_period.setdefault(period_key, {})[currency] = (rate_val, freq)
+
+    output: list[dict[str, Any]] = []
+    for period_key in sorted(rates_by_period):
+        ccy_map = rates_by_period[period_key]
+        usd_entry = ccy_map.get("USD")
+        if usd_entry is None:
+            continue
+        usd_per_eur, usd_freq = usd_entry
+        if usd_per_eur <= 0:
+            continue
+
+        output.append(
+            {
+                "currency": "EUR",
+                "period_key": period_key,
+                "frequency": usd_freq,
+                "usd_per_native": usd_per_eur,
+                "fx_source": "ECB",
+                "publication_date": None,
+                "vintage_id": vintage_id,
+                "is_synthetic": bool(is_synthetic),
+                "notes": "ECB period-average reference rate (USD per 1 EUR).",
+            }
+        )
+        for currency in sorted(ccy_map):
+            if currency in {"USD", "EUR", "TWD"}:
+                continue
+            ccy_per_eur, ccy_freq = ccy_map[currency]
+            if ccy_per_eur <= 0:
+                continue
+            output.append(
+                {
+                    "currency": currency,
+                    "period_key": period_key,
+                    "frequency": ccy_freq,
+                    "usd_per_native": usd_per_eur / ccy_per_eur,
+                    "fx_source": "ECB",
+                    "publication_date": None,
+                    "vintage_id": vintage_id,
+                    "is_synthetic": bool(is_synthetic),
+                    "notes": f"ECB period-average cross-rate: (USD/EUR) / ({currency}/EUR).",
+                }
+            )
+    return output
+
+
+def _eurostat_join_key(rec: Mapping[str, Any]) -> tuple[str, str, str, str, str]:
+    reporter = str(_dim_get(rec, "reporter") or "").strip().upper()
+    partner = str(_dim_get(rec, "partner") or "").strip().upper()
+    product = str(_dim_get(rec, "product") or "").strip()
+    flow = str(_dim_get(rec, "flow") or "").strip()
+    period = parse_eurostat_period(_dim_get(rec, "time", "time_period", "TIME_PERIOD")) or ""
+    return (reporter, partner, product, flow, period)
+
+
+def normalize_eurostat_records(
+    value_records: Sequence[Mapping[str, Any]],
+    qty_records: Sequence[Mapping[str, Any]] | None = None,
+    *,
+    vintage_id: str,
+    raw_artifact_id: str | None = None,
+    source_url: str = EurostatComextAdapter.base_url,
+    retrieval_ts_utc: str | None = None,
+    geo_lookup: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """Convert parsed Eurostat Comext DS-045409 records into normalizer-ready dicts.
+
+    Preserves:
+      - Native currency ``EUR`` (``VALUE_IN_EUROS``), ``source_usd_value=None``.
+      - Quantity converted strictly from ``QUANTITY_IN_100KG`` (``x100.0`` to ``kg``)
+        on matching ``(reporter, partner, product, flow, time)`` keys.
+      - Flow ``"1"`` → ``import`` (CIF), ``"2"`` → ``export`` (FOB).
+      - ``EU27_2020`` / ``EU`` kept strictly separate from individual member states.
+      - Status ``":"`` or ``None`` value → ``quality_status="missing"`` (never ``0``).
+    """
+    _ = geo_lookup  # Reserved for caller symmetry; native codes preserved verbatim.
+    qty_by_key: dict[tuple[str, str, str, str, str], float] = {}
+    for qrec in qty_records or ():
+        status_flag = str(qrec.get("status_flag") or "").strip()
+        qval = qrec.get("value")
+        if status_flag == ":" or status_flag.lower() == "c" or qval is None:
+            continue
+        try:
+            q_num = float(qval)
+        except (TypeError, ValueError):
+            continue
+        if q_num < 0:
+            continue
+        key = _eurostat_join_key(qrec)
+        if all(key):
+            qty_by_key[key] = q_num * 100.0
+
+    ts = retrieval_ts_utc or _utc_iso()
+    normalized_inputs: list[dict[str, Any]] = []
+    for rec in value_records:
+        key = _eurostat_join_key(rec)
+        reporter, partner, product, flow_raw, period_key = key
+        if not reporter or not partner or not product or not period_key:
+            continue
+        flow_meta = _EUROSTAT_FLOW_MAP.get(flow_raw)
+        if flow_meta is None:
+            continue
+        flow_code, incoterm_basis, valuation_basis = flow_meta
+
+        status_flag = str(rec.get("status_flag") or "").strip()
+        raw_val = rec.get("value")
+        native_value: float | None = None
+        quality_status: str
+
+        if status_flag == ":":
+            quality_status = "missing"
+        elif status_flag.lower() == "c":
+            quality_status = "confidential"
+        elif raw_val is None:
+            quality_status = "missing"
+        else:
+            try:
+                parsed = float(raw_val)
+            except (TypeError, ValueError):
+                parsed = None
+            if parsed is None:
+                quality_status = "missing"
+            else:
+                native_value = parsed
+                if parsed == 0:
+                    quality_status = "observed_true_zero"
+                elif parsed > 0:
+                    quality_status = "observed_positive"
+                else:
+                    quality_status = "pending_review"
+
+        qty_kg = qty_by_key.get(key)
+        notes = ["Native unit: VALUE_IN_EUROS"]
+        if reporter in {"EU27_2020", "EU", "EU27"}:
+            notes.append("EU aggregate kept separate from individual member states.")
+        if qty_kg is not None:
+            notes.append("Quantity scaled from QUANTITY_IN_100KG (x100 to kg).")
+        if status_flag and status_flag not in {"", ":"}:
+            notes.append(f"Eurostat status_flag={status_flag}")
+
+        normalized_inputs.append(
+            {
+                "source_id": "trade_eurostat_comext",
+                "dataset_id": "DS-045409",
+                "raw_artifact_id": raw_artifact_id,
+                "reporter_name_native": reporter,
+                "reporter_code_native": reporter,
+                "partner_name_native": partner,
+                "partner_code_native": partner,
+                "flow_code": flow_code,
+                "period_key": period_key,
+                "frequency": _period_frequency(period_key),
+                "product_code_native": product,
+                "product_desc_native": None,
+                "classification_system": "HS",
+                "classification_revision": "HS2022",
+                "customs_regime": "unspecified",
+                "native_value": native_value,
+                "native_currency": "EUR",
+                "source_usd_value": None,
+                "derived_usd_value": None,
+                "fx_rate_used": None,
+                "fx_source": None,
+                "fx_period": None,
+                "quantity_1": qty_kg,
+                "quantity_1_unit": "kg" if qty_kg is not None else None,
+                "quantity_2": None,
+                "quantity_2_unit": None,
+                "valuation_basis": valuation_basis,
+                "incoterm_basis": incoterm_basis,
+                "re_export_indicator": "unspecified",
+                "source_publisher": "Eurostat (European Commission)",
+                "dataset_name": "Comext International Trade in Goods (DS-045409)",
+                "source_url": source_url,
+                "retrieval_ts_utc": ts,
+                "publication_date": None,
+                "vintage_id": vintage_id,
+                "revision_status": "provisional",
+                "licence_status": "permitted",
+                "quality_status": quality_status,
+                "validation_flags": [],
+                "is_complete_period": True,
+                "notes_caveats": " ".join(notes),
+            }
+        )
+    return normalized_inputs
+
+
+def normalize_singstat_records(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    vintage_id: str,
+    raw_artifact_id: str | None = None,
+    source_url: str = f"{SingaporeStatAdapter.base_url}/T010001",
+    retrieval_ts_utc: str | None = None,
+    geo_lookup: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """Convert parsed SingStat ``T010001`` records into normalizer-ready dicts.
+
+    Preserves:
+      - Native unit provenance explicitly: ``Thousand SGD`` scaled ``x1000.0``
+        to exact ``SGD`` in ``native_value`` with ``source_usd_value=None`` and
+        an explicit ``notes_caveats`` annotation.
+      - Strict separation of ``DOMESTIC EXPORTS`` (``export`` / ``direct_only`` /
+        FOB), ``RE-EXPORTS`` (``re_export`` / ``re_export_only`` / FOB), and
+        ``IMPORTS`` (``import`` / ``unspecified`` / CIF).
+      - ``"na"`` / ``None`` values → ``quality_status="missing"`` (never ``0``).
+    """
+    lookup = geo_lookup if geo_lookup is not None else build_geo_lookup()
+    ts = retrieval_ts_utc or _utc_iso()
+    normalized_inputs: list[dict[str, Any]] = []
+
+    for rec in records:
+        trade_type = str(rec.get("trade_type_native") or "").strip().upper()
+        type_meta = _SINGSTAT_TRADE_TYPE_MAP.get(trade_type)
+        if type_meta is None:
+            # Skip aggregate rows such as TOTAL EXPORTS to prevent double-counting.
+            continue
+        flow_code, re_export_indicator, incoterm_basis, valuation_basis = type_meta
+
+        period_key = parse_singstat_period(rec.get("period_native"))
+        product_code = str(rec.get("product_code_native") or "").strip()
+        partner_name = str(rec.get("partner_name_native") or "").strip()
+        if not period_key or not product_code or not partner_name:
+            continue
+
+        partner_code = (
+            lookup.get(partner_name)
+            or lookup.get(partner_name.upper())
+            or lookup.get(partner_name.title())
+            or partner_name.upper()
+        )
+
+        raw_val = rec.get("value")
+        native_value: float | None = None
+        if raw_val is None:
+            quality_status = "missing"
+        else:
+            try:
+                parsed = float(raw_val)
+            except (TypeError, ValueError):
+                parsed = None
+            if parsed is None:
+                quality_status = "missing"
+            else:
+                native_value = parsed * 1000.0
+                if native_value == 0:
+                    quality_status = "observed_true_zero"
+                elif native_value > 0:
+                    quality_status = "observed_positive"
+                else:
+                    quality_status = "pending_review"
+
+        unit_label = str(rec.get("unit_measurement") or "Thousand Dollars").strip()
+        notes = [
+            f"Native unit: Thousand SGD (scaled x1000 to exact SGD; source unitMeasurement={unit_label!r})."
+        ]
+        if trade_type == "DOMESTIC EXPORTS":
+            notes.append("Domestic exports kept separate from re-exports.")
+        elif trade_type == "RE-EXPORTS":
+            notes.append("Re-exports kept separate from domestic exports.")
+
+        normalized_inputs.append(
+            {
+                "source_id": "trade_sg_singstat",
+                "dataset_id": str(rec.get("table_id") or "T010001"),
+                "raw_artifact_id": raw_artifact_id,
+                "reporter_name_native": "Singapore",
+                "reporter_code_native": "SGP",
+                "partner_name_native": partner_name,
+                "partner_code_native": partner_code,
+                "flow_code": flow_code,
+                "period_key": period_key,
+                "frequency": _period_frequency(period_key),
+                "product_code_native": product_code,
+                "product_desc_native": str(rec.get("hs8_native") or rec.get("hs6_native") or "") or None,
+                "classification_system": "HS",
+                "classification_revision": "HS2022",
+                "customs_regime": "unspecified",
+                "native_value": native_value,
+                "native_currency": "SGD",
+                "source_usd_value": None,
+                "derived_usd_value": None,
+                "fx_rate_used": None,
+                "fx_source": None,
+                "fx_period": None,
+                "quantity_1": None,
+                "quantity_1_unit": None,
+                "quantity_2": None,
+                "quantity_2_unit": None,
+                "valuation_basis": valuation_basis,
+                "incoterm_basis": incoterm_basis,
+                "re_export_indicator": re_export_indicator,
+                "source_publisher": "Singapore Department of Statistics (SingStat)",
+                "dataset_name": "Detailed Merchandise Trade (T010001)",
+                "source_url": source_url,
+                "retrieval_ts_utc": ts,
+                "publication_date": None,
+                "vintage_id": vintage_id,
+                "revision_status": "provisional",
+                "licence_status": "permitted",
+                "quality_status": quality_status,
+                "validation_flags": [],
+                "is_complete_period": True,
+                "notes_caveats": " ".join(notes),
+            }
+        )
+    return normalized_inputs
+
+
+@dataclass
+class Wave1BuildResult:
+    """Structured result returned by :func:`build_wave1_snapshot`."""
+
+    status: str
+    snapshot_id: str | None
+    data_label: str
+    is_synthetic: bool
+    promoted: bool
+    last_good_snapshot_id: str | None
+    backup_path: str | None
+    source_outcomes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    raw_artifacts: list[str] = field(default_factory=list)
+    row_counts: dict[str, int] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    manifest: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "snapshot_id": self.snapshot_id,
+            "data_label": self.data_label,
+            "is_synthetic": self.is_synthetic,
+            "promoted": self.promoted,
+            "last_good_snapshot_id": self.last_good_snapshot_id,
+            "backup_path": self.backup_path,
+            "source_outcomes": self.source_outcomes,
+            "raw_artifacts": self.raw_artifacts,
+            "row_counts": self.row_counts,
+            "warnings": self.warnings,
+        }
+
+
+def build_wave1_snapshot(
+    *,
+    allow_wave1_keyless: bool = False,
+    data_dir: str | Path = REPO_ROOT / "data",
+    backups_dir: str | Path = REPO_ROOT / "backups",
+    periods: Sequence[str] = ("2025-11",),
+    products: Sequence[str] = DEFAULT_WAVE1_PRODUCTS,
+    eurostat_reporters: Sequence[str] = DEFAULT_EUROSTAT_REPORTERS,
+    singstat_time_filter: str | None = None,
+    singstat_max_pages: int = 5,
+    fx_currencies: Sequence[str] = DEFAULT_ECB_CURRENCIES,
+    promote: bool = False,
+    auto_backup: bool = True,
+    actor: str = "cli",
+    transports: Mapping[str, httpx.BaseTransport] | None = None,
+) -> Wave1BuildResult:
+    """Fetch bounded keyless Wave 1 data, normalize, derive, validate, and build a REAL_PARTIAL snapshot.
+
+    Never modifies ``config/app.yaml``. Raises :class:`GateNotApprovedError`
+    unless ``allow_wave1_keyless=True`` is explicitly provided.
+    """
+    if allow_wave1_keyless is not True:
+        raise GateNotApprovedError(
+            "wave1",
+            "Explicit allow_wave1_keyless=True (--allow-wave1-keyless) is required. "
+            "config/app.yaml remains strictly Gate 1 closed.",
+        )
+
+    data_path = Path(data_dir)
+    backups_path = Path(backups_dir)
+    raw_writer = RawArtifactWriter(data_path / "raw")
+    audit_log = AuditLog(data_path / "audit" / "audit_log.jsonl")
+    deletion_log = DeletionLog(data_path / "audit" / "deletions.jsonl", audit_log=audit_log)
+    snapshot_builder = SnapshotBuilder(
+        data_path / "snapshots",
+        audit_log=audit_log,
+        deletion_log=deletion_log,
+    )
+    backup_manager = BackupManager(
+        data_path,
+        backups_path,
+        audit_log=audit_log,
+        deletion_log=deletion_log,
+    )
+
+    # Strictly scoped in-memory gate override ONLY for the 3 allowlisted keyless sources.
+    wave1_app_config = {"gate_status": {"live_ingestion_enabled": True}}
+    vintage_id = _utc_vintage("v")
+    transport_map = dict(transports or {})
+    sorted_periods = sorted({p.strip() for p in periods if p and p.strip()})
+    start_period = sorted_periods[0] if sorted_periods else None
+    end_period = sorted_periods[-1] if sorted_periods else None
+
+    source_outcomes: dict[str, dict[str, Any]] = {}
+    source_vintages: dict[str, str] = {}
+    raw_artifacts: list[str] = []
+    warnings: list[str] = []
+    raw_observations: list[dict[str, Any]] = []
+    fx_rates: list[dict[str, Any]] = []
+    geo_lookup = build_geo_lookup()
+
+    # 1. ECB FX (non-TWD only)
+    ecb_currencies = tuple(c.strip().upper() for c in fx_currencies if c.strip().upper() != "TWD")
+    if len(ecb_currencies) != len(fx_currencies):
+        warnings.append("TWD excluded from fx_ecb query (absent from ECB reference rates).")
+    try:
+        ecb_cfg = _load_source_config("fx_ecb")
+        ecb_adapter = ECBFxAdapter(
+            ecb_cfg,
+            app_config=wave1_app_config,
+            transport=transport_map.get("fx_ecb"),
+            raw_writer=raw_writer,
+        )
+        ecb_res = ecb_adapter.fetch(
+            vintage_id,
+            freq="M",
+            currencies=ecb_currencies,
+            start_period=start_period,
+            end_period=end_period,
+            fmt="jsondata",
+        )
+        ref = raw_writer.write(
+            source_id="fx_ecb",
+            vintage=vintage_id,
+            artifact_id=_unique_artifact_id(f"ecb_exr_{start_period or 'all'}_{end_period or 'all'}"),
+            ext="json",
+            payload=ecb_res.body,
+            url=ecb_res.url,
+            params=ecb_res.params,
+            http_status=ecb_res.http_status,
+            content_type=ecb_res.content_type,
+            retrieved_at=ecb_res.retrieved_at,
+            is_synthetic=ecb_res.is_synthetic,
+        )
+        raw_artifacts.append(str(ref.data_path))
+        fx_rates = build_ecb_cross_rates(ecb_res.records, vintage_id=vintage_id, is_synthetic=False)
+        source_vintages["fx_ecb"] = vintage_id
+        source_outcomes["fx_ecb"] = {
+            "status": "ok",
+            "http_status": ecb_res.http_status,
+            "row_count": len(fx_rates),
+            "error": None,
+            "vintage": vintage_id,
+        }
+    except (IngestionError, httpx.HTTPError, ValueError) as exc:
+        status_code = getattr(exc, "status_code", None)
+        msg = str(exc)
+        warnings.append(f"fx_ecb failed (no synthetic substitution): {msg}")
+        source_outcomes["fx_ecb"] = {
+            "status": "error",
+            "http_status": status_code,
+            "row_count": 0,
+            "error": msg,
+            "vintage": vintage_id,
+        }
+
+    # 2. Eurostat Comext DS-045409 (VALUE_IN_EUROS + QUANTITY_IN_100KG)
+    try:
+        eu_cfg = _load_source_config("trade_eurostat_comext")
+        eu_adapter = EurostatComextAdapter(
+            eu_cfg,
+            app_config=wave1_app_config,
+            transport=transport_map.get("trade_eurostat_comext"),
+            raw_writer=raw_writer,
+        )
+        eu_rows_total = 0
+        eu_last_status: int | None = None
+        for product in products:
+            for reporter in eurostat_reporters:
+                for period in sorted_periods or [None]:
+                    val_res = eu_adapter.fetch(
+                        vintage_id,
+                        product=product,
+                        reporter=reporter,
+                        time_period=period,
+                        indicators="VALUE_IN_EUROS",
+                    )
+                    eu_last_status = val_res.http_status
+                    val_ref = raw_writer.write(
+                        source_id="trade_eurostat_comext",
+                        vintage=vintage_id,
+                        artifact_id=_unique_artifact_id(
+                            f"eurostat_val_{reporter}_{product}_{period or 'all'}"
+                        ),
+                        ext="json",
+                        payload=val_res.body,
+                        url=val_res.url,
+                        params=val_res.params,
+                        http_status=val_res.http_status,
+                        content_type=val_res.content_type,
+                        retrieved_at=val_res.retrieved_at,
+                        is_synthetic=val_res.is_synthetic,
+                    )
+                    raw_artifacts.append(str(val_ref.data_path))
+
+                    qty_records: list[dict[str, Any]] = []
+                    try:
+                        qty_res = eu_adapter.fetch(
+                            vintage_id,
+                            product=product,
+                            reporter=reporter,
+                            time_period=period,
+                            indicators="QUANTITY_IN_100KG",
+                        )
+                        qty_ref = raw_writer.write(
+                            source_id="trade_eurostat_comext",
+                            vintage=vintage_id,
+                            artifact_id=_unique_artifact_id(
+                                f"eurostat_qty_{reporter}_{product}_{period or 'all'}"
+                            ),
+                            ext="json",
+                            payload=qty_res.body,
+                            url=qty_res.url,
+                            params=qty_res.params,
+                            http_status=qty_res.http_status,
+                            content_type=qty_res.content_type,
+                            retrieved_at=qty_res.retrieved_at,
+                            is_synthetic=qty_res.is_synthetic,
+                        )
+                        raw_artifacts.append(str(qty_ref.data_path))
+                        qty_records = qty_res.records
+                    except (IngestionError, httpx.HTTPError, ValueError) as qty_exc:
+                        warnings.append(
+                            f"Eurostat QUANTITY_IN_100KG unavailable for {reporter}/{product}/{period}: {qty_exc}"
+                        )
+
+                    norm_eu = normalize_eurostat_records(
+                        val_res.records,
+                        qty_records,
+                        vintage_id=vintage_id,
+                        raw_artifact_id=val_ref.metadata.artifact_id,
+                        source_url=val_res.url,
+                        retrieval_ts_utc=val_res.retrieved_at,
+                        geo_lookup=geo_lookup,
+                    )
+                    raw_observations.extend(norm_eu)
+                    eu_rows_total += len(norm_eu)
+
+        source_vintages["trade_eurostat_comext"] = vintage_id
+        source_outcomes["trade_eurostat_comext"] = {
+            "status": "ok",
+            "http_status": eu_last_status,
+            "row_count": eu_rows_total,
+            "error": None,
+            "vintage": vintage_id,
+        }
+    except (IngestionError, httpx.HTTPError, ValueError) as exc:
+        status_code = getattr(exc, "status_code", None)
+        msg = str(exc)
+        warnings.append(f"trade_eurostat_comext failed (no synthetic substitution): {msg}")
+        source_outcomes["trade_eurostat_comext"] = {
+            "status": "error",
+            "http_status": status_code,
+            "row_count": 0,
+            "error": msg,
+            "vintage": vintage_id,
+        }
+
+    # 3. SingStat T010001 (cursor pagination, HS prefixes filtered)
+    try:
+        sg_cfg = _load_source_config("trade_sg_singstat")
+        sg_adapter = SingaporeStatAdapter(
+            sg_cfg,
+            app_config=wave1_app_config,
+            transport=transport_map.get("trade_sg_singstat"),
+            raw_writer=raw_writer,
+        )
+        time_filters = (
+            [singstat_time_filter]
+            if singstat_time_filter
+            else [period_to_singstat_time_filter(p) for p in sorted_periods]
+        )
+        sg_rows_total = 0
+        sg_last_status: int | None = None
+        hs_prefixes = tuple(p.strip() for p in products if p.strip())
+
+        for tf in time_filters:
+            cursor: str | None = None
+            page = 0
+            while page < max(1, int(singstat_max_pages)):
+                page += 1
+                sg_res = sg_adapter.fetch(
+                    vintage_id,
+                    resource_id="T010001",
+                    time_filter=tf,
+                    limit=5000,
+                    cursor=cursor,
+                    hs_prefixes=hs_prefixes,
+                )
+                sg_last_status = sg_res.http_status
+                sg_ref = raw_writer.write(
+                    source_id="trade_sg_singstat",
+                    vintage=vintage_id,
+                    artifact_id=_unique_artifact_id(
+                        f"singstat_t010001_{tf.replace(' ', '_')}_p{page}"
+                    ),
+                    ext="json",
+                    payload=sg_res.body,
+                    url=sg_res.url,
+                    params=sg_res.params,
+                    http_status=sg_res.http_status,
+                    content_type=sg_res.content_type,
+                    retrieved_at=sg_res.retrieved_at,
+                    is_synthetic=sg_res.is_synthetic,
+                )
+                raw_artifacts.append(str(sg_ref.data_path))
+
+                norm_sg = normalize_singstat_records(
+                    sg_res.records,
+                    vintage_id=vintage_id,
+                    raw_artifact_id=sg_ref.metadata.artifact_id,
+                    source_url=sg_res.url,
+                    retrieval_ts_utc=sg_res.retrieved_at,
+                    geo_lookup=geo_lookup,
+                )
+                raw_observations.extend(norm_sg)
+                sg_rows_total += len(norm_sg)
+
+                # Extract pagination state from raw response envelope so filtering
+                # out all rows on a page never truncates cursor pagination.
+                envelope = json.loads(sg_res.body.decode("utf-8-sig"))
+                data_obj = envelope.get("Data") if isinstance(envelope, dict) else None
+                is_more = bool(data_obj.get("isMore", False)) if isinstance(data_obj, dict) else False
+                next_cursor = data_obj.get("nextCursor") if isinstance(data_obj, dict) else None
+                if not is_more or not next_cursor:
+                    break
+                cursor = str(next_cursor)
+
+        source_vintages["trade_sg_singstat"] = vintage_id
+        source_outcomes["trade_sg_singstat"] = {
+            "status": "ok",
+            "http_status": sg_last_status,
+            "row_count": sg_rows_total,
+            "error": None,
+            "vintage": vintage_id,
+        }
+    except (IngestionError, httpx.HTTPError, ValueError) as exc:
+        status_code = getattr(exc, "status_code", None)
+        msg = str(exc)
+        warnings.append(f"trade_sg_singstat failed (no synthetic substitution): {msg}")
+        source_outcomes["trade_sg_singstat"] = {
+            "status": "error",
+            "http_status": status_code,
+            "row_count": 0,
+            "error": msg,
+            "vintage": vintage_id,
+        }
+
+    # Normalize, derive FX USD values, validate, quarantine, mirror compare.
+    normalizer = ObservationNormalizer()
+    norm_batch = normalizer.normalize_and_validate(
+        raw_observations,
+        is_synthetic=False,
+        data_label="REAL_PARTIAL",
+    )
+    normalized_rows = norm_batch.observations
+    if norm_batch.invalid_records:
+        warnings.append(
+            f"{len(norm_batch.invalid_records)} Wave 1 observation(s) failed schema validation."
+        )
+
+    derived_builder = DerivedIndicatorBuilder()
+    derived_rows = derived_builder.build_derived_rows(normalized_rows, fx_rates)
+    derived_by_id = {
+        str(r["observation_id"]): r for r in derived_rows if r.get("observation_id")
+    }
+
+    thresholds = ValidationThresholds.from_app_config()
+    validator = ValidationEngine(thresholds=thresholds)
+    val_result = validator.validate_batch(normalized_rows, derived_by_obs_id=derived_by_id)
+    severity_counts: dict[str, int] = {}
+    for issue in val_result.issues:
+        severity_counts[issue.severity] = severity_counts.get(issue.severity, 0) + 1
+
+    quarantine = QuarantineQueue()
+    for issue in val_result.issues:
+        if issue.severity in {"error", "quarantine"}:
+            quarantine.enqueue(issue)
+    q_count = len(quarantine.list_entries())
+
+    mirror_engine = MirrorComparisonEngine()
+    mirror_rows = mirror_engine.compare(normalized_rows)
+
+    backend = DuckDBStorageBackend(":memory:")
+    backend.write_table("observations_normalized", normalized_rows)
+    backend.write_table("trade_observations_derived", derived_rows)
+    backend.write_table("fx_rates", fx_rates)
+    backend.write_table("validation_issues", [i.to_dict() for i in val_result.issues])
+    backend.write_table("quarantine_queue", quarantine.to_records())
+    backend.write_table("mirror_comparisons", mirror_rows)
+
+    obs_periods = sorted({str(r.get("period_key")) for r in normalized_rows if r.get("period_key")})
+    reporters = sorted(
+        {str(r.get("reporter_code_native")) for r in normalized_rows if r.get("reporter_code_native")}
+    )
+    coverage_summary = {
+        "wave": "wave1_keyless",
+        "sources_allowlisted": list(WAVE1_ALLOWLIST),
+        "sources_succeeded": sorted(k for k, v in source_outcomes.items() if v.get("status") == "ok"),
+        "sources_failed": sorted(k for k, v in source_outcomes.items() if v.get("status") != "ok"),
+        "periods": obs_periods,
+        "latest_period": obs_periods[-1] if obs_periods else None,
+        "reporter_count": len(reporters),
+        "observation_count": len(normalized_rows),
+        "fx_rate_count": len(fx_rates),
+        "mirror_pair_count": len(mirror_rows),
+        "scope_note": "Partial keyless Wave 1 coverage (EU + SG + ECB non-TWD FX). Not complete global trade totals.",
+    }
+    validation_summary = {
+        "total_issues": len(val_result.issues),
+        "severity_counts": severity_counts,
+        "quarantined_count": q_count,
+        "rejected_normalization_count": len(norm_batch.invalid_records),
+    }
+
+    manifest = snapshot_builder.build_snapshot(
+        backend=backend,
+        source_vintages=source_vintages,
+        coverage_summary=coverage_summary,
+        stale_sources=[],
+        warnings=warnings,
+        data_label="REAL_PARTIAL",
+        is_synthetic=False,
+        validation_summary=validation_summary,
+    )
+    snap_id = str(manifest["snapshot_id"])
+
+    backup_path: str | None = None
+    promoted = False
+    if promote:
+        def _pre_promote_backup() -> None:
+            nonlocal backup_path
+            if auto_backup:
+                backup_path = str(backup_manager.create_backup(label="pre_wave1_promote", actor=actor))
+
+        snapshot_builder.promote_last_good(
+            snap_id,
+            before_promote=_pre_promote_backup,
+            actor=actor,
+        )
+        promoted = True
+
+    any_ok = any(v.get("status") == "ok" for v in source_outcomes.values())
+    all_ok = all(v.get("status") == "ok" for v in source_outcomes.values())
+    overall_status = "succeeded" if all_ok else ("partial" if any_ok else "failed")
+
+    audit_log.append(
+        event_type="wave1_snapshot_built",
+        actor=actor,
+        entity_id=snap_id,
+        payload={
+            "status": overall_status,
+            "data_label": "REAL_PARTIAL",
+            "is_synthetic": False,
+            "promoted": promoted,
+            "source_outcomes": source_outcomes,
+        },
+    )
+
+    return Wave1BuildResult(
+        status=overall_status,
+        snapshot_id=snap_id,
+        data_label="REAL_PARTIAL",
+        is_synthetic=False,
+        promoted=promoted,
+        last_good_snapshot_id=snapshot_builder.get_last_good_id(),
+        backup_path=backup_path,
+        source_outcomes=source_outcomes,
+        raw_artifacts=raw_artifacts,
+        row_counts=dict(manifest.get("row_counts") or {}),
+        warnings=warnings,
+        manifest=manifest,
+    )
