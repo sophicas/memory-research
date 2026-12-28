@@ -1,0 +1,191 @@
+"""Reproducible monthly Comext panel, outside the current snapshot."""
+import csv
+import io
+import json
+import math
+import hashlib
+import re
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import httpx
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from memory_intel.ingestion.registry import build_default_registry
+from memory_intel.ingestion.raw_writer import RawArtifactWriter
+
+REPORTERS = "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK".split()
+SUBCODES = ["854232" + suffix for suffix in "11 19 31 39 45 55 61 69 75 90".split()]
+PRODUCTS = ["854232", "852351", "847330"]
+ECB = "https://data-api.ecb.europa.eu/service/data/EXR/M.USD.EUR.SP00.A"
+COMEXT = "trade_eurostat_comext"
+
+
+def parse_panel(cells, fx):
+    by_key = {}
+    for r in cells:
+        if r["freq"] != "M" or r["flow"] not in ("1","2"):
+            continue
+        partner = r["partner"]
+        if (not re.fullmatch("[A-Z]{2}",partner) or partner.startswith("Q") and partner!="QA"
+                or partner in {"EU","XC","XL","XX"}):
+            continue
+        if r.get("status_flag") == ":" or r.get("value") is None:
+            continue
+        key = (r["time"],r["reporter"],partner,r["product"],r["flow"])
+        value = float(r["value"])
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("Invalid Comext amount")
+        fields = by_key.setdefault(key,{})
+        if r["indicators"] in fields:
+            raise ValueError("Duplicate Comext observation")
+        fields[r["indicators"]] = value
+    for (month, reporter, partner, product, flow), fields in by_key.items():
+        if "VALUE_IN_EUROS" not in fields:
+            continue
+        rate = fx[month]
+        if not math.isfinite(rate) or rate <= 0:
+            raise ValueError("Invalid ECB rate")
+        yield dict(month=month, reporter=reporter, partner=partner, hs6=product,
+                   flow="import" if flow=="1" else "export", revision="HS2017" if month<"2022" else "HS2022",
+                   euros=fields["VALUE_IN_EUROS"], usd=fields["VALUE_IN_EUROS"]*rate,
+                   kg=100*fields["QUANTITY_IN_100KG"] if fields.get("QUANTITY_IN_100KG") else None,
+                   supplementary=fields.get("SUPPLEMENTARY_QUANTITY"))
+
+
+def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, resume=None):
+    """Download a bounded monthly panel. CN8 is separate and never added to HS6."""
+    if not allow_live:
+        raise ValueError("Explicit --allow-live required for the Comext and ECB panel")
+    stamp = datetime.now(timezone.utc)
+    if not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])",end) or not ("2022-01" <= end < stamp.strftime("%Y-%m")):
+        raise ValueError("End must be a past calendar month since 2022-01")
+    vintage = resume or stamp.strftime("v%Y%m%d_%H%M%S") + ("_cn" if detail else "")
+    if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}(_cn)?",vintage):
+        raise ValueError("Invalid vintage")
+    writer = RawArtifactWriter(root/"raw")
+    output = root/("cn8" if detail else "history")/vintage
+    output.mkdir(parents=True, exist_ok=bool(resume))
+    if (output/"manifest.json").exists():
+        raise ValueError("Cannot overwrite a finished vintage")
+    registry = build_default_registry()
+    adapter = registry.create_adapter(COMEXT)
+    if adapter.config.is_blocked or registry.get_source_config("fx_ecb").is_blocked:
+        raise ValueError("Blocked panel source")
+    products = SUBCODES if detail else PRODUCTS
+    start = 2022 if detail else 2017
+    months = [f"{y}-{m:02d}" for y in range(start,int(end[:4])+1)
+              for m in range(1,13) if f"{y}-{m:02d}" <= end]
+    manifest = dict(vintage=vintage, data_label="REAL_PARTIAL", is_synthetic=False, sources=[], rows=0,
+                    reporters=REPORTERS, products=products, start=months[0], end=end, files={}, missing=[])
+    print("vintage",vintage,flush=True)
+    with httpx.Client(timeout=70, headers={"Connection": "close"}, http2=False, trust_env=False) as client:
+        def fetch(source, key, url, params, ext="json"):
+            path = root/"raw"/source/vintage/(key+"."+ext)
+            if resume and path.exists():
+                content = path.read_bytes()
+                meta = json.loads(Path(str(path)+".meta.json").read_text(encoding="utf8"))
+                if (meta["url"]!=url or meta["params"]!=params or meta["http_status"]!=200 or
+                        meta["is_synthetic"] or hashlib.sha256(content).hexdigest()!=meta["sha256"]):
+                    raise ValueError(f"Cache verification failed for {key}")
+            else:
+                for attempt in range(4):
+                    time.sleep(1+attempt*6)
+                    try:
+                        response = client.get(url, params=params)
+                        if response.status_code == 200:
+                            break
+                        if response.status_code == 429:
+                            time.sleep(min(300, int(response.headers.get("Retry-After", "60"))))
+                        response.raise_for_status()
+                    except httpx.HTTPError:
+                        if attempt == 3:
+                            raise
+                if response.status_code != 200:
+                    raise ValueError("Expected HTTP 200")
+                content = response.content
+                ref = writer.write(source_id=source, vintage=vintage, artifact_id=key, ext=ext, payload=content,
+                             url=url, params=params, http_status=200, content_type=response.headers.get("content-type"),
+                             retrieved_at=datetime.now(timezone.utc).isoformat())
+                meta = ref.metadata.to_dict()
+            manifest["sources"].append(dict(key=key, url=str(httpx.URL(url,params=params)),
+                retrieved=meta["retrieved_at"], http_status=200, sha256=meta["sha256"]))
+            return content
+
+        raw = fetch("fx_ecb","eurusd",ECB,dict(startPeriod=months[0],endPeriod=end,format="csvdata"),"csv")
+        fx = {r["TIME_PERIOD"]:float(r["OBS_VALUE"]) for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))}
+        if set(months)-set(fx):
+            raise ValueError("Missing monthly ECB rate")
+        indicators = ["VALUE_IN_EUROS","QUANTITY_IN_100KG"]
+        if detail:
+            indicators.append("SUPPLEMENTARY_QUANTITY")
+        size = 1 if detail else 4
+        for offset in range(0,len(months),size):
+            window = months[offset:offset+size]
+            key = "panel_" + window[0]
+            raw = fetch(COMEXT, key, adapter.base_url, dict(product=products, reporter=REPORTERS, freq="M",
+                time=window, indicators=indicators, lang="en"))
+            body = json.loads(raw)
+            manifest["sources"][-1]["updated"] = body.get("updated")
+            manifest["sources"][-1]["products"] = body["dimension"]["product"]["category"].get("label",{})
+            rows = list(parse_panel(adapter.parse(raw),fx))
+            expected = {(m,r,h) for m in window for r in REPORTERS for h in products}
+            found = {(x["month"],x["reporter"],x["hs6"]) for x in rows}
+            if found-expected or {x[0] for x in found} != set(window) or {x[1] for x in found} != set(REPORTERS):
+                raise ValueError(f"Invalid coverage for {window}")
+            manifest["missing"].extend(sorted(expected-found))
+            out = output/f"{key}.parquet"
+            table = pa.Table.from_pylist(rows)
+            if detail:
+                table = table.rename_columns(["cn8" if k=="hs6" else k for k in table.column_names])
+            else:
+                table = table.drop(["supplementary"])
+            pq.write_table(table,out,compression="zstd")
+            manifest["files"][out.name] = hashlib.sha256(out.read_bytes()).hexdigest()
+            manifest["rows"] += len(rows)
+            print(window[0],len(rows),flush=True)
+    (output/"manifest.json").write_text(json.dumps(manifest),encoding="utf8")
+    pointer = output.parent/"active.txt"
+    (output/"ready").write_text(vintage, encoding="ascii")
+    (output/"ready").replace(pointer)
+    return vintage
+
+
+def query_history(root, reporter, hs6, flow, partner=""):
+    import re
+    import duckdb
+
+    pointer = root / "history" / "active.txt"
+    if not pointer.exists():
+        return {"series": [], "partners": []}
+    vintage = pointer.read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", vintage):
+        raise ValueError("Invalid history pointer")
+    folder = pointer.parent / vintage
+    meta = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
+    with duckdb.connect(":memory:") as db:
+        db.execute("SET threads=2")
+        db.read_parquet(str(folder / "*.parquet")).create_view("panel")
+        db.execute("""CREATE TEMP TABLE scoped AS SELECT * FROM panel
+            WHERE reporter=? AND hs6=? AND flow=?""", [reporter,hs6,flow])
+        series = db.execute("""
+            WITH groups AS (
+                SELECT month, revision, sum(usd) AS total,
+                    sum(usd) FILTER (WHERE ?='' OR partner=?) AS value_usd,
+                    sum(usd) FILTER (WHERE kg>0 AND (?='' OR partner=?)) /
+                        nullif(sum(kg) FILTER (WHERE kg>0 AND (?='' OR partner=?)),0) AS unit_value
+                FROM scoped GROUP BY month,revision)
+            SELECT month,revision,round(value_usd,2),round(value_usd*100/nullif(total,0),2),
+                   round(unit_value,2) FROM groups ORDER BY month
+        """, [partner]*6).fetchall()
+        latest = series[-1][0] if series else ""
+        previous = str(int(latest[:4])-1)+latest[4:] if latest else ""
+        partners = db.execute("""
+            SELECT partner, round(sum(usd) FILTER(WHERE month=?),2),
+                round(sum(usd) FILTER(WHERE month=?),2)
+            FROM scoped GROUP BY partner ORDER BY 2 DESC NULLS LAST, partner
+        """, [latest,previous]).fetchall()
+        scope_row = db.execute("SELECT count(DISTINCT reporter), min(month), max(month) FROM scoped").fetchone()
+    return dict(**meta, scope={"reporter_count": scope_row[0], "first_month": scope_row[1], "last_month": scope_row[2], "source_count": len(meta.get("sources", []))}, series=series, partners=partners)

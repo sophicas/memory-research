@@ -18,6 +18,7 @@ export const en = {
   nav: {
     overview: "Overview",
     context: "Industry",
+    history: "History",
     trade: "Trade Explorer",
     mirror: "Mirror Compare",
     evidence: "Evidence & Leads",

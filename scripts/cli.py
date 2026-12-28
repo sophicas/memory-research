@@ -425,6 +425,20 @@ def build_parser() -> argparse.ArgumentParser:
         return 0
 
     wave2.set_defaults(func=run_wave2)
+    history = sub.add_parser("refresh-history")
+    history.add_argument("--allow-live", action="store_true")
+
+    history.add_argument("--end", default="2026-10")
+    history.add_argument("--cn8", action="store_true")
+    history.add_argument("--resume", help="Continue an interrupted, verified vintage")
+
+    def run_history(args):
+        from memory_intel.orchestration.history import build_history
+        print(build_history(REPO_ROOT / "data", allow_live=args.allow_live, end=args.end,
+                            detail=args.cn8, resume=args.resume))
+        return 0
+
+    history.set_defaults(func=run_history)
     return parser
 
 

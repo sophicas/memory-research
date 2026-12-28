@@ -1,5 +1,5 @@
-import { geoIdentity, geoPath } from "d3-geo";
-import { CanvasTexture, MeshBasicMaterial, SRGBColorSpace } from "three";
+import { geoIdentity, geoPath, geoDistance, geoInterpolate } from "d3-geo";
+import { Color, ConeGeometry, CubicBezierCurve3, InstancedMesh, Object3D, Vector3, CanvasTexture, MeshBasicMaterial, SRGBColorSpace } from "three";
 import type { FeatureCollection } from "geojson";
 import { useEffect, useRef, useState } from "react";
 import Globe from "globe.gl";
@@ -15,7 +15,14 @@ export interface GlobeCountryValue {
   obs_count: number;
 }
 
+export interface RouteMetrics {
+  monthly: {period:string; usd:number|null; share:number|null}[];
+  share:number|null;
+  products: Record<string,number>;
+}
+
 export interface GlobeFlowArc {
+  details?: RouteMetrics;
   id: string;
   fromCode: string;
   fromName: string;
@@ -92,6 +99,49 @@ function label(text: string) {
   return el;
 }
 
+export function relativeFlow(a: GlobeFlowArc, selected: string[]) {
+  const from = selected.includes(a.fromCode);
+  const to = selected.includes(a.toCode);
+  if (from && to) return "internal";
+  return from ? "export" : to ? "import" : a.flowCode;
+}
+
+function arrows(g: InstanceType<typeof Globe>, flows:GlobeFlowArc[], selected:string[], focus?:GlobeFlowArc) {
+  // Match globe.gl's great-circle control points. Each cone's axis follows the
+  // tangent towards the physical destination, independent of which side filed.
+  const heads = new InstancedMesh(new ConeGeometry(1, 2.75, 8), new MeshBasicMaterial(), flows.length);
+  const transform = new Object3D();
+  const up = new Vector3(0,1,0);
+  flows.forEach((a,i) => {
+    const path = geoInterpolate(a.fromCoord,a.toCoord);
+    const point = (t:number, altitude:number) => {
+      const [lng,lat] = path(t);
+      const { x,y,z } = g.getCoords(lat,lng,altitude);
+      return new Vector3(x,y,z);
+    };
+    const distance = geoDistance(a.fromCoord,a.toCoord);
+    const h = distance * 0.22 * 0.75;
+    const curve = new CubicBezierCurve3(point(0,0),point(.25,h),point(.75,h),point(1,0));
+    const t = .58 + .18 * ((i*7)%11)/10;
+    transform.position.copy(curve.getPoint(t));
+    transform.quaternion.setFromUnitVectors(up,curve.getTangent(t));
+    const size = focus===a ? 2.9 : i<12 ? 1.95 : i<30 ? 1.5 : .86;
+    transform.scale.setScalar(Math.min(size,distance*18));
+    transform.updateMatrix();
+    heads.setMatrixAt(i,transform.matrix);
+    const flow = relativeFlow(a,selected);
+    heads.setColorAt(i,new Color(focus===a?"#ffffff":flow==="export"?"#53f6cf":flow==="import"?"#85bfff":"#f7cf82"));
+  });
+  heads.raycast = () => {};
+  g.scene().add(heads);
+  return () => {
+    g.scene().remove(heads);
+    heads.geometry.dispose();
+    (heads.material as MeshBasicMaterial).dispose();
+    heads.dispose();
+  };
+}
+
 export function Globe3D({ geoJson, flows, focus, onPick, activeValues, autoRotate, selected,
   showFlowLines, onSelectCountry, resetToken }: Globe3DProps) {
   const map = useRef<ReturnType<typeof atlas> | null>(null);
@@ -132,7 +182,7 @@ export function Globe3D({ geoJson, flows, focus, onPick, activeValues, autoRotat
       })
       .arcLabel((d: object) => {
         const a = d as GlobeFlowArc;
-        return label(`${a.fromName} → ${a.toName} · ${a.flowCode} · ${fmtUsd(a.valueUsd)}`);
+        return label(`${a.fromName} → ${a.toName} · ${a.flowCode==="import" ? a.toCode : a.fromCode} ${a.flowCode} · ${fmtUsd(a.valueUsd)}`);
       })
       .onGlobeClick(point => onSelectCountry(plate.lookup(point)?.code ?? null));
     const renderer = g.renderer();
@@ -196,7 +246,7 @@ export function Globe3D({ geoJson, flows, focus, onPick, activeValues, autoRotat
     const isFocus = (d:object) => (d as GlobeFlowArc).id === focus?.id;
     const dense = flows.length > 120;
     g.arcColor((d:object) => isFocus(d) ? "#ffffff" :
-      (d as GlobeFlowArc).flowCode === "export" ? (dense ? "rgba(94,234,212,0.23)" : "rgba(94,234,212,0.65)") :
+      relativeFlow(d as GlobeFlowArc,selected)==="internal" ? "#f7cf82" : relativeFlow(d as GlobeFlowArc,selected) === "export" ? (dense ? "rgba(94,234,212,0.23)" : "rgba(94,234,212,0.65)") :
       (dense ? "rgba(147,197,253,0.23)" : "rgba(147,197,253,0.66)"))
       .arcStroke(d => isFocus(d) ? 0.52 : null)
       .arcDashLength(d => isFocus(d) ? 0.23 : 1)
@@ -210,6 +260,7 @@ export function Globe3D({ geoJson, flows, focus, onPick, activeValues, autoRotat
         const route = flows.find(a => a.fromCode === code || a.toCode === code);
         return route ? [{code, coord: route.fromCode === code ? route.fromCoord : route.toCoord}] : [];
       }));
+    if (showFlowLines && flows.length) return arrows(g,flows,selected,focus);
   }, [flows, focus, showFlowLines, selected]);
   useEffect(() => {
     if (!focus || !showFlowLines) {

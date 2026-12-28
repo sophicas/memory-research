@@ -19,6 +19,7 @@ const NAV_ITEMS = [
   { to: "/", labelKey: "overview" as const, end: true },
   { to: "/trade", labelKey: "trade" as const, end: false },
   { to: "/industry", labelKey: "context" as const, end: false },
+  { to: "/history", labelKey: "history" as const, end: false },
   { to: "/mirror", labelKey: "mirror" as const, end: false },
   { to: "/evidence", labelKey: "evidence" as const, end: false },
   { to: "/methodology", labelKey: "methodology" as const, end: false },

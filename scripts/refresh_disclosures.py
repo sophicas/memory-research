@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Fetch bounded official company disclosures into ``data/disclosures``.
+
+This command is intentionally keyless for TWSE/MOPS and SK hynix's issuer
+newsroom. SEC EDGAR, Open DART REST and EDINET are reported as ``key_required``
+when their local credentials are absent. No secret is ever written to a URL,
+manifest, log or raw artifact.
+"""
+from __future__ import annotations
+
+import argparse
+import calendar
+import html
+import json
+import os
+import re
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import httpx
+
+from memory_intel.orchestration.disclosures import SCHEMA_VERSION
+
+TWSE_URLS = {
+    "income": "https://openapi.twse.com.tw/v1/opendata/t187ap06_L_ci",
+    "balance": "https://openapi.twse.com.tw/v1/opendata/t187ap07_L_ci",
+    "monthly": "https://openapi.twse.com.tw/v1/opendata/t187ap05_L",
+}
+TWSE_COMPANIES = {"2408": ("Nanya Technology", "TW:2408"), "2344": ("Winbond Electronics", "TW:2344")}
+SK_URL = "https://news.skhynix.com/en/wp-json/wp/v2/posts"
+
+
+def _clean_url(url: str) -> str:
+    p = urlsplit(url)
+    return urlunsplit((p.scheme, p.netloc, p.path, "", ""))
+
+
+def _num(value: object) -> float | None:
+    if value is None:
+        return None
+    s = str(value).strip().replace(",", "")
+    if not s or s in {"-", "--", "N/A", "不適用"}:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _roc_date(value: object) -> str | None:
+    s = re.sub(r"[^0-9]", "", str(value or ""))
+    if len(s) != 7:
+        return None
+    y, m, d = int(s[:3]) + 1911, int(s[3:5]), int(s[5:])
+    return f"{y:04d}-{m:02d}-{d:02d}"
+
+
+def _period(row: dict) -> tuple[str | None, str | None]:
+    year, quarter = str(row.get("年度", "")), str(row.get("季別", ""))
+    if not year.isdigit() or not quarter.isdigit():
+        return None, None
+    y, q = int(year) + 1911, int(quarter)
+    month = q * 3
+    day = calendar.monthrange(y, month)[1] if q in {1, 2, 3} else 31
+    return (f"{y:04d}-{month:02d}-{day:02d}" if q in {1, 2, 3} else f"{y:04d}-12-31"), ("annual" if q == 4 else "ytd")
+
+
+def fetch_twse(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[list[dict], list[dict]]:
+    rows: list[dict] = []
+    for kind, url in TWSE_URLS.items():
+        response = client.get(url)
+        if response.status_code != 200:
+            raise RuntimeError(f"TWSE {kind} HTTP {response.status_code}")
+        payload = response.json()
+        (raw_dir / f"twse_{kind}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        for item in payload:
+            code = str(item.get("公司代號", ""))
+            if code not in TWSE_COMPANIES:
+                continue
+            company, company_id = TWSE_COMPANIES[code]
+            source_date = _roc_date(item.get("出表日期")) or retrieved[:10]
+            period, basis = _period(item)
+            if kind == "income" and period:
+                mapping = {"營業收入": "Revenue", "營業毛利（毛損）": "Gross profit", "營業利益（損失）": "Operating income", "本期淨利（淨損）": "Net income"}
+                for key, metric in mapping.items():
+                    value = _num(item.get(key))
+                    if value is not None:
+                        rows.append({"company": company, "company_id": company_id, "period": period, "basis": basis, "metric": metric, "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": "TWSE MOPS", "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": None, "scope": "consolidated reported accounts"})
+            elif kind == "balance" and period:
+                for key, metric in {"資產總計": "Total assets", "負債總計": "Total liabilities", "權益總計": "Total equity"}.items():
+                    value = _num(item.get(key))
+                    if value is not None:
+                        rows.append({"company": company, "company_id": company_id, "period": period, "basis": "instant", "metric": metric, "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": "TWSE MOPS", "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": None, "scope": "consolidated reported accounts"})
+            elif kind == "monthly":
+                ym = re.sub(r"[^0-9]", "", str(item.get("資料年月", "")))
+                if len(ym) == 5:
+                    month = f"{int(ym[:3]) + 1911:04d}-{int(ym[3:]):02d}-01"
+                    value = _num(item.get("營業收入-當月營收"))
+                    if value is not None:
+                        rows.append({"company": company, "company_id": company_id, "period": month, "basis": "month", "metric": "Revenue", "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": "TWSE MOPS", "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": None, "scope": "monthly reported revenue"})
+    coverage = [{"company": name, "company_id": cid, "source": "TWSE MOPS", "status": "reported", "reason": "Official open-data endpoint returned HTTP 200", "record_count": sum(x["company_id"] == cid for x in rows)} for name, cid in TWSE_COMPANIES.values()]
+    return rows, coverage
+
+
+def _sk_period(slug: str, published: str) -> tuple[str | None, str | None]:
+    s = slug.lower()
+    m = re.search(r"q([1-4])[-_](20\d{2})", s)
+    if m:
+        q = int(m.group(1))
+        year = int(m.group(2))
+        if q == 4:
+            return f"{year:04d}-12-31", "annual"
+        month = q * 3
+        return f"{year:04d}-{month:02d}-{__import__('calendar').monthrange(year, month)[1]:02d}", "quarter"
+    m = re.search(r"(?:^|-)4q(\d{2})", s)
+    if m:
+        return f"{2000 + int(m.group(1)):04d}-12-31", "annual"
+    m = re.search(r"fy(\d{2,4})", s)
+    if m:
+        year = int(m.group(1)) if len(m.group(1)) == 4 else 2000 + int(m.group(1))
+        return f"{year:04d}-12-31", "annual"
+    # The issuer uses a few long-form fourth-quarter slugs. Their publication
+    # year is an acceptable period only when the title explicitly says 4Q.
+    if "fourth-quarter" in s or "4q" in s:
+        year = int(published[:4])
+        return f"{year:04d}-12-31", "annual"
+    return None, None
+
+
+def fetch_skhynix(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[list[dict], dict]:
+    params = {"search": "financial results", "per_page": 100, "_fields": "id,slug,title,date,link,content", "search_columns": "post_title", "after": "2016-12-31T00:00:00"}
+    response = client.get(SK_URL, params=params)
+    if response.status_code != 200:
+        return [], {"company": "SK hynix", "company_id": "KR:00164779", "source": "SK hynix newsroom", "status": "unavailable", "reason": f"HTTP {response.status_code}", "record_count": 0}
+    payload = response.json()
+    (raw_dir / "sk_hynix_newsroom.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    records: list[dict] = []
+    for post in payload:
+        content = post.get("content", {}).get("rendered", "")
+        if "<table" not in content.lower():
+            continue
+        period, basis = _sk_period(str(post.get("slug", "")), str(post.get("date", "")))
+        if not period:
+            continue
+        for table in re.findall(r"<table[^>]*>(.*?)</table>", content, flags=re.I | re.S):
+            unit_match = re.search(r"Unit\s*:\s*([^<]+)", table, flags=re.I)
+            unit_text = re.sub(r"\s+", " ", html.unescape(unit_match.group(1))).strip() if unit_match else ""
+            if "billion" not in unit_text.lower() or "krw" not in unit_text.lower():
+                continue
+            for row_html in re.findall(r"<tr[^>]*>(.*?)</tr>", table, flags=re.I | re.S):
+                cells = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", c))).strip() for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row_html, flags=re.I | re.S)]
+                if len(cells) < 2:
+                    continue
+                label = cells[0].lower()
+                metric = next((metric for needle, metric in (("revenues", "Revenue"), ("revenue", "Revenue"), ("operating profit", "Operating income"), ("net income", "Net income")) if needle in label), None)
+                if metric is None:
+                    continue
+                value = _num(re.sub(r"[^0-9.\-]", "", cells[1]))
+                if value is None:
+                    continue
+                source_date = str(post.get("date", ""))[:10] or retrieved[:10]
+                records.append({"company": "SK hynix", "company_id": "KR:00164779", "period": period, "basis": basis, "metric": metric, "unit": "KRW", "value": value * 1_000_000_000, "currency": "KRW", "source": "SK hynix newsroom", "url": _clean_url(str(post.get("link", SK_URL))), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": str(post.get("id")), "scope": "consolidated issuer results"})
+    deduped = list({(x["period"], x["metric"]): x for x in reversed(records)}.values())
+    return deduped, {"company": "SK hynix", "company_id": "KR:00164779", "source": "SK hynix newsroom", "status": "reported" if deduped else "unavailable", "reason": "Official issuer newsroom HTTP 200; records parsed from reported KRW tables" if deduped else "No parseable reported table", "record_count": len(deduped)}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=Path("data"))
+    args = parser.parse_args()
+    retrieved = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    vintage = retrieved.replace("+00:00", "Z").replace(":", "").replace("-", "")
+    out_dir = args.root / "disclosures"
+    raw_dir = args.root / "raw" / f"disclosures_twse_{vintage}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    with httpx.Client(timeout=45, headers={"User-Agent": "memory-intel-disclosures/1.0"}) as client:
+        records, coverage = fetch_twse(client, raw_dir, retrieved)
+        sk_records, sk_coverage = fetch_skhynix(client, raw_dir, retrieved)
+        records.extend(sk_records)
+        coverage.append(sk_coverage)
+    if not os.getenv("SEC_USER_AGENT"):
+        coverage += [{"company": "Micron Technology", "company_id": "US:0723125", "source": "SEC EDGAR", "status": "key_required", "reason": "SEC_USER_AGENT is not configured", "record_count": 0}, {"company": "Western Digital / Sandisk", "company_id": "US:0106040/2023554", "source": "SEC EDGAR", "status": "key_required", "reason": "SEC_USER_AGENT is not configured; flash was separated in 2025", "record_count": 0}]
+    if not os.getenv("KR_DART_API_KEY"):
+        coverage += [{"company": "Samsung Electronics", "company_id": "KR:00126380", "source": "Open DART", "status": "key_required", "reason": "KR_DART_API_KEY is not configured", "record_count": 0}]
+    if not os.getenv("JP_EDINET_API_KEY"):
+        coverage.append({"company": "Kioxia Holdings", "company_id": "JP:E35948", "source": "EDINET", "status": "key_required", "reason": "JP_EDINET_API_KEY/document id is not configured", "record_count": 0})
+    manifest = {"schema_version": SCHEMA_VERSION, "vintage": vintage, "data_label": "REAL_PARTIAL" if records else "UNAVAILABLE", "records": records, "coverage": coverage}
+    tmp = out_dir / f"active.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, out_dir / "active.json")
+    print(json.dumps({"vintage": vintage, "records": len(records), "coverage": coverage}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

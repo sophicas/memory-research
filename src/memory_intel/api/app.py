@@ -857,6 +857,10 @@ def create_app(
                     c_entry["obs_count"] += 1
                     if period:
                         c_entry["periods"].add(period)
+                        monthly = c_entry.setdefault("monthly", defaultdict(float))
+                        monthly[period] += val
+                        by_product = c_entry.setdefault("products", defaultdict(float))
+                        by_product[str(row.get("product_code_native"))[:6]] += val
             elif _is_non_mappable(row):
                 non_mappable_rail.append(
                     {
@@ -879,6 +883,8 @@ def create_app(
             {"name": k, "value_usd": round(v, 2)}
             for k, v in sorted(partners_val.items(), key=lambda item: item[1], reverse=True)[:10]
         ]
+        from memory_intel.api.route_metrics import summarize_routes
+        details = summarize_routes(corridors, sorted(monthly_trend))
         top_corridors = [
             {
                 "reporter": c["reporter"],
@@ -887,6 +893,7 @@ def create_app(
                 "value_usd": round(c["value_usd"], 2),
                 "obs_count": c["obs_count"],
                 "periods": sorted(c["periods"]),
+                "details": details[(c["reporter"],c["partner"],c["flow_code"])],
             }
             for c in sorted(corridors.values(), key=lambda x: x["value_usd"], reverse=True)
         ]
@@ -1025,16 +1032,48 @@ def create_app(
     # API Routes
     # ------------------------------------------------------------------
 
+    @app.get("/api/history")
+    def history(reporter: str = Query("NL",pattern="^[A-Z]{2}$"),
+                hs6: str = Query("854232",pattern="^[0-9]{6}$"),
+                flow: str = Query("import",pattern="^(export|import)$"),
+                partner: str = Query("",pattern="^[A-Z0-9_]{0,16}$")) -> dict[str, Any]:
+        from memory_intel.orchestration.history import query_history
+        return query_history(resolved_data, reporter, hs6, flow, partner)
+
     @app.get("/api/context")
     def context_data() -> dict[str, Any]:
         import json
         folder = resolved_data / "context"
         pointer = folder / "active.txt"
+        payload: dict[str, Any] = {"series": [], "financials": [], "policy": [], "unavailable": []}
         if pointer.is_file():
             key = pointer.read_text(encoding="ascii").strip()
             if re.fullmatch(r"v[0-9]{8}_[0-9]{6}", key):
-                return json.loads((folder / (key + ".json")).read_text(encoding="utf8"))
-        return {"series": [], "financials": [], "policy": [], "unavailable": []}
+                payload = json.loads((folder / (key + ".json")).read_text(encoding="utf8"))
+        # New domain panels remain separate from the context pull and are joined only at read time.
+        # This keeps provenance and key-required coverage visible without fabricating missing rows.
+        try:
+            from memory_intel.orchestration.disclosures import load_disclosures
+            disclosures = load_disclosures(resolved_data)
+            payload["financials"] = disclosures.get("records", [])
+            payload["disclosure_coverage"] = disclosures.get("coverage", [])
+            payload["disclosure_vintage"] = disclosures.get("vintage")
+            payload["unavailable"] = payload.get("unavailable", []) + [
+                {"source": row.get("source", ""), "reason": row.get("reason", "")}
+                for row in disclosures.get("coverage", [])
+                if row.get("status") not in ("reported",)
+            ]
+        except Exception:
+            pass
+        try:
+            from memory_intel.orchestration.policy import load_policy
+            policy = load_policy(resolved_data)
+            payload["policy"] = policy.get("policy", [])
+            payload["policy_vintage"] = policy.get("vintage")
+            payload["unavailable"] = payload.get("unavailable", []) + policy.get("unavailable", [])
+        except Exception:
+            pass
+        return payload
 
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:

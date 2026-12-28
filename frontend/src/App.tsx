@@ -5,6 +5,7 @@ import { api } from "./lib/api";
 import { Layout } from "./components/Layout";
 import { OverviewPage } from "./pages/OverviewPage";
 import { IndustryPage } from "./pages/IndustryPage";
+import { HistoryPage } from "./pages/HistoryPage";
 import { TradePage } from "./pages/TradePage";
 import { MirrorPage } from "./pages/MirrorPage";
 import { EvidencePage } from "./pages/EvidencePage";
@@ -42,6 +43,7 @@ export function App() {
           <Routes>
             <Route path="/" element={<OverviewPage />} />
             <Route path="/industry" element={<IndustryPage />} />
+            <Route path="/history" element={<HistoryPage />} />
             <Route path="/trade" element={<TradePage />} />
             <Route path="/mirror" element={<MirrorPage />} />
             <Route path="/evidence" element={<EvidencePage />} />

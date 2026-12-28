@@ -5,7 +5,7 @@ import * as echarts from "echarts";
 import { RotateCcw, Table2, Map as MapIcon, Globe2, GitBranch, Play, Pause, X } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtUsd, fmtUsdMillions } from "../lib/format";
-import { Globe3D, type GlobeFlowArc } from "./Globe3D";
+import { Globe3D, relativeFlow, type GlobeFlowArc, type RouteMetrics } from "./Globe3D";
 
 interface CountryMapValue {
   adm0_a3: string;
@@ -18,6 +18,7 @@ interface CountryMapValue {
 }
 
 interface CorridorEntry {
+  details?: RouteMetrics;
   reporter: string;
   partner: string;
   flow_code: string;
@@ -334,6 +335,7 @@ export function WorldMap({
       toCoord: [number, number];
       flowCode: "export" | "import";
       valueUsd: number;
+      details?: RouteMetrics;
       inTopOverview: boolean;
     }> = [];
 
@@ -399,6 +401,7 @@ export function WorldMap({
           fromCoord: isExport ? rep.coord : par.coord,
           toCoord: isExport ? par.coord : rep.coord,
           flowCode: isExport ? "export" : "import",
+          details: c.details,
           valueUsd: c.value_usd,
           inTopOverview: inTop,
         });
@@ -408,6 +411,7 @@ export function WorldMap({
     const maxFlow = rawFlows.reduce((m, r) => Math.max(m, r.valueUsd), 0) || 1;
     rawFlows.forEach((r, idx) => {
       allFlows.push({
+        details: r.details,
         id: `${r.fromCode}-${r.toCode}-${r.flowCode}-${idx}`,
         fromCode: r.fromCode,
         fromName: r.fromName,
@@ -446,7 +450,7 @@ export function WorldMap({
 
   const ranked = useMemo(() => allGlobeFlows.filter(f =>
     (!selected.length || selected.includes(f.fromCode) || selected.includes(f.toCode)) &&
-    (viewMode !== "globe" || direction === "both" || direction === f.flowCode)
+    (viewMode !== "globe" || direction === "both" || direction === relativeFlow(f,selected))
   ).sort((a,b) => b.valueUsd - a.valueUsd), [allGlobeFlows, selected, direction, viewMode]);
   const selectedFlows = selectedCode ? ranked : [];
   const economyOptions = useMemo(() => {
@@ -468,8 +472,8 @@ export function WorldMap({
 
   const selectedInfo = selected.length === 1 && selectedCode ? valueByAdm0.get(selectedCode.toUpperCase()) : undefined;
   const totalFlowCount = displayedGlobeFlows.length;
-  const exportCount = displayedGlobeFlows.filter((f) => f.flowCode === "export").length;
-  const importCount = displayedGlobeFlows.filter((f) => f.flowCode === "import").length;
+  const exportCount = displayedGlobeFlows.filter((f) => relativeFlow(f,selected) === "export").length;
+  const importCount = displayedGlobeFlows.filter((f) => relativeFlow(f,selected) === "import").length;
 
   const renderChart = (zoom = DEFAULT_ZOOM, center: [number, number] = DEFAULT_CENTER) => {
     const chart = chartRef.current;
@@ -775,7 +779,7 @@ export function WorldMap({
         {viewMode === "globe" && showFlowLines && <>
           <div className="px-4 py-2 flex flex-wrap gap-2 items-center justify-between bg-slate-50 border-b border-slate-200 text-xs">
             <div className="flex gap-1">
-              {[["both","Both","全部"],["export","Exports","出口"],["import","Imports","进口"]].map(([v,en,zh]) =>
+              {[["both","Both","全部"],["export",selectedCode?"Outgoing":"Exports","流出"],["import",selectedCode?"Incoming":"Imports","流入"],...(selected.length>1?[["internal","Between selected","内部"]]:[])].map(([v,en,zh]) =>
                 <button key={v} type="button" aria-pressed={direction===v} onClick={()=>{setDirection(v);setRouteId("");}}
                   className={`px-2 py-1 rounded-sm ${direction===v?"bg-[#102a43] text-white":"text-slate-600"}`}>
                   {chinese ? zh : en}</button>)}
@@ -795,7 +799,8 @@ export function WorldMap({
               <option value={30}>Top 30</option><option value={60}>Top 60</option>
               <option value={120}>Top 120</option>
             </select></label>}
-            <span>Reported as <span className="text-teal-700">Export ({exportCount})</span> · <span className="text-blue-700">Import ({importCount})</span></span>
+            <span className="font-medium"><span className="text-teal-700">▶ {selectedCode?"Outgoing":"Exports"} ({exportCount})</span> · <span className="text-blue-700">▶ {selectedCode?"Incoming":"Imports"} ({importCount})</span>
+              {selected.length>1 && <span className="text-amber-800"> · Between ({totalFlowCount-exportCount-importCount})</span>}</span>
           </div>
           {focus ? <div className="bg-white border-b border-slate-200 text-[#051c2c] flex flex-wrap gap-3 justify-between items-center px-5 py-2">
             <div className="flex items-center gap-4 text-sm">
@@ -806,6 +811,15 @@ export function WorldMap({
             <div className="text-right"><strong>{fmtUsdMillions(focus.valueUsd)}</strong>
               <div className="text-xs text-[#486581]">{focus.flowCode==="export" ? focus.fromName : focus.toName} · {focus.flowCode}</div></div>
           </div> : !ranked.length ? <p className="p-4 text-sm">No routes for this selection.</p> : null}
+          {focus?.details && <RouteAnalysis route={focus} chinese={chinese}/>}
+          {!focus && ranked[0]?.details && <div className="px-5 py-3 text-sm bg-white border-b border-slate-200">
+            <div className="text-xs text-slate-500">{chinese?"最大申报流向":"Largest reported flow"} · {ranked[0].details.monthly[0]?.period} – {ranked[0].details.monthly.at(-1)?.period}</div>
+            <button type="button" className="text-left hover:underline" onClick={()=>pickRoute(ranked[0].id)}>
+              <strong>{ranked[0].fromName} → {ranked[0].toName} · {fmtUsdMillions(ranked[0].valueUsd)}</strong>
+              {" · "}{ranked[0].details.share}% of {ranked[0].flowCode==="export"?ranked[0].fromCode:ranked[0].toCode} reported bilateral {ranked[0].flowCode}s
+              <span className="text-blue-700"> · Analyze route</span>
+            </button>
+          </div>}
         </>}
 
         {viewMode === "globe" ? (
@@ -985,7 +999,7 @@ export function WorldMap({
             </div>
             <div className="text-[11px] mt-1 text-slate-600">{a.fromName} → {a.toName}</div>
             <div className={a.flowCode==="import"?"text-[10px] text-blue-700":"text-[10px] text-teal-700"}>
-              {a.flowCode==="import"?a.toCode:a.fromCode} · {a.flowCode.toUpperCase()}</div>
+              {a.flowCode==="import"?a.toCode:a.fromCode} · {a.flowCode.toUpperCase()} {a.details?.share != null ? " · "+a.details.share+"% of reporter "+a.flowCode+"s" : ""}</div>
           </button>)}
         </div>
       </aside>}
@@ -1033,4 +1047,29 @@ export function WorldMap({
       </details>
     </div>
   );
+}
+
+function RouteAnalysis({route, chinese}: {route:GlobeFlowArc; chinese:boolean}) {
+  const {monthly,share,products} = route.details!;
+  const reporter = route.flowCode==="import" ? route.toName : route.fromName;
+  const latest=monthly.at(-1), prior=monthly.at(-2);
+  const delta=latest?.usd!=null && prior?.usd ? 100*(latest.usd/prior.usd-1) : null;
+  const shareDiff=latest?.share!=null && prior?.share!=null ? latest.share-prior.share : null;
+  const signed=(v:number)=> (v>0?"+":"")+v.toFixed(1);
+  const max=Math.max(...monthly.map(m=>m.usd??0),1);
+  return <div className="border-b border-slate-200 px-5 py-3 text-sm space-y-2">
+    <p>{chinese?"占报告方双边贸易的比例":"Share of"} {reporter} · {route.flowCode}s
+      <strong> {share ?? "—"}%</strong> · {monthly[0]?.period} – {latest?.period}</p>
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {monthly.map(m=><div key={m.period} className="text-xs">
+        <div className="text-slate-500">{m.period}</div>
+        <div className="h-1 bg-slate-100 my-1"><div style={{width:(100*(m.usd??0)/max)+"%"}} className="bg-teal-600 h-1"/></div>
+        <strong>{m.usd==null?"—":fmtUsdMillions(m.usd)}</strong> · {m.share??"—"}%
+      </div>)}
+    </div>
+    {delta!=null && shareDiff!=null && <p className="text-xs font-semibold">{prior?.period} → {latest?.period} · {chinese?"金额变化":"Value"} {signed(delta)}% · {chinese?"份额变化":"Share"} {signed(shareDiff)} pp</p>}
+    <div className="text-xs text-slate-600 flex flex-wrap gap-3">{Object.entries(products).map(([k,v])=>
+      <span key={k}>{k==="854232"?"Memory ICs":k==="852351"?"Storage":k==="847330"?"Computer parts":k} · {fmtUsdMillions(v)}</span>)}</div>
+    <p className="text-[11px] text-slate-500">Shares use the reporting country's mapped and identifiable bilateral records in this product scope. Mirror declarations are separate. Missing months are blank.</p>
+  </div>;
 }
