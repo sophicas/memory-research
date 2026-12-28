@@ -52,7 +52,6 @@ _NON_MAPPABLE_ENTITIES = frozenset(
         "QW",
         "XC",
         "XL",
-        "XS",
     }
 )
 _LOCALHOST_ORIGINS = [
