@@ -46,6 +46,14 @@ _NON_MAPPABLE_ENTITIES = frozenset(
         "INT_EU",
         "EXT_EU27_2020",
         "INT_EU27_2020",
+        "EXT_EA",
+        "INT_EA",
+        "EXT_EA19",
+        "INT_EA19",
+        "EXT_EA20",
+        "INT_EA20",
+        "EXT_EA21",
+        "INT_EA21",
         "QP",
         "QS",
         "QV",
@@ -115,6 +123,8 @@ def _is_non_mappable(row: dict[str, Any]) -> bool:
     entity_id = str(row.get("partner_entity_id") or "").strip().upper()
     name = str(row.get("partner_name_native") or "").strip().lower()
     if code in _NON_MAPPABLE_ENTITIES or entity_id in _NON_MAPPABLE_ENTITIES:
+        return True
+    if code.startswith(("EXT_", "INT_")) or entity_id.startswith(("EXT_", "INT_")):
         return True
     return name in {"world", "areas, nes", "confidential", "unknown"}
 

@@ -61,7 +61,7 @@ def resolve_disjoint_rows(
         code = str(row.get("partner_code_native") or "").upper()
         if _is_world_row(row):
             return 2
-        if code in {"EXT_EU27_2020", "INT_EU27_2020", "EXT_EU", "INT_EU"}:
+        if code in {"EXT_EU27_2020", "INT_EU27_2020", "EXT_EU", "INT_EU"} or code.startswith(("EXT_", "INT_")):
             return 1
         return 0
 
