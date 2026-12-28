@@ -116,6 +116,15 @@ export interface OverviewResponse {
     total_usd: number;
     obs_count: number;
   }>;
+  product_breakdown?: Array<{
+    hs6: string;
+    label: string;
+    export_usd: number;
+    import_usd: number;
+    total_usd: number;
+    obs_count: number;
+    share_pct: number;
+  }>;
   map_join_spec: {
     primary_key: string;
     fallback_key: string;

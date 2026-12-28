@@ -878,8 +878,53 @@ def create_app(
                 "obs_count": c["obs_count"],
                 "periods": sorted(c["periods"]),
             }
-            for c in sorted(corridors.values(), key=lambda x: x["value_usd"], reverse=True)[:10]
+            for c in sorted(corridors.values(), key=lambda x: x["value_usd"], reverse=True)[:120]
         ]
+
+        _PRODUCT_LABELS = {
+            "854232": "Memory ICs (DRAM / NAND / HBM)",
+            "852351": "Solid-State / Flash Storage (SSD)",
+            "847330": "Memory Modules & Parts (DIMMs)",
+        }
+        prod_agg: dict[str, dict[str, Any]] = {}
+        for row in disjoint_rows:
+            val = _numeric_usd(row)
+            flow = str(row.get("flow_code") or "").lower()
+            if val is None or flow not in {"export", "import"}:
+                continue
+            code = str(row.get("product_code_native") or "").strip()
+            hs6 = code[:6] if len(code) >= 6 else (code or "other")
+            p_entry = prod_agg.setdefault(
+                hs6,
+                {
+                    "hs6": hs6,
+                    "label": _PRODUCT_LABELS.get(hs6, f"HS {hs6}"),
+                    "export_usd": 0.0,
+                    "import_usd": 0.0,
+                    "total_usd": 0.0,
+                    "obs_count": 0,
+                },
+            )
+            p_entry["total_usd"] += val
+            if flow == "export":
+                p_entry["export_usd"] += val
+            elif flow == "import":
+                p_entry["import_usd"] += val
+            p_entry["obs_count"] += 1
+        prod_grand_total = sum(p["total_usd"] for p in prod_agg.values()) or 1.0
+        product_breakdown = [
+            {
+                "hs6": p["hs6"],
+                "label": p["label"],
+                "export_usd": round(p["export_usd"], 2),
+                "import_usd": round(p["import_usd"], 2),
+                "total_usd": round(p["total_usd"], 2),
+                "obs_count": p["obs_count"],
+                "share_pct": round(100.0 * p["total_usd"] / prod_grand_total, 1),
+            }
+            for p in sorted(prod_agg.values(), key=lambda x: x["total_usd"], reverse=True)
+        ]
+
         hhi_info = shared_summary["exporter_hhi"]
         mirror_counts = shared_summary["mirror"]
         cov = shared_summary["coverage"]
@@ -939,6 +984,7 @@ def create_app(
             "top_reporters": top_reporters,
             "top_partners": top_partners,
             "top_corridors": top_corridors,
+            "product_breakdown": product_breakdown,
             "country_map_values": sorted(
                 country_map.values(), key=lambda x: x["total_usd"], reverse=True
             ),

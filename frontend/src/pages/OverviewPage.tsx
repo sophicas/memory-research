@@ -367,6 +367,76 @@ export function OverviewPage() {
         </div>
       </div>
 
+      {/* Readable Product Breakdown: DRAM / NAND / HBM / SSD */}
+      {data.product_breakdown && data.product_breakdown.length > 0 && (
+        <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
+          <div className="pb-2.5 mb-3 border-b border-[#edf0f4] flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="font-editorial text-base text-[#051c2c]">
+                Memory Product Breakdown (Readable HS6 Categories)
+              </h2>
+              <p className="text-[11px] text-[#64748b] mt-0.5">
+                Disjoint reported trade split across Memory ICs (DRAM / NAND / HBM), Solid-State / Flash Storage (SSD), and Modules
+              </p>
+            </div>
+            <a
+              href="/trade"
+              className="text-xs font-medium text-[#2251ff] hover:underline"
+            >
+              Explore full dataset →
+            </a>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {data.product_breakdown.map((p) => {
+              const expPct = p.total_usd > 0 ? Math.round((p.export_usd / p.total_usd) * 100) : 0;
+              return (
+                <div
+                  key={p.hs6}
+                  className="rounded-sm border border-[#dde2e8] bg-[#fafbfc] p-4 space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="code-mono text-[10px] text-[#486581] uppercase">
+                        HS {p.hs6} · {p.obs_count} rows
+                      </div>
+                      <div className="font-semibold text-sm text-[#051c2c] mt-0.5 leading-snug">
+                        {p.label}
+                      </div>
+                    </div>
+                    <span className="code-mono text-[11px] font-semibold px-1.5 py-0.5 rounded-sm bg-[#e2e8f0] text-[#051c2c] shrink-0">
+                      {p.share_pct}%
+                    </span>
+                  </div>
+                  <div className="text-xl font-semibold tabular-nums text-[#051c2c]">
+                    {fmtUsdMillions(p.total_usd)}
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-[#2251ff]/20 overflow-hidden flex">
+                    <div
+                      className="h-full bg-[#0f766e]"
+                      style={{ width: `${expPct}%` }}
+                      title={`Exports: ${expPct}%`}
+                    />
+                    <div
+                      className="h-full bg-[#2251ff]"
+                      style={{ width: `${100 - expPct}%` }}
+                      title={`Imports: ${100 - expPct}%`}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] tabular-nums">
+                    <span className="text-[#0f766e] font-medium">
+                      Out: {fmtUsdMillions(p.export_usd)}
+                    </span>
+                    <span className="text-[#2251ff] font-medium">
+                      In: {fmtUsdMillions(p.import_usd)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Deferred Modules Strip */}
       <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
         <div className="pb-2.5 mb-3 border-b border-[#edf0f4] flex flex-wrap items-baseline justify-between gap-2">
