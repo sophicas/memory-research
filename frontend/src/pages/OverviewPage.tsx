@@ -272,6 +272,8 @@ export function OverviewPage() {
       <WorldMap
         values={data.country_map_values}
         partnerValues={data.partner_map_values}
+        reporters={data.top_reporters}
+        corridors={data.top_corridors}
         nonMappable={data.non_mappable_rail}
       />
 
