@@ -65,9 +65,9 @@ const DEFAULT_ZOOM = 1.15;
 const DEFAULT_CENTER: [number, number] = [15, 20];
 
 const AGGREGATE_HUB_COORDS: Record<string, { code: string; name: string; coord: [number, number] }> = {
-  EU27_2020: { code: "EU27_2020", name: "EU27_2020 (Aggregate Hub)", coord: [10.45, 51.16] },
-  EU27: { code: "EU27", name: "EU27 (Aggregate Hub)", coord: [10.45, 51.16] },
-  EU: { code: "EU", name: "EU (Aggregate Hub)", coord: [10.45, 51.16] },
+  EU27_2020: { code: "EU27_2020", name: "EU27 Hub (27 States)", coord: [4.35, 50.85] },
+  EU27: { code: "EU27", name: "EU27 Hub (27 States)", coord: [4.35, 50.85] },
+  EU: { code: "EU", name: "EU Hub (Aggregate)", coord: [4.35, 50.85] },
 };
 
 const NAME_ALIASES: Record<string, string> = {

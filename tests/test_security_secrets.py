@@ -131,6 +131,12 @@ def test_forbidden_instruction_and_skill_files_absent() -> None:
     # 2. Check working-tree paths, excluding only verified gitignored .venv/ (third-party packages
     #    such as FastAPI may bundle their own SKILL.md inside site-packages).
     skip_venv = _git_check_ignore(".venv")
+    # Playwright ships three CLI reference files in its ignored npm package.
+    # Keep the unconditional tracked-path check above and check all project files.
+    playwright_docs = {
+        f"frontend/node_modules/playwright-core/lib/tools/skills/{name}/SKILL.md"
+        for name in ("playwright-cli", "playwright-component-testing", "playwright-trace")
+    }
     present: list[str] = []
     for path in REPO_ROOT.rglob("*"):
         rel_parts = path.relative_to(REPO_ROOT).parts
@@ -139,7 +145,10 @@ def test_forbidden_instruction_and_skill_files_absent() -> None:
         if skip_venv and ".venv" in rel_parts:
             continue
         if path.name in FORBIDDEN_FILENAMES:
-            present.append(path.relative_to(REPO_ROOT).as_posix())
+            relative = path.relative_to(REPO_ROOT).as_posix()
+            if relative in playwright_docs and _git_check_ignore(relative):
+                continue
+            present.append(relative)
     assert not present, "Forbidden files found in repository:\n" + "\n".join(present)
 
 

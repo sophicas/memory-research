@@ -723,6 +723,21 @@ def create_app(
         monthly_trend.clear()
         corridors.clear()
         non_mappable_rail.clear()
+        # Preserve excluded subtotals for inspection without adding them to maps or KPIs.
+        excluded_ids = {e["observation_id"] for e in _exclusions
+                        if e["reason"] == "eu_partition_overlaps_partner_detail"}
+        for row in rows:
+            if row.get("observation_id") in excluded_ids:
+                non_mappable_rail.append({
+                    "entity_name": row.get("partner_name_native"),
+                    "entity_code": row.get("partner_code_native"),
+                    "reporter": row.get("reporter_code_native"),
+                    "flow_code": row.get("flow_code"),
+                    "period_key": row.get("period_key"),
+                    "value_usd": _numeric_usd(row),
+                    "status": row.get("quality_status"),
+                    "reason": "EU subtotal excluded to avoid counting bilateral rows twice.",
+                })
         for row in disjoint_rows:
             st = str(row.get("quality_status") or "missing")
             period = str(row.get("period_key") or "")
@@ -974,6 +989,7 @@ def create_app(
             "warnings": meta["warnings"],
             "source_vintages": meta["source_vintages"],
             "coverage_summary": meta["coverage_summary"],
+            "validation_summary": bundle.manifest.get("validation_summary") or {},
             "gate_1_approved": bool(gate.get("gate_1_approved", False)),
             "live_ingestion_enabled": bool(gate.get("live_ingestion_enabled", False)),
             "server_bind": f"{server.get('host', DEFAULT_HOST)}:{server.get('port', DEFAULT_PORT)}",

@@ -590,6 +590,22 @@ class Wave1BuildResult:
         }
 
 
+def expand_months(periods: Sequence[str]) -> tuple[str, ...]:
+    """Expand inclusive YYYY-MM:YYYY-MM ranges without permitting unbounded queries."""
+    months: set[int] = set()
+    for spec in periods:
+        parts = spec.strip().split(":")
+        if len(parts) > 2 or not all(re.fullmatch(r"[1-9][0-9]{3}-(0[1-9]|1[0-2])", p) for p in parts):
+            raise ValueError("Expected YYYY-MM or YYYY-MM:YYYY-MM")
+        indices = [int(p[:4]) * 12 + int(p[-2:]) - 1 for p in parts]
+        if indices[-1] < indices[0]:
+            raise ValueError("Reversed month range")
+        months.update(range(indices[0], indices[-1] + 1))
+    if not months or max(months) - min(months) >= 24:
+        raise ValueError("Wave 1 requires a window of 1 to 24 months")
+    return tuple(f"{m // 12:04d}-{m % 12 + 1:02d}" for m in sorted(months))
+
+
 def build_wave1_snapshot(
     *,
     allow_wave1_keyless: bool = False,
@@ -618,6 +634,17 @@ def build_wave1_snapshot(
             "config/app.yaml remains strictly Gate 1 closed.",
         )
 
+    sorted_periods = expand_months(periods)
+    eurostat_reporters = tuple(dict.fromkeys(r.strip().upper() for r in eurostat_reporters))
+    products = tuple(dict.fromkeys(p.strip() for p in products))
+    if not products or not all(re.fullmatch(r"[0-9]{6}", p) for p in products):
+        raise ValueError("Expected one or more HS6 products")
+    if not eurostat_reporters or not all(
+        r == "EU27_2020" or re.fullmatch(r"[A-Z]{2}", r) for r in eurostat_reporters
+    ):
+        raise ValueError("Expected EU27_2020 or individual reporter codes")
+    if len(eurostat_reporters) > 1 and {"EU27_2020", "EU"} & set(eurostat_reporters):
+        raise ValueError("Build separate snapshots for EU aggregates and individual reporters")
     data_path = Path(data_dir)
     backups_path = Path(backups_dir)
     raw_writer = RawArtifactWriter(data_path / "raw")
@@ -639,10 +666,10 @@ def build_wave1_snapshot(
     wave1_app_config = {"gate_status": {"gate_1_approved": True, "live_ingestion_enabled": True}}
     vintage_id = _utc_vintage("v")
     transport_map = dict(transports or {})
-    sorted_periods = sorted({p.strip() for p in periods if p and p.strip()})
     start_period = sorted_periods[0] if sorted_periods else None
     end_period = sorted_periods[-1] if sorted_periods else None
 
+    failed_cells: list[str] = []
     source_outcomes: dict[str, dict[str, Any]] = {}
     source_vintages: dict[str, str] = {}
     raw_artifacts: list[str] = []
@@ -719,14 +746,19 @@ def build_wave1_snapshot(
         eu_last_status: int | None = None
         for product in products:
             for reporter in eurostat_reporters:
-                for period in sorted_periods or [None]:
-                    val_res = eu_adapter.fetch(
-                        vintage_id,
-                        product=product,
-                        reporter=reporter,
-                        time_period=period,
-                        indicators="VALUE_IN_EUROS",
-                    )
+                for period in sorted_periods:
+                    try:
+                        val_res = eu_adapter.fetch(
+                            vintage_id,
+                            product=product,
+                            reporter=reporter,
+                            time_period=period,
+                            indicators="VALUE_IN_EUROS",
+                        )
+                    except (IngestionError, httpx.HTTPError, ValueError) as exc:
+                        failed_cells.append(f"{reporter}/{product}/{period}")
+                        warnings.append(f"Eurostat value unavailable for {failed_cells[-1]}: {exc}")
+                        continue
                     eu_last_status = val_res.http_status
                     val_ref = raw_writer.write(
                         source_id="trade_eurostat_comext",
@@ -785,15 +817,26 @@ def build_wave1_snapshot(
                         retrieval_ts_utc=val_res.retrieved_at,
                         geo_lookup=geo_lookup,
                     )
+                    expected = (reporter, product, period)
+                    returned = {
+                        (row["reporter_code_native"], row["product_code_native"], row["period_key"])
+                        for row in norm_eu
+                    }
+                    if returned != {expected}:
+                        warnings.append(f"Missing or unexpected Eurostat scope for {reporter}/{product}/{period}")
+                        failed_cells.append(f"{reporter}/{product}/{period}")
+                        continue
+                    if not any(row["native_value"] is not None for row in norm_eu):
+                        failed_cells.append(f"{reporter}/{product}/{period}")
                     raw_observations.extend(norm_eu)
                     eu_rows_total += len(norm_eu)
 
         source_vintages["trade_eurostat_comext"] = vintage_id
         source_outcomes["trade_eurostat_comext"] = {
-            "status": "ok",
+            "status": ("partial" if eu_rows_total else "error") if failed_cells else "ok",
             "http_status": eu_last_status,
             "row_count": eu_rows_total,
-            "error": None,
+            "error": f"{len(failed_cells)} missing Eurostat slices" if failed_cells else None,
             "vintage": vintage_id,
         }
     except (IngestionError, httpx.HTTPError, ValueError) as exc:
@@ -808,6 +851,8 @@ def build_wave1_snapshot(
             "vintage": vintage_id,
         }
 
+    sg_rows_total = 0
+    missing_sg: list[str] = []
     # 3. SingStat T010001 (cursor pagination, HS prefixes filtered)
     try:
         sg_cfg = _load_source_config("trade_sg_singstat", allow_wave1_keyless=True)
@@ -822,72 +867,87 @@ def build_wave1_snapshot(
             if singstat_time_filter
             else [period_to_singstat_time_filter(p) for p in sorted_periods]
         )
-        sg_rows_total = 0
         sg_last_status: int | None = None
         hs_prefixes = tuple(p.strip() for p in products if p.strip())
 
         for tf in time_filters:
+            pending_sg = []
             cursor: str | None = None
             seen_cursors: set[str] = set()
             page = 0
-            while page < max(1, int(singstat_max_pages)):
-                page += 1
-                sg_res = sg_adapter.fetch(
-                    vintage_id,
-                    resource_id="T010001",
-                    time_filter=tf,
-                    limit=5000,
-                    cursor=cursor,
-                    hs_prefixes=hs_prefixes,
-                )
-                sg_last_status = sg_res.http_status
-                sg_ref = raw_writer.write(
-                    source_id="trade_sg_singstat",
-                    vintage=vintage_id,
-                    artifact_id=_unique_artifact_id(
-                        f"singstat_t010001_{tf.replace(' ', '_')}_p{page}"
-                    ),
-                    ext="json",
-                    payload=sg_res.body,
-                    url=sg_res.url,
-                    params=sg_res.params,
-                    http_status=sg_res.http_status,
-                    content_type=sg_res.content_type,
-                    retrieved_at=sg_res.retrieved_at,
-                    is_synthetic=sg_res.is_synthetic,
-                )
-                raw_artifacts.append(str(sg_ref.data_path))
-
-                norm_sg = normalize_singstat_records(
-                    sg_res.records,
-                    vintage_id=vintage_id,
-                    raw_artifact_id=sg_ref.metadata.artifact_id,
-                    source_url=sg_res.url,
-                    retrieval_ts_utc=sg_res.retrieved_at,
-                    geo_lookup=geo_lookup,
-                )
-                raw_observations.extend(norm_sg)
-                sg_rows_total += len(norm_sg)
-
-                # A05: use response-level FetchResult pagination metadata (survives filtered empty pages)
-                # and abort if a server repeats a cursor token.
-                next_cursor = sg_res.next_cursor
-                if not sg_res.has_more or not next_cursor:
-                    break
-                if next_cursor in seen_cursors:
-                    raise AdapterFetchError(
-                        "trade_sg_singstat",
-                        f"Repeated pagination cursor detected: {next_cursor!r}",
+            try:
+                while page < max(1, int(singstat_max_pages)):
+                    page += 1
+                    sg_res = sg_adapter.fetch(
+                        vintage_id,
+                        resource_id="T010001",
+                        time_filter=tf,
+                        limit=5000,
+                        cursor=cursor,
+                        hs_prefixes=hs_prefixes,
                     )
-                seen_cursors.add(next_cursor)
-                cursor = str(next_cursor)
+                    sg_last_status = sg_res.http_status
+                    sg_ref = raw_writer.write(
+                        source_id="trade_sg_singstat",
+                        vintage=vintage_id,
+                        artifact_id=_unique_artifact_id(
+                            f"singstat_t010001_{tf.replace(' ', '_')}_p{page}"
+                        ),
+                        ext="json",
+                        payload=sg_res.body,
+                        url=sg_res.url,
+                        params=sg_res.params,
+                        http_status=sg_res.http_status,
+                        content_type=sg_res.content_type,
+                        retrieved_at=sg_res.retrieved_at,
+                        is_synthetic=sg_res.is_synthetic,
+                    )
+                    raw_artifacts.append(str(sg_ref.data_path))
 
-        source_vintages["trade_sg_singstat"] = vintage_id
+                    norm_sg = normalize_singstat_records(
+                        sg_res.records,
+                        vintage_id=vintage_id,
+                        raw_artifact_id=sg_ref.metadata.artifact_id,
+                        source_url=sg_res.url,
+                        retrieval_ts_utc=sg_res.retrieved_at,
+                        geo_lookup=geo_lookup,
+                    )
+                    pending_sg.extend(norm_sg)
+
+                    # A05: use response-level FetchResult pagination metadata (survives filtered empty pages)
+                    # and abort if a server repeats a cursor token.
+                    next_cursor = sg_res.next_cursor
+                    if sg_res.has_more and not next_cursor:
+                        raise AdapterFetchError("trade_sg_singstat", "Missing continuation cursor")
+                    if not sg_res.has_more:
+                        break
+                    if next_cursor in seen_cursors:
+                        raise AdapterFetchError(
+                            "trade_sg_singstat",
+                            f"Repeated pagination cursor detected: {next_cursor!r}",
+                        )
+                    seen_cursors.add(next_cursor)
+                    cursor = str(next_cursor)
+                else:
+                    raise AdapterFetchError("trade_sg_singstat", f"Incomplete pagination for {tf}")
+
+            except (IngestionError, httpx.HTTPError, ValueError) as exc:
+                missing_sg.append(tf)
+                warnings.append(f"SingStat {tf} incomplete: {exc}")
+                sg_last_status = getattr(exc, "status_code", None)
+                continue
+            if not pending_sg:
+                missing_sg.append(tf)
+            raw_observations.extend(pending_sg)
+            sg_rows_total += len(pending_sg)
+
+        if sg_rows_total:
+            source_vintages["trade_sg_singstat"] = vintage_id
         source_outcomes["trade_sg_singstat"] = {
-            "status": "ok",
+            "status": ("partial" if sg_rows_total else "error") if missing_sg else "ok",
             "http_status": sg_last_status,
             "row_count": sg_rows_total,
-            "error": None,
+            "error": f"{len(missing_sg)} missing SingStat slices" if missing_sg else None,
             "vintage": vintage_id,
         }
     except (IngestionError, httpx.HTTPError, ValueError) as exc:
@@ -895,9 +955,9 @@ def build_wave1_snapshot(
         msg = str(exc)
         warnings.append(f"trade_sg_singstat failed (no synthetic substitution): {msg}")
         source_outcomes["trade_sg_singstat"] = {
-            "status": "error",
+            "status": "partial" if sg_rows_total else "error",
             "http_status": status_code,
-            "row_count": 0,
+            "row_count": sg_rows_total,
             "error": msg,
             "vintage": vintage_id,
         }
@@ -955,6 +1015,10 @@ def build_wave1_snapshot(
         "sources_succeeded": sorted(k for k, v in source_outcomes.items() if v.get("status") == "ok"),
         "sources_failed": sorted(k for k, v in source_outcomes.items() if v.get("status") != "ok"),
         "periods": obs_periods,
+        "requested_periods": list(sorted_periods),
+        "requested_eurostat_reporters": list(eurostat_reporters),
+        "missing_eurostat_slices": failed_cells,
+        "missing_singstat_filters": missing_sg,
         "latest_period": obs_periods[-1] if obs_periods else None,
         "reporter_count": len(reporters),
         "observation_count": len(normalized_rows),
@@ -969,6 +1033,12 @@ def build_wave1_snapshot(
         "rejected_normalization_count": len(norm_batch.invalid_records),
     }
 
+    withhold_promotion = (
+        not normalized_rows or source_outcomes["trade_eurostat_comext"]["status"] != "ok"
+        or bool(norm_batch.invalid_records)
+    )
+    if promote and withhold_promotion:
+        warnings.append("Promotion withheld: missing Eurostat coverage or invalid observations.")
     manifest = snapshot_builder.build_snapshot(
         backend=backend,
         source_vintages=source_vintages,
@@ -983,7 +1053,7 @@ def build_wave1_snapshot(
 
     backup_path: str | None = None
     promoted = False
-    if promote:
+    if promote and not withhold_promotion:
         def _pre_promote_backup() -> None:
             nonlocal backup_path
             if auto_backup:
@@ -996,8 +1066,8 @@ def build_wave1_snapshot(
         )
         promoted = True
 
-    any_ok = any(v.get("status") == "ok" for v in source_outcomes.values())
-    all_ok = all(v.get("status") == "ok" for v in source_outcomes.values())
+    any_ok = any(v.get("status") in {"ok", "partial"} for v in source_outcomes.values())
+    all_ok = not withhold_promotion and all(v.get("status") == "ok" for v in source_outcomes.values())
     overall_status = "succeeded" if all_ok else ("partial" if any_ok else "failed")
 
     audit_log.append(

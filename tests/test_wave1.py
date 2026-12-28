@@ -547,3 +547,83 @@ def test_ecb_fx_adapter_accept_header_by_format() -> None:
     _, _, xml_headers = adapter.build_request(fmt="genericdata")
     assert xml_headers["Accept"] == "application/xml"
 
+
+
+def test_partner_partitions_and_balance() -> None:
+    from memory_intel.derived.metrics import compute_trade_summary, resolve_disjoint_rows
+
+    def row(code, value, flow="export", month="2025-11"):
+        return dict(partner_code_native=code, flow_code=flow, period_key=month,
+                    reporter_code_native="EU27_2020", product_code_native="854232",
+                    quality_status="observed_positive", canonical_usd_value=value)
+
+    parts = [row("EXT_EU27_2020", 80), row("INT_EU27_2020", 20)]
+    detail = [row("KR", 80), row("DE", 20)]
+    imports = [row("EXT_EU27_2020", 50, "import"), row("KR", 50, "import")]
+    rows = [*parts, *detail, *imports, row("WORLD", 100)]
+    for data in (rows, rows[::-1]):
+        summary = compute_trade_summary(data, [])
+        assert summary["gross_reported_both_sides_usd"] == 150
+        assert summary["net_balance_usd"] == 50
+    aggregate = dict(detail[0], source_id="trade_eurostat_comext")
+    member = dict(aggregate, reporter_code_native="DE")
+    assert resolve_disjoint_rows([aggregate, member])[0] == [member]
+    assert resolve_disjoint_rows([aggregate])[0] == [aggregate]
+    assert resolve_disjoint_rows(parts)[0] == parts
+    assert len(resolve_disjoint_rows(parts + [row("DE", 10, month="2025-12")])[0]) == 3
+
+
+def test_bounded_wave1_selection(tmp_path):
+    from memory_intel.orchestration.wave1 import expand_months
+
+    assert len(expand_months(["2024-01:2025-12", "2025-01"])) == 24
+    for periods in [[], ["2025-13"], ["2024-01:2026-01"], ["2025-01:2024-01"]]:
+        with pytest.raises(ValueError):
+            expand_months(periods)
+    with pytest.raises(ValueError, match="separate snapshots"):
+        build_wave1_snapshot(allow_wave1_keyless=True, data_dir=tmp_path,
+                             eurostat_reporters=["EU27_2020", "DE"])
+
+
+def test_24_month_member_snapshot(tmp_path, monkeypatch):
+    from memory_intel.orchestration.wave1 import expand_months
+
+    monkeypatch.setattr(EurostatComextAdapter, "default_min_interval_s", 0)
+    monkeypatch.setattr(SingaporeStatAdapter, "default_min_interval_s", 0)
+    calls = set()
+    reporters = ("DE", "NL", "IE", "FR", "IT", "AT")
+
+    def eurostat(request):
+        params = request.url.params
+        rep, period, product, indicator = (params[k] for k in ("reporter", "time", "product", "indicators"))
+        calls.add((rep, period, product, indicator))
+        if rep == "NL" and period == "2024-02" and product == "854232":
+            return httpx.Response(400, text="unavailable")
+        payload = _eurostat_jsonstat_envelope(indicator=indicator, reporter=rep)
+        payload["dimension"]["time"]["category"]["index"] = {period: 0}
+        payload["dimension"]["product"]["category"]["index"] = {product: 0}
+        return httpx.Response(200, json=payload)
+
+    result = build_wave1_snapshot(
+        allow_wave1_keyless=True, periods=("2024-01:2025-12",),
+        data_dir=tmp_path / "data", backups_dir=tmp_path / "backups",
+        eurostat_reporters=reporters, promote=True,
+        transports={
+            "fx_ecb": httpx.MockTransport(lambda _: httpx.Response(200, json=_ecb_sdmx_json_envelope())),
+            "trade_eurostat_comext": httpx.MockTransport(eurostat),
+            "trade_sg_singstat": httpx.MockTransport(lambda _: httpx.Response(400)),
+        },
+    )
+    assert result.status == "partial"
+    assert not result.promoted
+    assert not (tmp_path / "data/snapshots/last_good.pointer").exists()
+    assert len(calls) == 24 * 6 * 2 * 2 - 1
+    assert result.source_outcomes["trade_eurostat_comext"]["status"] == "partial"
+    folder = tmp_path / "data/snapshots" / result.snapshot_id
+    coverage = json.loads((folder / MANIFEST_FILENAME).read_text())["coverage_summary"]
+    assert coverage["missing_eurostat_slices"] == ["NL/854232/2024-02"]
+    assert coverage["periods"] == list(expand_months(["2024-01:2025-12"]))
+    assert coverage["reporter_count"] == 6
+    assert len(coverage["missing_singstat_filters"]) == 24
+    derived = pq.read_table(folder / "trade_observations_derived.parquet").to_pylist()
+    assert {r["reporter_entity_id"] for r in derived} == {"DEU", "NLD", "IRL", "FRA", "ITA", "AUT"}

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Local review candidate
+- Exclude overlapping EU partner subtotals from additive metrics and separate member and aggregate builds.
+- Accept bounded Wave 1 month ranges and record incomplete coverage. Expose snapshot validation details in health.
+- Add offline candidate request checks, explicit refresh vintage, per-page provenance and e-Stat continuation validation.
+- Add map keyboard checks, mobile layout checks and overview failure recovery tests. Point import arrows toward the reporter.
+
+
 ### Planned (Phase 8 — Post-V1, Gated)
 - Live trade/FX/RSS ingestion after maintainer Gate 1 sign-off (`docs/06_rights_decision_log.md`).
 - Paid X API v2 activation only if explicitly approved with `X_BEARER_TOKEN` in local `.env` (remains `blocked`).

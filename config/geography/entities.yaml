@@ -216,6 +216,22 @@ entities:
     category: eu_member
     mappable: true
     display_zone: map
+  - entity_id: ITA
+    name_en: "Italy"
+    iso2: "IT"
+    iso3: "ITA"
+    m49: "380"
+    category: eu_member
+    mappable: true
+    display_zone: map
+  - entity_id: AUT
+    name_en: "Austria"
+    iso2: "AT"
+    iso3: "AUT"
+    m49: "040"
+    category: eu_member
+    mappable: true
+    display_zone: map
   - entity_id: GBR
     name_en: "United Kingdom"
     iso2: "GB"

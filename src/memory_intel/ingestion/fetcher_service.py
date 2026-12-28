@@ -116,7 +116,7 @@ def build_source_fetcher(
         loaded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
         if isinstance(loaded, dict):
             app_cfg = loaded
-    reg = registry or build_default_registry()
+    reg = registry or build_default_registry(sources_dir=sources_dir, app_yaml_path=config_path)
     writer = RawArtifactWriter(raw_dir)
     params_map = fetch_params_by_source or {}
     t_map = transport_map or {}
@@ -150,27 +150,23 @@ def build_source_fetcher(
             max_pages=max_pages,
             **params_map.get(source_id, {}),
         )
-        raw_records: list[dict[str, Any]] = []
-        last_ts = ""
-        last_url = ""
-        for page in pages:
-            raw_records.extend(page.records)
-            last_ts = page.retrieved_at
-            last_url = page.url
-
         if cfg.module == "fx":
             return {
                 "observations": [],
-                "fx_rates": raw_records,
+                "fx_rates": [record for page in pages for record in page.records],
                 "vintage_id": vintage_id.strip(),
             }
-        mapped = map_source_records(
-            source_id,
-            raw_records,
-            vintage_id=vintage_id.strip(),
-            retrieved_at=last_ts,
-            source_url=last_url or None,
-        )
+        mapped = []
+        for page, artifact in zip(pages, _artifacts, strict=True):
+            records = map_source_records(
+                source_id,
+                page.records,
+                vintage_id=vintage_id.strip(),
+                retrieved_at=page.retrieved_at,
+                source_url=page.url or None,
+            )
+            for record in records:
+                mapped.append({**record, "raw_artifact_id": artifact.metadata.artifact_id})
         return {
             "observations": mapped,
             "fx_rates": [],

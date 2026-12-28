@@ -619,18 +619,15 @@ class JapanEStatAdapter(BaseSourceAdapter):
         )
         response = self._http_get(url, params=params, headers=headers)
         records = self.parse(response.content)
-        next_pos: int | None = None
-        try:
-            payload = json.loads(response.content.decode("utf-8"))
-            raw_nk = (
-                ((payload.get("GET_STATS_DATA") or {}).get("STATISTICAL_DATA") or {})
-                .get("RESULT_INF")
-                or {}
-            ).get("NEXT_KEY")
-            if raw_nk is not None and str(raw_nk).strip().isdigit():
-                next_pos = int(str(raw_nk).strip())
-        except Exception:
-            next_pos = None
+        payload = _parse_json_bytes(self.config.source_id, response.content)
+        data = (payload.get("GET_STATS_DATA") or {}).get("STATISTICAL_DATA") or {}
+        token = (data.get("RESULT_INF") or {}).get("NEXT_KEY")
+        next_pos = None
+        if token is not None and str(token).strip():
+            position = str(token).strip()
+            if not position.isascii() or not position.isdecimal() or int(position) <= start_position:
+                raise AdapterFetchError(self.config.source_id, "Invalid or non-advancing e-Stat NEXT_KEY")
+            next_pos = int(position)
         return FetchResult(
             source_id=self.config.source_id,
             vintage=vintage,

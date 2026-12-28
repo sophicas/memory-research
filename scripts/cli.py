@@ -86,7 +86,7 @@ def _cmd_build_wave1_snapshot(args: argparse.Namespace) -> int:
             allow_wave1_keyless=bool(args.allow_wave1_keyless),
             data_dir=args.data_dir,
             backups_dir=args.backups_dir,
-            periods=_split_csv(args.periods) or ("2025-11",),
+            periods=_split_csv(args.periods),
             products=_split_csv(args.products) or ("854232", "852351"),
             eurostat_reporters=_split_csv(args.eurostat_reporters) or ("EU27_2020",),
             singstat_time_filter=args.singstat_time_filter,
@@ -94,11 +94,23 @@ def _cmd_build_wave1_snapshot(args: argparse.Namespace) -> int:
             promote=bool(args.promote),
             actor="cli",
         )
-    except GateNotApprovedError as exc:
+    except (GateNotApprovedError, ValueError) as exc:
         print(json.dumps({"status": "refused", "error": str(exc)}, indent=2), file=sys.stderr)
         return 2
     print(json.dumps(result.to_dict(), indent=2))
     return 0 if result.status in {"succeeded", "partial"} else 1
+
+
+def _cmd_check_candidates(args: argparse.Namespace) -> int:
+    from memory_intel.ingestion.preflight import check_candidates
+
+    try:
+        report = check_candidates(args.month, args.hs6, args.japan_table)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(json.dumps(report, indent=2))
+    return 0
 
 
 def _cmd_refresh(args: argparse.Namespace) -> int:
@@ -114,7 +126,7 @@ def _cmd_refresh(args: argparse.Namespace) -> int:
             config_path=REPO_ROOT / "config" / "app.yaml",
             sources_dir=REPO_ROOT / "config" / "sources",
             raw_dir=Path(args.data_dir) / "raw",
-            vintage_id=getattr(args, "vintage_id", None),
+            vintage_id=args.vintage_id,
         )
     job = orchestrator.run_refresh(
         synthetic_fixtures=bool(args.synthetic_fixtures),
@@ -306,12 +318,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_w1.add_argument("--data-dir", default=str(REPO_ROOT / "data"))
     p_w1.add_argument("--backups-dir", default=str(REPO_ROOT / "backups"))
-    p_w1.add_argument("--periods", default="2025-11", help="Comma-separated YYYY-MM periods")
+    p_w1.add_argument("--periods", default="2025-11", help="YYYY-MM list or inclusive range e.g. 2024-01:2025-12 (max 24 months)")
     p_w1.add_argument("--products", default="854232,852351", help="Comma-separated HS6 product codes")
     p_w1.add_argument(
         "--eurostat-reporters",
         default="EU27_2020",
-        help="Comma-separated Eurostat reporter codes (kept separate, never summed)",
+        help="EU27_2020 alone or member list e.g. DE,NL,IE,FR,IT,AT",
     )
     p_w1.add_argument(
         "--singstat-time-filter",
@@ -326,12 +338,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_w1.set_defaults(func=_cmd_build_wave1_snapshot)
 
+    check = sub.add_parser("check-candidates", help="Offline Wave 2 and Hong Kong request checks")
+    check.add_argument("--month", required=True)
+    check.add_argument("--hs6", default="854232")
+    check.add_argument("--japan-table", help="Optional e-Stat table ID for request validation only")
+    check.set_defaults(func=_cmd_check_candidates)
+
     p_ref = sub.add_parser("refresh", help="Run the 13-step refresh orchestrator")
     p_ref.add_argument(
         "--synthetic-fixtures",
         action="store_true",
         help="Use offline SYNTHETIC test fixtures instead of live sources (required while Gate 1 closed)",
     )
+    p_ref.add_argument("--vintage-id", help="Explicit source vintage for non-synthetic refresh")
     p_ref.add_argument("--source", action="append", help="Specific source_id (repeatable)")
     p_ref.add_argument("--data-dir", default=str(REPO_ROOT / "data"))
     p_ref.add_argument("--backups-dir", default=str(REPO_ROOT / "backups"))

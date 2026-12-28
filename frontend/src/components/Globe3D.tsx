@@ -538,6 +538,18 @@ export function Globe3D({
             ctx.strokeStyle = isSel ? "#2251ff" : "#051c2c";
             ctx.lineWidth = isSel ? 2 : 1;
             ctx.stroke();
+
+            if (code.startsWith("EU")) {
+              ctx.font = "600 10px Inter, system-ui, sans-serif";
+              const label = "EU27 Hub";
+              const tw = ctx.measureText(label).width;
+              const lx = px - tw / 2;
+              const ly = py - 14;
+              ctx.fillStyle = "rgba(5, 28, 44, 0.86)";
+              ctx.fillRect(lx - 4, ly - 9, tw + 8, 13);
+              ctx.fillStyle = "#f8fafc";
+              ctx.fillText(label, lx, ly + 1);
+            }
           }
         }
       }
@@ -598,11 +610,18 @@ export function Globe3D({
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    const factor = e.deltaY > 0 ? 0.9 : 1.11;
-    zoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current * factor));
-  };
+  // Native non-passive wheel listener so preventDefault() never triggers a console warning.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 0.9 : 1.11;
+      zoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current * factor));
+    };
+    canvas.addEventListener("wheel", onNativeWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onNativeWheel);
+  }, []);
 
   const hoveredVal = tooltip ? valueByCode.get(tooltip.code) : undefined;
 
@@ -618,7 +637,6 @@ export function Globe3D({
           hoverRef.current = null;
           setTooltip(null);
         }}
-        onWheel={handleWheel}
         className="w-full h-full cursor-grab active:cursor-grabbing block touch-none"
         aria-label="Interactive 3D rotatable global trade flow globe"
       />

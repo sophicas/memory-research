@@ -9,7 +9,7 @@ from typing import Any
 from memory_intel.derived.indicators import compute_hhi, compute_net_trade
 
 _OBSERVED_STATUSES = frozenset({"observed_positive", "observed_true_zero"})
-_WORLD_CODES = frozenset({"0", "WLD", "WORLD"})
+_WORLD_CODES = frozenset({"0", "WLD", "WORLD", "TOTAL"})
 _NON_MAPPABLE_CODES = frozenset({"0", "899", "WLD", "WORLD", "AREAS_NES", "CONF", "CONFIDENTIAL", "UNKNOWN", "EU_AGG"})
 
 
@@ -49,23 +49,23 @@ def resolve_disjoint_rows(
     """
     exclusions: list[dict[str, str]] = []
 
-    # 1. Detect corridors where disjoint named partners exist alongside a World total.
-    disjoint_partners_present: set[tuple[str, str, str, str, str]] = set()
-    for row in rows:
-        flow = str(row.get("flow_code") or "").strip().lower()
-        if flow not in {"export", "import"}:
-            continue
-        ckey = (
-            str(row.get("reporter_entity_id") or row.get("reporter_code_native") or ""),
-            str(row.get("period_key") or ""),
-            str(row.get("product_code_native") or ""),
-            flow,
-            str(row.get("source_id") or ""),
-        )
-        if not _is_world_row(row) and not _is_non_mappable_partner(row):
-            disjoint_partners_present.add(ckey)
+    # Resolve geography after regime filtering so an ineligible row cannot
+    # displace a valid total. Keep a single partner level per reporting slice.
+    def scope(row: Mapping[str, Any]) -> tuple[str, ...]:
+        return tuple(str(row.get(k) or "") for k in (
+            "source_id", "reporter_code_native", "reporter_entity_id", "period_key",
+            "frequency", "product_code_native", "flow_code", "classification_revision",
+        ))
 
-    # 2. Detect corridors with both direct_only and includes_re_export rows.
+    def level(row: Mapping[str, Any]) -> int:
+        code = str(row.get("partner_code_native") or "").upper()
+        if _is_world_row(row):
+            return 2
+        if code in {"EXT_EU27_2020", "INT_EU27_2020", "EXT_EU", "INT_EU"}:
+            return 1
+        return 0
+
+    # Detect corridors with both direct_only and includes_re_export rows.
     regime_present: dict[tuple[str, str, str, str, str, str], set[str]] = defaultdict(set)
     for row in rows:
         flow = str(row.get("flow_code") or "").strip().lower()
@@ -90,17 +90,6 @@ def resolve_disjoint_rows(
 
         if flow == "total_trade" or ind == "aggregate_only":
             exclusions.append({"observation_id": oid, "reason": "aggregate_only_total_trade"})
-            continue
-
-        ckey = (
-            str(row.get("reporter_entity_id") or row.get("reporter_code_native") or ""),
-            str(row.get("period_key") or ""),
-            str(row.get("product_code_native") or ""),
-            flow,
-            str(row.get("source_id") or ""),
-        )
-        if _is_world_row(row) and ckey in disjoint_partners_present:
-            exclusions.append({"observation_id": oid, "reason": "world_total_overlaps_disjoint_partners"})
             continue
 
         rkey = (
@@ -130,7 +119,35 @@ def resolve_disjoint_rows(
 
         eligible.append(row)
 
-    return eligible, exclusions
+    # Older snapshots may contain both EU and member reporters. The
+    # default Comext view uses members; explicit reporter filters run first.
+    aggregates = {"EU", "EU27", "EU27_2020", "EU_AGG"}
+    def comext_reporter(row: Mapping[str, Any]) -> str:
+        if row.get("source_id") != "trade_eurostat_comext":
+            return ""
+        return str(row.get("reporter_code_native") or "").upper()
+
+    member_view = any(
+        code and code not in aggregates for code in map(comext_reporter, eligible)
+    )
+    preferred: dict[tuple[str, ...], int] = {}
+    for row in eligible:
+        key = scope(row)
+        preferred[key] = min(preferred.get(key, 2), level(row))
+    selected = []
+    for row in eligible:
+        if member_view and comext_reporter(row) in aggregates:
+            exclusions.append({"observation_id": str(row.get("observation_id") or ""),
+                               "reason": "eu_reporter_overlaps_member_view"})
+        elif level(row) > preferred[scope(row)]:
+            exclusions.append({
+                "observation_id": str(row.get("observation_id") or ""),
+                "reason": "world_total_overlaps_disjoint_partners" if level(row) == 2
+                else "eu_partition_overlaps_partner_detail",
+            })
+        else:
+            selected.append(row)
+    return selected, exclusions
 
 
 def compute_coverage_counts(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

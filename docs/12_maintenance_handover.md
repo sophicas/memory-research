@@ -139,3 +139,11 @@ All Phase 8 items remain explicitly **out of scope** until V1 Gate 3 human accep
 | **8.3 Hosted / Shared Access** | External or boss-facing hosted web app link | Separate security, authentication, and redistribution-licensing review |
 | **8.4 Forecasting & Opinions** | Quantitative forecasting or human-reviewed investment rating layer | Separate methodology specification & maintainer sign-off |
 | **V1.1 Convenience Items** | Local bookmarks & observation-linked notes (`data/notes/`), live ZH-CN UI toggle, optional Windows Task Scheduler automation | Maintainer glossary approval / V1.1 backlog prioritization |
+
+## Local candidate verification
+
+Run `python scripts/cli.py check-candidates --month 2025-11 --hs6 854232` before considering new sources. This checks adapter request construction with inert credentials, reads key presence from the process environment and evaluates the configured access guards without making HTTP calls. It neither loads a .env file nor prints credentials. Supply an approved e-Stat table ID with `--japan-table` to exercise the table request. It does not verify that the table contains the requested month or product. A successful command is not a source approval.
+
+For approved non-synthetic refreshes, supply the upstream release identifier using `--vintage-id`. The identifier alone does not supply source-specific filters, grant rights or validate a mapping. US Census, Japan and UN Comtrade still need reviewed canonical mappings before live use. Hong Kong remains outside the Wave 1 override.
+
+For authorized Wave 1 trials use separate data directories for `--eurostat-reporters EU27_2020` and `--eurostat-reporters DE,NL,IE,FR,IT,AT`. The range `--periods 2024-01:2025-12` is inclusive. Leave promotion off during review. Compare requested periods with recorded periods and inspect missing Eurostat slices, missing SingStat filters, valuation coverage and validation warnings before a release decision. Never combine EU aggregate totals with member totals.
