@@ -615,7 +615,7 @@ def build_wave1_snapshot(
     products: Sequence[str] = DEFAULT_WAVE1_PRODUCTS,
     eurostat_reporters: Sequence[str] = DEFAULT_EUROSTAT_REPORTERS,
     singstat_time_filter: str | None = None,
-    singstat_max_pages: int = 5,
+    singstat_max_pages: int = 12,
     fx_currencies: Sequence[str] = DEFAULT_ECB_CURRENCIES,
     promote: bool = False,
     auto_backup: bool = True,
@@ -995,7 +995,7 @@ def build_wave1_snapshot(
     q_count = len(quarantine.list_entries())
 
     mirror_engine = MirrorComparisonEngine()
-    mirror_rows = mirror_engine.compare(normalized_rows)
+    mirror_rows = mirror_engine.compare(normalized_rows, derived_by_obs_id=derived_by_id)
 
     backend = DuckDBStorageBackend(":memory:")
     backend.write_table("observations_normalized", normalized_rows)

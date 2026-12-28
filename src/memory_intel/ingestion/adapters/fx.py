@@ -364,3 +364,48 @@ class BISFxAdapter(BaseSourceAdapter):
                         }
                     )
         return records
+
+
+class CBCFxAdapter(BaseSourceAdapter):
+    """Taiwan CBC monthly exchange rates, never the stale English file."""
+    source_id = "fx_cbc_twd"
+    base_url = "https://cpx.cbc.gov.tw/API/DataAPI/Get"
+    default_ext = "json"
+    default_min_interval_s = 1.0
+
+    def fetch(self, vintage: str, **kwargs: Any) -> FetchResult:
+        params = {"FileName": "BP01M01"}
+        response = self._http_get(self.base_url, params=params)
+        if response.status_code != 200:
+            raise AdapterFetchError(self.source_id, "Expected HTTP 200")
+        return FetchResult(self.source_id, vintage, self.base_url, params, 200,
+                           response.headers.get("content-type"), response.content, utc_now_rfc3339(),
+                           self.is_mocked_or_synthetic, self.parse(response.content, vintage=vintage))
+
+    def parse(self, raw_bytes: bytes, **kwargs: Any) -> list[dict[str, Any]]:
+        import math
+        import re
+
+        def arrays(obj):
+            if isinstance(obj, dict):
+                for value in obj.values():
+                    yield from arrays(value)
+            elif isinstance(obj, list):
+                if len(obj) >= 15 and re.fullmatch(r"[0-9]{4}M(0[1-9]|1[0-2])", str(obj[0])):
+                    yield obj
+                else:
+                    for value in obj:
+                        yield from arrays(value)
+
+        rates = []
+        for row in arrays(json.loads(raw_bytes.decode("utf-8-sig"))):
+            for idx, currency in {1:"TWD", 2:"JPY", 3:"SGD", 4:"HKD", 5:"KRW", 8:"CNY", 14:"EUR"}.items():
+                value = _parse_float(row[idx])
+                if value and math.isfinite(value) and value > 0:
+                    rates.append(dict(currency=currency, period_key=row[0].replace("M", "-"), frequency="M",
+                                      usd_per_native=value if idx == 14 else 1 / value,
+                                      fx_source="CBC_TW", publication_date=None, vintage_id=kwargs.get("vintage"),
+                                      is_synthetic=self.is_mocked_or_synthetic, notes="CBC BP01M01 monthly average"))
+        if not rates:
+            raise AdapterFetchError(self.source_id, "Unrecognized CBC BP01M01 payload")
+        return rates

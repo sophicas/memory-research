@@ -18,6 +18,7 @@ interface LayoutProps {
 const NAV_ITEMS = [
   { to: "/", labelKey: "overview" as const, end: true },
   { to: "/trade", labelKey: "trade" as const, end: false },
+  { to: "/industry", labelKey: "context" as const, end: false },
   { to: "/mirror", labelKey: "mirror" as const, end: false },
   { to: "/evidence", labelKey: "evidence" as const, end: false },
   { to: "/methodology", labelKey: "methodology" as const, end: false },
@@ -26,7 +27,7 @@ const NAV_ITEMS = [
 ];
 
 export function Layout({ health, healthLoading = false, children }: LayoutProps) {
-  const { t, zhGatedReason } = useI18n();
+  const { t, chinese, toggle } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const labelUpper = (health?.data_label ?? "").toUpperCase();
@@ -101,7 +102,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            className="lg:hidden p-1.5 rounded-sm border border-white/20 text-slate-200 hover:bg-white/10"
+            className="xl:hidden p-1.5 rounded-sm border border-white/20 text-slate-200 hover:bg-white/10"
             aria-label="Toggle navigation menu"
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
@@ -113,14 +114,14 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
             <div className="text-[10px] uppercase tracking-[0.09em] text-slate-300/90 leading-tight mt-0.5">
               {t.app.subtitle}
               <span className="hidden 2xl:inline code-mono tracking-normal normal-case text-slate-400">
-                {" "}• {t.app.localhostOnly}
+                {" "}• {window.location.host}
               </span>
             </div>
           </div>
         </div>
 
         {/* Minimal Underline Desktop Nav */}
-        <nav aria-label="Primary navigation" className="hidden lg:flex items-stretch h-full gap-0.5 xl:gap-1.5 min-w-0">
+        <nav aria-label="Primary navigation" className="hidden xl:flex items-stretch h-full gap-0.5 xl:gap-1.5 min-w-0">
           {NAV_ITEMS.map((item) => (
             <NavLink
               key={item.to}
@@ -141,20 +142,18 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
 
         {/* Gate Badge & Gated ZH-CN Toggle */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="hidden xl:inline-flex items-center rounded-sm border border-white/20 bg-white/5 px-1.5 py-0.5 text-[10px] tracking-wide text-slate-200 code-mono whitespace-nowrap">
+          <span className="hidden 2xl:inline-flex items-center rounded-sm border border-white/20 bg-white/5 px-1.5 py-0.5 text-[10px] tracking-wide text-slate-200 code-mono whitespace-nowrap">
             {health?.gate_1_approved ? "GATE 1: OPEN" : "GATE 1: CLOSED"}
           </span>
           <button
             type="button"
-            disabled
-            title={zhGatedReason}
-            aria-label={`ZH-CN toggle disabled: ${zhGatedReason}`}
-            className="inline-flex items-center gap-1 rounded-sm border border-white/20 bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300 cursor-not-allowed opacity-80 whitespace-nowrap"
+            onClick={toggle}
+            aria-label="English / 中文"
+            aria-pressed={chinese}
+            className="inline-flex items-center gap-1 rounded-sm border border-white/20 px-2 py-1 text-xs"
           >
-            <Languages className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span className="font-semibold text-white">EN</span>
-            <span className="text-slate-400">/</span>
-            <span className="line-through text-slate-400">中文</span>
+            <Languages className="h-3 w-3" />
+            {chinese ? "EN" : "中文"}
           </button>
         </div>
       </header>
@@ -163,7 +162,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
       {mobileOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="no-print lg:hidden border-b border-[#dde2e8] bg-white px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-2"
+          className="no-print xl:hidden border-b border-[#dde2e8] bg-white px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-2"
         >
           {NAV_ITEMS.map((item) => (
             <NavLink

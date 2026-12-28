@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import * as Tabs from "@radix-ui/react-tabs";
@@ -49,6 +50,7 @@ const FILTER_LABELS: Record<FilterKey, string> = {
 const columnHelper = createColumnHelper<TradeObservation>();
 
 export function TradePage() {
+  const { chinese } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<TradeResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -330,7 +332,7 @@ export function TradePage() {
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
             Analytical Data Explorer
           </div>
-          <h1 className="font-editorial text-2xl text-[#051c2c]">Trade Explorer</h1>
+          <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "贸易明细" : <>Trade Explorer</>}</h1>
           <p className="text-xs text-[#486581] mt-1">
             11 composable filters · URL bookmark sync · Frozen-header TanStack Table · Apache ECharts views
           </p>

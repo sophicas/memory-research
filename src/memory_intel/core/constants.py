@@ -200,4 +200,10 @@ def build_geo_lookup(entities_cfg: dict[str, Any] | None = None) -> dict[str, st
             if cleaned:
                 lookup[cleaned] = entity_id
                 lookup[cleaned.upper()] = entity_id
+    # ISO 3166 aliases from i18n-iso-countries codes.json. Curated IDs take precedence.
+    import json
+    aliases = json.loads((CONFIG_DIR / "geography/iso3166.json").read_text(encoding="utf8"))
+    for short, long in {**aliases, "EL": "GRC", "UK": "GBR", "XS": "SRB"}.items():
+        lookup.setdefault(short, lookup.get(long, long))
+        lookup.setdefault(long, long)
     return lookup

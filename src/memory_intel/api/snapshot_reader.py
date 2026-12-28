@@ -71,7 +71,9 @@ class SnapshotBundle:
                     "NO SNAPSHOT LOADED. Build a synthetic demo snapshot or run refresh in /operator."
                     if self.snapshot_id is None
                     else (
-                        "LIVE PARTIAL DATA — WAVE 1 (EU + SG + ECB non-TWD). "
+                        "LIVE PARTIAL DATA — WAVE 1 (EU + SG). "
+                        f"FX: {', '.join(sorted(k for k in self.manifest.get('source_vintages', {}) if k.startswith('fx_'))) or 'see manifest'}. "
+                        f"Vintages: {', '.join(f'{k} {v}' for k, v in self.manifest.get('source_vintages', {}).items())}. "
                         "Partial keyless coverage only; NOT complete global trade totals."
                         if self.data_label.upper() == "REAL_PARTIAL"
                         else f"Snapshot {self.snapshot_id} ({self.data_label})"

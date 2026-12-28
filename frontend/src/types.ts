@@ -50,6 +50,8 @@ export interface HealthResponse {
 }
 
 export interface OverviewResponse {
+  mass_values?: Array<{hs6:string; flow:string; period:string; usd_per_kg:number}>;
+  all_corridors?: OverviewResponse["top_corridors"];
   snapshot_meta: SnapshotMeta;
   kpis: {
     total_trade_usd: number;
@@ -273,6 +275,7 @@ export interface MirrorPair {
 }
 
 export interface MirrorResponse {
+  counts: { valid_pair_count: number; incompatible_count: number; unmatched_count: number; eligible_trigger_count: number };
   snapshot_meta: SnapshotMeta;
   pairs: MirrorPair[];
   total_count: number;

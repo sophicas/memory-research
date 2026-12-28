@@ -822,7 +822,7 @@ class HongKongCensusAdapter(BaseSourceAdapter):
             partner_class=partner_class,
             partner=partner,
         )
-        response = self._http_get(url, params=params, headers=headers)
+        response = self._http_get(url, params=params, headers=headers, session_home="https://tradeidds.censtatd.gov.hk/")
         records = self.parse(response.content)
         return FetchResult(
             source_id=self.config.source_id,
@@ -1019,7 +1019,19 @@ class SingaporeStatAdapter(BaseSourceAdapter):
             limit=limit,
             cursor=cursor,
         )
-        response = self._http_get(url, params=params, headers=headers)
+        # Reuse only within this vintage and adapter, across HS filters.
+        if getattr(self, "_page_vintage", None) != vintage:
+            self._page_vintage = vintage
+            self._pages = {}
+        key = (url, time_filter, limit, cursor)
+        if key not in self._pages:
+            response = self._http_get(url, params=params, headers=headers)
+            if response.status_code != 200:
+                raise AdapterFetchError(self.source_id, "Expected HTTP 200")
+            if len(self._pages) >= 12:
+                self._pages.pop(next(iter(self._pages)))
+            self._pages[key] = (response, utc_now_rfc3339())
+        response, retrieved = self._pages[key]
         records = self.parse(response.content, hs_prefixes=hs_prefixes)
         is_more = False
         next_cursor: str | None = None
@@ -1040,11 +1052,11 @@ class SingaporeStatAdapter(BaseSourceAdapter):
             http_status=response.status_code,
             content_type=response.headers.get("Content-Type"),
             body=response.content,
-            retrieved_at=utc_now_rfc3339(),
+            retrieved_at=retrieved,
             is_synthetic=self.is_mocked_or_synthetic,
             records=records,
             next_cursor=next_cursor,
-            has_more=is_more and next_cursor is not None,
+            has_more=is_more,
         )
 
     @staticmethod

@@ -330,7 +330,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional explicit SingStat timeFilter (e.g., '2025 Nov'); defaults to converted --periods",
     )
-    p_w1.add_argument("--singstat-max-pages", type=int, default=5)
+    p_w1.add_argument("--singstat-max-pages", type=int, default=12)
     p_w1.add_argument(
         "--promote",
         action="store_true",
@@ -388,6 +388,43 @@ def build_parser() -> argparse.ArgumentParser:
     _add_export_filter_args(p_json)
     p_json.set_defaults(func=_cmd_export_json)
 
+    rich = sub.add_parser("refresh-eu", help="Build a candidate from active SG/FX plus paired Comext data")
+    rich.add_argument("--data-dir", type=Path, default=REPO_ROOT / "data")
+    rich.add_argument("--products", default="854232,852351,847330")
+    rich.add_argument("--allow-wave1-keyless", action="store_true")
+
+    def run_rich(args):
+        from memory_intel.orchestration.rich import refresh_eu
+        result = refresh_eu(args.data_dir, allow_wave1_keyless=args.allow_wave1_keyless,
+                            products=args.products.split(","))
+        print(result["snapshot_id"])
+        return 0
+
+    rich.set_defaults(func=run_rich)
+    context = sub.add_parser("refresh-context")
+    context.add_argument("--allow-live", action="store_true")
+    context.add_argument("--data-dir", type=Path, default=REPO_ROOT / "data")
+
+    def run_context(args):
+        from memory_intel.orchestration.context import refresh_context
+        from dotenv import load_dotenv
+        load_dotenv(REPO_ROOT / ".env", interpolate=False)
+        refresh_context(args.data_dir, allow_live=args.allow_live)
+        return 0
+
+    context.set_defaults(func=run_context)
+    wave2 = sub.add_parser("pull-wave2")
+    wave2.add_argument("--month", required=True)
+    wave2.add_argument("--product", default="854232")
+    wave2.add_argument("--japan-table")
+
+    def run_wave2(args):
+        from memory_intel.orchestration.keyed import pull_trade
+        print(json.dumps(pull_trade(args.month, args.product, REPO_ROOT / ".env",
+                                    REPO_ROOT / "data", args.japan_table)))
+        return 0
+
+    wave2.set_defaults(func=run_wave2)
     return parser
 
 

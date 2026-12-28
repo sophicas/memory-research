@@ -378,7 +378,10 @@ class ValidationEngine:
             # VR-06: Partner code known in config/geography/entities.yaml
             prt_code = str(obs.get("partner_code_native") or "").strip()
             prt_name = str(obs.get("partner_name_native") or "").strip()
-            if prt_code and not _is_known_geo(prt_code, prt_name):
+            known_bucket = obs.get("source_id") == "trade_eurostat_comext" and (
+                prt_code.startswith(("EXT_", "INT_")) or prt_code in {"QP", "QS", "QV", "QW"}
+            )
+            if prt_code and not known_bucket and not _is_known_geo(prt_code, prt_name):
                 emit(
                     "VR-06",
                     "quarantine",
@@ -498,7 +501,7 @@ class ValidationEngine:
             # VR-11 (row-level): invalid/unknown unit or non-positive/missing qty when unit present
             qty1 = obs.get("quantity_1")
             unit1 = obs.get("quantity_1_unit")
-            if unit1 is not None and str(unit1).strip().lower() not in VALID_QUANTITY_UNITS:
+            if unit1 is not None and str(unit1).strip().lower() not in (*VALID_QUANTITY_UNITS, "100kg"):
                 emit(
                     "VR-11",
                     "warning",
@@ -827,7 +830,7 @@ class ValidationEngine:
                 )
 
         # ---- VR-18: Strict 8-key mirror discrepancies (>= 10.0%) ----
-        mirror_pairs = self._mirror_engine.compare(observations)
+        mirror_pairs = self._mirror_engine.compare(observations, derived_by_obs_id=derived_by_obs_id)
         result.mirror_comparisons = mirror_pairs
         for pair in mirror_pairs:
             if pair.get("compatibility_status") == "valid_pair" and pair.get("exceeds_trigger"):

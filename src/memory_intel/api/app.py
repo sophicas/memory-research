@@ -525,7 +525,7 @@ def _build_briefing_sections(
             "id": "deferred_modules_next_steps",
             "title": "Deferred Modules & Recommended Next Actions",
             "label": "INTERPRETATION",
-            "content": "Company financials, supply-chain capacity, demand context, contract/spot prices, macro/policy, forecasting, and investment opinions remain visibly deferred to Phase 8. Next milestone: Phase 6 reproducible standalone HTML/CSV/JSON exports.",
+            "content": "The Industry page shows separately vintaged cycle, capacity, demand and filing data where available. Spot prices, forecasts and investment opinions remain deferred.",
             "highlights": [
                 "Local bookmarks, research notes, and Windows Task Scheduler deferred to V1.1.",
                 "Maintainer review required before Gate 1 live pulls.",
@@ -888,13 +888,13 @@ def create_app(
                 "obs_count": c["obs_count"],
                 "periods": sorted(c["periods"]),
             }
-            for c in sorted(corridors.values(), key=lambda x: x["value_usd"], reverse=True)[:120]
+            for c in sorted(corridors.values(), key=lambda x: x["value_usd"], reverse=True)
         ]
 
         _PRODUCT_LABELS = {
             "854232": "Memory ICs (DRAM / NAND / HBM)",
             "852351": "Solid-State / Flash Storage (SSD)",
-            "847330": "Memory Modules & Parts (DIMMs)",
+            "847330": "Computer parts incl. DIMMs (broad proxy)",
         }
         prod_agg: dict[str, dict[str, Any]] = {}
         for row in disjoint_rows:
@@ -993,7 +993,8 @@ def create_app(
             ],
             "top_reporters": top_reporters,
             "top_partners": top_partners,
-            "top_corridors": top_corridors,
+            "top_corridors": top_corridors[:120],
+            "all_corridors": top_corridors,
             "product_breakdown": product_breakdown,
             "country_map_values": sorted(
                 country_map.values(), key=lambda x: x["total_usd"], reverse=True
@@ -1023,6 +1024,17 @@ def create_app(
     # ------------------------------------------------------------------
     # API Routes
     # ------------------------------------------------------------------
+
+    @app.get("/api/context")
+    def context_data() -> dict[str, Any]:
+        import json
+        folder = resolved_data / "context"
+        pointer = folder / "active.txt"
+        if pointer.is_file():
+            key = pointer.read_text(encoding="ascii").strip()
+            if re.fullmatch(r"v[0-9]{8}_[0-9]{6}", key):
+                return json.loads((folder / (key + ".json")).read_text(encoding="utf8"))
+        return {"series": [], "financials": [], "policy": [], "unavailable": []}
 
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:
@@ -1054,10 +1066,35 @@ def create_app(
         }
 
     @app.get("/api/overview")
-    def api_overview() -> dict[str, Any]:
+    def api_overview(hs6: str = Query(default="", pattern="^(854232|852351|847330|core)?$")) -> dict[str, Any]:
+        from dataclasses import replace
+        from memory_intel.derived.metrics import resolve_disjoint_rows
+
         bundle = snapshot_reader.load_active()
         rows = snapshot_reader.merged_observations(bundle)
-        return _compute_overview(bundle, rows)
+        if hs6:
+            codes = ("854232", "852351") if hs6 == "core" else (hs6,)
+            rows = [r for r in rows if str(r.get("product_code_native")).startswith(codes)]
+            ids = {r["observation_id"] for r in rows}
+            bundle = replace(bundle,
+                mirror_comparisons=[p for p in bundle.mirror_comparisons
+                    if all(not p.get(k) or p[k] in ids for k in ("reporter_obs_id", "partner_obs_id"))],
+                validation_issues=[i for i in bundle.validation_issues if i.get("observation_id") in ids],
+                quarantine_queue=[i for i in bundle.quarantine_queue if i.get("observation_id") in ids])
+        result = _compute_overview(bundle, rows)
+        mass = defaultdict(lambda: [0.0, 0.0])
+        for r in resolve_disjoint_rows(rows)[0]:
+            unit = r.get("quantity_1_unit")
+            usd = _numeric_usd(r)
+            if (_is_non_mappable(r) or not r.get("unit_value_valid") or usd is None
+                    or unit not in ("kg", "100kg") or not r.get("quantity_1")):
+                continue
+            key = (str(r["product_code_native"])[:6], r["flow_code"], r["period_key"])
+            mass[key][0] += usd
+            mass[key][1] += float(r["quantity_1"]) * (100 if unit == "100kg" else 1)
+        result["mass_values"] = [dict(hs6=code, flow=flow, period=period, usd_per_kg=round(usd/kg, 2))
+            for (code, flow, period), (usd, kg) in sorted(mass.items()) if kg > 0]
+        return result
 
     @app.get("/api/trade")
     def api_trade(
@@ -1295,12 +1332,15 @@ def create_app(
                     )
                 ).lower()
             ]
-        flagged_count = sum(1 for p in bundle.mirror_comparisons if bool(p.get("exceeds_trigger")))
+        from memory_intel.derived.metrics import compute_mirror_counts
+        counts = compute_mirror_counts(bundle.mirror_comparisons)
+        flagged_count = counts["triggers_count"]
         return {
             "snapshot_meta": bundle.banner_meta(),
             "pairs": pairs,
             "total_count": len(pairs),
             "all_pairs_count": len(bundle.mirror_comparisons),
+            "counts": counts,
             "flagged_count": flagged_count,
             "trigger_threshold_pct": 10.0,
             "reconciliation_policy": (

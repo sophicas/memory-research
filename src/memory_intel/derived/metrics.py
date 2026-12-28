@@ -195,11 +195,11 @@ def compute_mirror_counts(
     for item in mirror_comparisons:
         status = str(item.get("compatibility_status") or item.get("status") or "").strip().lower()
         if status == "unmatched" or (
-            not item.get("partner_obs_id") and status != "incompatible"
+            not item.get("partner_obs_id") and not status.startswith("incompatible")
         ):
             unmatched_count += 1
             continue
-        if status == "incompatible" or not item.get("flow_compatible", True):
+        if status.startswith("incompatible") or not item.get("flow_compatible", True):
             incompatible_count += 1
             continue
         # Valid comparable pair

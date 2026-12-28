@@ -116,6 +116,9 @@ def _quantity_basis_and_unit_check(
 
     exp_unit = str(exp_obs.get("quantity_1_unit") or "").strip().lower()
     imp_unit = str(imp_obs.get("quantity_1_unit") or "").strip().lower()
+    # Compatible mass bases. The derived layer alone converts numeric quantities.
+    exp_unit = "kg" if exp_unit == "100kg" else exp_unit
+    imp_unit = "kg" if imp_unit == "100kg" else imp_unit
     if exp_unit not in VALID_QUANTITY_UNITS or imp_unit not in VALID_QUANTITY_UNITS:
         return True, False, f"Unknown/non-canonical quantity unit ({exp_unit!r} vs {imp_unit!r})"
     if exp_unit != imp_unit:
@@ -165,6 +168,7 @@ class MirrorComparisonEngine:
         self,
         observations: Sequence[Mapping[str, Any]],
         *,
+        derived_by_obs_id: Mapping[str, Mapping[str, Any]] | None = None,
         historical_pairs: Sequence[Mapping[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
         """Run strict 8-key mirror matching across ``observations``.
@@ -172,6 +176,12 @@ class MirrorComparisonEngine:
         Returns a list of ``mirror_comparisons`` dicts including valid pairs,
         incompatible pairs (with explicit reason), and unmatched single-sided flows.
         """
+        if derived_by_obs_id:
+            observations = [
+                {**obs, "canonical_usd_value": derived_by_obs_id.get(
+                    str(obs.get("observation_id")), {}).get("canonical_usd_value", obs.get("canonical_usd_value"))}
+                for obs in observations
+            ]
         # Build trailing historical median sym_pct_diff per (exporter, importer, product_key).
         hist_index: dict[tuple[str, str, str], list[float]] = defaultdict(list)
         if historical_pairs:

@@ -90,7 +90,7 @@ def build_default_registry(
     app_yaml_path: Path = DEFAULT_APP_CONFIG_PATH,
 ) -> AdapterRegistry:
     """Build an ``AdapterRegistry`` populated with all V1 trade, FX, RSS, and X adapters."""
-    from memory_intel.ingestion.adapters.fx import BISFxAdapter, ECBFxAdapter
+    from memory_intel.ingestion.adapters.fx import BISFxAdapter, CBCFxAdapter, ECBFxAdapter
     from memory_intel.ingestion.adapters.rss import (
         OECDSemiRSSAdapter,
         SEMIRSSAdapter,
@@ -126,6 +126,7 @@ def build_default_registry(
         HongKongCensusAdapter,
         SingaporeStatAdapter,
         ECBFxAdapter,
+        CBCFxAdapter,
         BISFxAdapter,
         OECDSemiRSSAdapter,
         SEMIRSSAdapter,

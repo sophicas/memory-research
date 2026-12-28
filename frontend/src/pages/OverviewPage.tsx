@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type * as echarts from "echarts";
@@ -33,15 +34,18 @@ function KpiCard({
 }
 
 export function OverviewPage() {
+  const { chinese } = useI18n();
+  const [hs6, setHs6] = useState("");
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api
-      .overview()
-      .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load overview"));
-  }, []);
+    let current = true;
+    api.overview(hs6)
+      .then(result => { if (current) setData(result); })
+      .catch(err => { if (current) setError(err instanceof Error ? err.message : "Failed to load overview"); });
+    return () => { current = false; };
+  }, [hs6]);
 
   const trendOption = useMemo<echarts.EChartsOption>(() => {
     const pts = data?.monthly_trend ?? [];
@@ -121,6 +125,10 @@ export function OverviewPage() {
   }
 
   const { kpis } = data;
+  const lead = data.top_corridors[0];
+  const latest = data.monthly_trend.at(-1);
+  const prior = data.monthly_trend.at(-2);
+  const change = latest && prior && prior.total_usd > 0 ? (latest.total_usd / prior.total_usd - 1) * 100 : null;
 
   return (
     <div className="space-y-6">
@@ -130,12 +138,12 @@ export function OverviewPage() {
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
             Executive Briefing Dashboard
           </div>
-          <h1 className="font-editorial text-2xl sm:text-[28px] text-[#051c2c] tracking-tight leading-tight">
+          <h1 className="font-editorial text-2xl sm:text-[28px] text-[#051c2c] tracking-tight leading-tight">{chinese ? "全球存储贸易情报" : <>
             Global Memory Trade Intelligence
-          </h1>
+          </>}</h1>
           <p className="text-xs text-[#486581] mt-1">
             HS 2022 baseline (<span className="code-mono text-[#051c2c]">854232</span> Memory ICs;{" "}
-            <span className="code-mono text-[#051c2c]">852351</span> SSD separate) · Direct flows exclude re-exports by default · Latest period:{" "}
+            <span className="code-mono text-[#051c2c]">852351</span> SSD separate) · 847330 includes non-memory computer parts · Direct flows exclude re-exports by default · Latest period:{" "}
             <span className="code-mono font-semibold text-[#051c2c]">{kpis.latest_period ?? "N/A"}</span>
           </p>
         </div>
@@ -148,6 +156,15 @@ export function OverviewPage() {
         </Link>
       </div>
 
+      <div className="flex flex-wrap gap-2 items-center text-xs">
+        <strong>{chinese ? "产品范围" : "Product scope"}</strong>
+        {[["", "All HS6", "全部"], ["core","ICs + storage","芯片与存储"],
+          ["854232","854232 · Memory ICs","854232 · 存储芯片"], ["852351","852351 · Storage","852351 · 存储设备"],
+          ["847330","847330 · Computer parts","847330 · 计算机零件"]].map(([code,en,zh]) =>
+          <button type="button" key={code} aria-pressed={hs6===code} onClick={() => {
+            if (code!==hs6) {setData(null);setHs6(code);}
+          }} className={`border rounded-sm px-3 py-2 ${hs6===code?"bg-[#102a43] text-white":"bg-white"}`}>{chinese ? zh : en}</button>)}
+      </div>
       {/* Restrained Scope, Source Vintages & Warning Strip */}
       {(() => {
         const meta = data.snapshot_meta;
@@ -199,7 +216,7 @@ export function OverviewPage() {
               )}
             </div>
             {vintageEntries.length > 0 && (
-              <div className="shrink-0 flex flex-wrap items-center gap-1.5">
+              <div className="min-w-0 max-w-full flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] uppercase tracking-wider text-[#64748b] font-semibold mr-1">
                   Vintages
                 </span>
@@ -257,7 +274,7 @@ export function OverviewPage() {
         <KpiCard
           label="Mirror Triggers"
           value={String(kpis.mirror_triggers_count)}
-          sub={`of ${kpis.mirror_eligible_trigger_count ?? kpis.mirror_pairs_count} valid (${kpis.mirror_unmatched_count ?? 0} unmatched · ≥${kpis.mirror_trigger_threshold_pct ?? 10}%)`}
+          sub={`of ${kpis.mirror_eligible_trigger_count ?? 0} eligible · ${kpis.mirror_valid_count ?? kpis.mirror_pairs_count} valid (${kpis.mirror_unmatched_count ?? 0} unmatched · ≥${kpis.mirror_trigger_threshold_pct ?? 10}%)`}
           accent={kpis.mirror_triggers_count > 0 ? "text-[#b42318]" : "text-[#051c2c]"}
         />
         <KpiCard
@@ -268,12 +285,22 @@ export function OverviewPage() {
         />
       </div>
 
+      {lead && <section className="grid md:grid-cols-2 gap-4 border-l-4 border-teal-600 bg-white p-4 text-sm">
+        <div><div className="text-xs text-slate-500">{chinese ? "最大双边流向" : "Largest reported corridor"} · {lead.periods.length}M</div>
+          <strong>{lead.flow_code === "import" ? lead.partner : lead.reporter} → {lead.flow_code === "import" ? lead.reporter : lead.partner} · {fmtUsdMillions(lead.value_usd)}</strong>
+          <div className="text-xs text-slate-500">{lead.reporter} · {lead.flow_code}</div>
+        </div>
+        {change !== null && <div><div className="text-xs text-slate-500">{prior?.period_key} → {latest?.period_key}</div>
+          <strong>{change > 0 ? "+" : ""}{change.toFixed(1)}% · {chinese ? "申报总额" : "Gross reported value"}</strong>
+          <div className="text-xs text-slate-500">{chinese ? "部分覆盖，受报告范围和产品结构影响" : "Partial coverage. Reporter and product mix can change."}</div>
+        </div>}
+      </section>}
       {/* Dominant Natural Earth 1:50m Map + Non-Mappable Side Rail */}
       <WorldMap
         values={data.country_map_values}
         partnerValues={data.partner_map_values}
         reporters={data.top_reporters}
-        corridors={data.top_corridors}
+        corridors={data.all_corridors ?? data.top_corridors}
         nonMappable={data.non_mappable_rail}
       />
 
@@ -311,7 +338,7 @@ export function OverviewPage() {
                   >
                     <div className="min-w-0">
                       <div className="text-[#051c2c] font-medium truncate">
-                        {c.reporter} → {c.partner}
+                        {c.flow_code === "import" ? c.partner : c.reporter} → {c.flow_code === "import" ? c.reporter : c.partner}
                       </div>
                       <div className="code-mono text-[10px] text-[#64748b] uppercase">
                         {c.flow_code} · {c.obs_count} row(s)
@@ -367,6 +394,19 @@ export function OverviewPage() {
         </div>
       </div>
 
+      {!!data.mass_values?.length && <section className="border bg-white p-4">
+        <h2 className="font-editorial text-lg">{chinese ? "贸易单位价值 · 美元/公斤" : "Trade unit values · USD/kg"}</h2>
+        <p className="text-xs text-slate-600">{chinese ? "仅含有效重量的双边记录，受产品组合影响。" :
+          "Bilateral value divided by reported weight, using only rows with valid mass. Changes can reflect product mix."}</p>
+        <EChartBox height={290} option={{
+          legend:{type:"scroll"}, tooltip:{trigger:"axis",confine:true}, grid:{left:70,right:22,bottom:35,top:54},
+          xAxis:{type:"category", data:data.monthly_trend.map(m=>m.period_key)}, yAxis:{type:"value",scale:true},
+          series:[...new Set(data.mass_values.map(v=>v.hs6+" "+v.flow))].map(name=>({
+            type:"line" as const, name, data:data.monthly_trend.map(m=>data.mass_values?.find(v=>
+              v.hs6+" "+v.flow===name && v.period===m.period_key)?.usd_per_kg ?? null)
+          }))
+        }}/>
+      </section>}
       {/* Readable Product Breakdown: DRAM / NAND / HBM / SSD */}
       {data.product_breakdown && data.product_breakdown.length > 0 && (
         <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
@@ -376,7 +416,7 @@ export function OverviewPage() {
                 Memory Product Breakdown (Readable HS6 Categories)
               </h2>
               <p className="text-[11px] text-[#64748b] mt-0.5">
-                Disjoint reported trade split across Memory ICs (DRAM / NAND / HBM), Solid-State / Flash Storage (SSD), and Modules
+                Disjoint reported trade split across Memory ICs (DRAM / NAND / HBM), Solid-State / Flash Storage (SSD), and computer parts including modules
               </p>
             </div>
             <a
@@ -437,28 +477,9 @@ export function OverviewPage() {
         </div>
       )}
 
-      {/* Deferred Modules Strip */}
-      <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
-        <div className="pb-2.5 mb-3 border-b border-[#edf0f4] flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-editorial text-base text-[#051c2c]">
-            Deferred Intelligence Modules
-          </h2>
-          <span className="text-[11px] text-[#64748b] uppercase tracking-wider">
-            Phase 8 · Out of V1 Scope
-          </span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {data.deferred_modules.slice(0, 8).map((mod) => (
-            <div
-              key={mod.id}
-              className="rounded-sm border border-[#dde2e8] bg-[#f7f8fa] px-3 py-2.5 text-xs"
-            >
-              <div className="font-medium text-[#132a42]">{mod.name}</div>
-              <div className="text-[11px] text-[#64748b] mt-0.5">{mod.target_phase}</div>
-            </div>
-          ))}
-        </div>
-      </div>
+      <Link to="/industry" className="block rounded-sm border p-5 bg-white text-blue-800">
+        {chinese ? "查看产业周期、企业财务与产能 →" : "Explore price, demand, capacity and company financials →"}
+      </Link>
     </div>
   );
 }

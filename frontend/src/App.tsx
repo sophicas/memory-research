@@ -4,6 +4,7 @@ import { I18nProvider } from "./i18n";
 import { api } from "./lib/api";
 import { Layout } from "./components/Layout";
 import { OverviewPage } from "./pages/OverviewPage";
+import { IndustryPage } from "./pages/IndustryPage";
 import { TradePage } from "./pages/TradePage";
 import { MirrorPage } from "./pages/MirrorPage";
 import { EvidencePage } from "./pages/EvidencePage";
@@ -40,6 +41,7 @@ export function App() {
         <Layout health={health} healthLoading={healthLoading}>
           <Routes>
             <Route path="/" element={<OverviewPage />} />
+            <Route path="/industry" element={<IndustryPage />} />
             <Route path="/trade" element={<TradePage />} />
             <Route path="/mirror" element={<MirrorPage />} />
             <Route path="/evidence" element={<EvidencePage />} />

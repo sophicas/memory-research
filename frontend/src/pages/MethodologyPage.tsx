@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { BookOpen, Calculator, CheckSquare, Search } from "lucide-react";
 import { api } from "../lib/api";
@@ -5,6 +6,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import type { MethodologyResponse } from "../types";
 
 export function MethodologyPage() {
+  const { chinese } = useI18n();
   const [data, setData] = useState<MethodologyResponse | null>(null);
   const [glossarySearch, setGlossarySearch] = useState("");
   const [domainFilter, setDomainFilter] = useState("");
@@ -51,9 +53,9 @@ export function MethodologyPage() {
         <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
           Analytical Reference &amp; Standards
         </div>
-        <h1 className="font-editorial text-2xl text-[#051c2c]">
+        <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "数据方法" : <>
           Methodology, Definitions &amp; Glossary
-        </h1>
+        </>}</h1>
         <p className="text-xs text-[#486581] mt-1">
           {data.data_dictionary_summary.native_fields_count} native fields ·{" "}
           {data.data_dictionary_summary.observation_status_states} observation status states ·{" "}

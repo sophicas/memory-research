@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { api } from "../lib/api";
@@ -6,6 +7,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import type { MirrorResponse } from "../types";
 
 export function MirrorPage() {
+  const { chinese } = useI18n();
   const [data, setData] = useState<MirrorResponse | null>(null);
   const [discrepancyOnly, setDiscrepancyOnly] = useState(false);
   const [search, setSearch] = useState("");
@@ -25,7 +27,7 @@ export function MirrorPage() {
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
             Bilateral Reconciliation Diagnostics
           </div>
-          <h1 className="font-editorial text-2xl text-[#051c2c]">Mirror Comparison Explorer</h1>
+          <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "镜像贸易比较" : <>Mirror Comparison Explorer</>}</h1>
           <p className="text-xs text-[#486581] mt-1">
             Strict 8-key paired bilateral flows · FOB &amp; CIF kept explicitly separate · Trigger ≥ 10.0%
           </p>
@@ -85,7 +87,7 @@ export function MirrorPage() {
         <div className="px-4 py-2.5 bg-[#f7f8fa] border-b border-[#dde2e8] flex flex-wrap items-center justify-between gap-2 text-xs text-[#486581]">
           <span>
             Showing <strong className="text-[#051c2c]">{data?.total_count ?? 0}</strong> of{" "}
-            <strong className="text-[#051c2c]">{data?.all_pairs_count ?? 0}</strong> strict 8-key pairs
+            <strong className="text-[#051c2c]">{data?.counts?.valid_pair_count ?? "—"}</strong> valid · {data?.counts?.eligible_trigger_count ?? "—"} eligible · {data?.counts?.incompatible_count ?? "—"} incompatible · {data?.counts?.unmatched_count ?? "—"} unmatched
           </span>
           <span className="code-mono text-[#9a6700] bg-[#fdf6e7] border border-[#e5cfa0] px-2 py-0.5 rounded-sm">
             Flagged ≥10%: {data?.flagged_count ?? 0}

@@ -594,7 +594,7 @@ class RefreshOrchestrator:
             if inject_failure_at_step == 11:
                 raise RefreshError("Injected failure at step 11 (run_mirror_comparison)")
             mirror_engine = MirrorComparisonEngine()
-            mirror_rows = mirror_engine.compare(normalized_rows)
+            mirror_rows = mirror_engine.compare(normalized_rows, derived_by_obs_id=derived_by_id)
             self._mark_step_done(job, 11, message=f"mirror_pairs={len(mirror_rows)}")
 
             # Step 12: build_snapshot_manifest

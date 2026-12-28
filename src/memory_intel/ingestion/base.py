@@ -290,6 +290,7 @@ class BaseSourceAdapter(ABC):
         *,
         params: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
+        session_home: str | None = None,
     ) -> httpx.Response:
         """Perform a rate-limited, retried HTTP GET after enforcing guards."""
         self.enforce_live_guards()
@@ -301,6 +302,10 @@ class BaseSourceAdapter(ABC):
 
         def _do_request() -> httpx.Response:
             with httpx.Client(transport=self.transport, timeout=self.timeout_s) as client:
+                if session_home:
+                    home = client.get(session_home, headers={"User-Agent": self.user_agent}, follow_redirects=True)
+                    home.raise_for_status()
+                    self.rate_limiter.acquire(self.config.source_id, self.default_min_interval_s)
                 return client.get(url, params=params, headers=req_headers)
 
         response = execute_with_retry(

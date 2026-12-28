@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Ban, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
@@ -5,6 +6,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import type { EvidenceResponse } from "../types";
 
 export function EvidencePage() {
+  const { chinese } = useI18n();
   const [data, setData] = useState<EvidenceResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,9 +34,9 @@ export function EvidencePage() {
         <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
           Source Governance &amp; Commentary Isolation
         </div>
-        <h1 className="font-editorial text-2xl text-[#051c2c]">
+        <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "证据与线索" : <>
           Qualitative Evidence &amp; Discovery Leads
-        </h1>
+        </>}</h1>
         <p className="text-xs text-[#486581] mt-1">{data.isolation_policy}</p>
       </div>
 

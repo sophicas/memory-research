@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Database, Lock, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
@@ -6,6 +7,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import type { RefreshJob } from "../types";
 
 export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => void }) {
+  const { chinese } = useI18n();
   const [snapshots, setSnapshots] = useState<{
     last_good_snapshot_id: string | null;
     snapshots: Array<Record<string, unknown>>;
@@ -92,7 +94,7 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
             Pipeline Operations &amp; Audit
           </div>
-          <h1 className="font-editorial text-2xl text-[#051c2c]">Operator Console</h1>
+          <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "操作台" : <>Operator Console</>}</h1>
           <p className="text-xs text-[#486581] mt-1">
             Snapshots, 13-step async refresh, quarantine queue, hash-chained audit log &amp; source status matrix
           </p>

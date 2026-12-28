@@ -54,6 +54,9 @@ def test_japan_page_provenance_and_invalid_token(tmp_path, monkeypatch):
 
 def test_hong_kong_mocked_request_through_mapping(tmp_path):
     def handle(request):
+        if request.url.path == "/":
+            return httpx.Response(200, headers={"Set-Cookie": "session=mock; Path=/"})
+        assert request.headers["cookie"] == "session=mock"
         params = request.url.params
         row = {"period": "202511", "freq": "M", "ttype": params["ttype"],
                "cc": "CN", "code": params["code"], "sv": "VCm", "unitEN": "HK$'000", "figure": "12"}

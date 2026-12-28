@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import type * as echarts from "echarts";
 import { Download, Printer } from "lucide-react";
@@ -25,6 +26,7 @@ function EvidenceLabel({ label }: { label: string }) {
 }
 
 export function BriefingPage() {
+  const { chinese } = useI18n();
   const [data, setData] = useState<BriefingResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -114,7 +116,7 @@ export function BriefingPage() {
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
             Publication Preview
           </div>
-          <h1 className="font-editorial text-2xl text-[#051c2c]">Executive Briefing Preview</h1>
+          <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "简报预览" : <>Executive Briefing Preview</>}</h1>
           <p className="text-xs text-[#486581] mt-1">
             Warm-paper layout (<span className="code-mono">#fcfbf9</span>) · 14 sections · Print-ready
           </p>

@@ -1,0 +1,93 @@
+source_id: fx_cbc_twd
+module: fx
+authority_tier: 2
+status: candidate
+schema_version: 1.0.0
+expected_lag_days: 7
+publisher: Central Bank of the Republic of China (Taiwan)
+dataset: BP01M01
+url: https://cpx.cbc.gov.tw/API/DataAPI/Get?FileName=BP01M01
+access_method: JSON
+reporter_coverage: Taiwan and reference currencies
+partner_coverage: N/A (FX reference rates)
+product_coverage: TWD JPY SGD HKD KRW CNY EUR
+classification: ISO 4217
+frequency: monthly
+historical_depth: UNVERIFIED pending source review
+revision_policy: UNVERIFIED pending source review
+publication_lag: UNVERIFIED pending source review
+units: Native per USD except USD per EUR
+valuation: Period-average exchange rate (exact period match required; never carry
+  forward)
+terms: https://www.cbc.gov.tw/
+commercial_use_rights: UNVERIFIED pending source review
+automated_access_rights: UNVERIFIED pending source review
+local_retention_rights: UNVERIFIED pending source review
+redistribution_rights: UNVERIFIED pending source review
+attribution_requirements: UNVERIFIED pending source review
+authentication_requirements: None required
+api_key_requirements: None
+rate_limits: "UNVERIFIED \u2014 Use polite request pacing and caching"
+contact: https://www.cbc.gov.tw/
+limitations: Use BP01M01 only. Never carry rates forward.
+last_review_date: '2026-12-28'
+retirement_status: candidate
+rights_checklist:
+  schema_version: 1.0.0
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: Pending CBC terms review
+  decision_status: pending_review
+  unresolved_questions:
+  - Confirm reuse and retention rights
+  reviewer: null
+  review_date: '2026-12-28'
+  approval_date: null
+  items:
+    one_off_manual_access:
+      status: unresolved
+      note: Pending CBC terms review
+    automated_access:
+      status: unresolved
+      note: Pending CBC terms review
+    commercial_internal_research:
+      status: unresolved
+      note: Pending CBC terms review
+    local_storage:
+      status: unresolved
+      note: Pending CBC terms review
+    retention_of_raw_files:
+      status: unresolved
+      note: Pending CBC terms review
+    retention_of_derived_observations:
+      status: unresolved
+      note: Pending CBC terms review
+    reuse_in_internal_dashboard:
+      status: unresolved
+      note: Pending CBC terms review
+    exported_reports:
+      status: unresolved
+      note: Pending CBC terms review
+    internal_distribution:
+      status: unresolved
+      note: Pending CBC terms review
+    external_distribution:
+      status: unresolved
+      note: Pending CBC terms review
+    attribution:
+      status: unresolved
+      note: Pending CBC terms review
+    caching:
+      status: unresolved
+      note: Pending CBC terms review
+    backups:
+      status: unresolved
+      note: Pending CBC terms review
+    revision_history:
+      status: unresolved
+      note: Pending CBC terms review
+    api_use:
+      status: unresolved
+      note: Pending CBC terms review
+    rate_limit_compliance:
+      status: unresolved
+      note: Pending CBC terms review

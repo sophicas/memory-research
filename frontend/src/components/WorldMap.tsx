@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "../i18n";
+import countries from "i18n-iso-countries";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
 import { RotateCcw, Table2, Map as MapIcon, Globe2, GitBranch, Play, Pause, X } from "lucide-react";
 import { api } from "../lib/api";
@@ -74,6 +76,9 @@ const NAME_ALIASES: Record<string, string> = {
   "REPUBLIC OF KOREA": "KOR",
   "SOUTH KOREA": "KOR",
   KOREA: "KOR",
+  EL: "GRC",
+  XK: "KOS",
+  UK: "GBR",
   KR: "KOR",
   CHINA: "CHN",
   CN: "CHN",
@@ -177,14 +182,15 @@ function prepareGeoJson(raw: Record<string, unknown>): Record<string, unknown> {
         : String(props.NAME ?? "UNKNOWN");
     const displayName = String(props.NAME_EN ?? props.NAME ?? joinKey);
 
-    const lx = Number(props.LABEL_X);
-    const ly = Number(props.LABEL_Y);
+    const lx = Number(props.LABEL_X ?? NaN);
+    const ly = Number(props.LABEL_Y ?? NaN);
     if (Number.isFinite(lx) && Number.isFinite(ly) && Math.abs(lx) <= 180 && Math.abs(ly) <= 90) {
       cachedCentroids.set(joinKey, [lx, ly]);
     } else {
       const center = computePolygonCenter(f.geometry as Record<string, unknown> | undefined);
       if (center) cachedCentroids.set(joinKey, center);
     }
+    if (isoEh && isoEh !== "-99" && isoEh !== joinKey) NAME_ALIASES[isoEh] = joinKey;
     cachedNames.set(joinKey, displayName);
     cachedNames.set(displayName.toUpperCase(), joinKey);
 
@@ -205,14 +211,13 @@ function resolveCoord(codeOrName: string): { code: string; name: string; coord: 
   if (!raw) return null;
   const upper = raw.toUpperCase();
   if (AGGREGATE_HUB_COORDS[upper]) return AGGREGATE_HUB_COORDS[upper];
-  if (cachedCentroids.has(upper)) {
-    return { code: upper, name: cachedNames.get(upper) ?? upper, coord: cachedCentroids.get(upper)! };
-  }
-  const alias = NAME_ALIASES[upper] ?? cachedNames.get(upper);
-  if (alias && cachedCentroids.has(alias)) {
-    return { code: alias, name: cachedNames.get(alias) ?? raw, coord: cachedCentroids.get(alias)! };
-  }
-  return null;
+  const iso = countries.alpha2ToAlpha3(upper) ?? upper;
+  const code = cachedCentroids.has(upper) ? upper :
+    NAME_ALIASES[upper] ?? NAME_ALIASES[iso] ?? (cachedCentroids.has(iso) ? iso : cachedNames.get(upper));
+  if (!code) return null;
+  const coord = cachedCentroids.get(code);
+  if (!coord || !coord.every(Number.isFinite) || Math.abs(coord[0]) > 180 || Math.abs(coord[1]) >= 90) return null;
+  return { code, name: cachedNames.get(code) ?? code, coord };
 }
 
 export function WorldMap({
@@ -222,13 +227,25 @@ export function WorldMap({
   corridors = [],
   nonMappable,
 }: WorldMapProps) {
+  const { chinese } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const [viewMode, setViewMode] = useState<"globe" | "map" | "table">("globe");
   const [showFlowLines, setShowFlowLines] = useState(true);
-  const [autoRotate, setAutoRotate] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [direction, setDirection] = useState("both");
+  const [limit, setLimit] = useState(30);
+  const [routeId, setRouteId] = useState("");
   const [resetToken, setResetToken] = useState(0);
-  const [selectedCode, setSelectedCode] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const selectedCode = selected[0] ?? null;
+  const setSelectedCode = useCallback((code: string | null) => {
+    setSelected(old => !code ? [] : old.includes(code) ? old.filter(c => c !== code) : [...old, code]);
+    setRouteId("");
+    setDirection("both");
+    setShowFlowLines(true);
+    setAutoRotate(false);
+  }, []);
   const [perspective, setPerspective] = useState<"reporter" | "partner">(() =>
     values.length === 0 && partnerValues.length > 0 ? "partner" : "reporter"
   );
@@ -255,14 +272,14 @@ export function WorldMap({
       .geoWorld()
       .then((raw) => {
         if (cancelled) return;
-        cachedRawGeo = raw;
         const prepared = prepareGeoJson(raw);
+        cachedRawGeo = prepared;
         echarts.registerMap(
           MAP_NAME,
           prepared as unknown as Parameters<typeof echarts.registerMap>[1]
         );
         registeredMap = true;
-        setGeoJson(raw);
+        setGeoJson(prepared);
         setGeoReady(true);
       })
       .catch((err) => {
@@ -306,7 +323,7 @@ export function WorldMap({
 
     const primaryReporter = reporters[0]?.name ?? "";
     const primaryHub = resolveCoord(primaryReporter);
-    const usePartnerArcs = partnerValues.length > 0 && primaryHub !== null;
+    const usePartnerArcs = !corridors.length && reporters.length === 1 && partnerValues.length > 0 && primaryHub !== null;
 
     const rawFlows: Array<{
       fromCode: string;
@@ -332,7 +349,7 @@ export function WorldMap({
         ) {
           return;
         }
-        const inTop = idx < 18;
+        const inTop = idx < 120;
         if (inTop) addHub(pv.adm0_a3, pv.name, pCenter.coord, false);
         if (pv.export_usd > 0) {
           rawFlows.push({
@@ -365,12 +382,12 @@ export function WorldMap({
       corridors.forEach((c, idx) => {
         const rep = resolveCoord(c.reporter);
         const par = resolveCoord(c.partner);
-        if (!rep || !par || c.value_usd <= 0) return;
+        if (!rep || !par || rep.code === par.code || !Number.isFinite(c.value_usd) || c.value_usd <= 0) return;
         const fcode = c.flow_code.toLowerCase();
         if (fcode !== "export" && fcode !== "import") return;
         const isExport = fcode === "export";
-        const inTop = idx < 18;
-        if (inTop) {
+        const inTop = idx < 120;
+        if (selected.length ? selected.includes(rep.code) || selected.includes(par.code) : inTop) {
           addHub(rep.code, rep.name, rep.coord, Boolean(AGGREGATE_HUB_COORDS[rep.code]));
           addHub(par.code, par.name, par.coord, false);
         }
@@ -401,7 +418,7 @@ export function WorldMap({
         flowCode: r.flowCode,
         valueUsd: r.valueUsd,
       });
-      if (r.inTopOverview || (selectedCode && (r.fromCode === selectedCode || r.toCode === selectedCode))) {
+      if (selected.length ? selected.includes(r.fromCode) || selected.includes(r.toCode) : r.inTopOverview) {
         const ratio = r.valueUsd / maxFlow;
         const width = Number((1.0 + ratio * 2.8).toFixed(2));
         const datum: FlowLineDatum = {
@@ -425,27 +442,31 @@ export function WorldMap({
       overviewImportLines: imp,
       hubPoints: Array.from(hubs.values()),
     };
-  }, [geoReady, partnerValues, reporters, corridors, selectedCode]);
+  }, [geoReady, partnerValues, reporters, corridors, selected]);
 
-  // Display top 18 in overview globe, or ALL flows for the selected economy!
-  const displayedGlobeFlows = useMemo(() => {
-    if (selectedCode) {
-      const sel = selectedCode.toUpperCase();
-      return allGlobeFlows.filter((f) => f.fromCode === sel || f.toCode === sel);
+  const ranked = useMemo(() => allGlobeFlows.filter(f =>
+    (!selected.length || selected.includes(f.fromCode) || selected.includes(f.toCode)) &&
+    (viewMode !== "globe" || direction === "both" || direction === f.flowCode)
+  ).sort((a,b) => b.valueUsd - a.valueUsd), [allGlobeFlows, selected, direction, viewMode]);
+  const selectedFlows = selectedCode ? ranked : [];
+  const economyOptions = useMemo(() => {
+    const codes = new Map<string, string>();
+    for (const f of allGlobeFlows) {
+      codes.set(f.fromCode, f.fromName);
+      codes.set(f.toCode, f.toName);
     }
-    const sorted = [...allGlobeFlows].sort((a, b) => b.valueUsd - a.valueUsd);
-    return sorted.slice(0, 28);
-  }, [allGlobeFlows, selectedCode]);
+    return [...codes.entries()].sort((a,b) => a[1].localeCompare(b[1]));
+  }, [allGlobeFlows]);
+  const displayedGlobeFlows = useMemo(() =>
+    selectedCode ? ranked : ranked.slice(0, viewMode === "globe" ? limit : 120),
+    [ranked, limit, viewMode, selectedCode]);
+  const focus = displayedGlobeFlows.find(a => a.id === routeId);
+  const pickRoute = useCallback((id: string) => {
+    setAutoRotate(false);
+    setRouteId(current => current === id ? "" : id);
+  }, []);
 
-  const selectedFlows = useMemo(() => {
-    if (!selectedCode) return [];
-    const sel = selectedCode.toUpperCase();
-    return allGlobeFlows
-      .filter((f) => f.fromCode === sel || f.toCode === sel)
-      .sort((a, b) => b.valueUsd - a.valueUsd);
-  }, [allGlobeFlows, selectedCode]);
-
-  const selectedInfo = selectedCode ? valueByAdm0.get(selectedCode.toUpperCase()) : undefined;
+  const selectedInfo = selected.length === 1 && selectedCode ? valueByAdm0.get(selectedCode.toUpperCase()) : undefined;
   const totalFlowCount = displayedGlobeFlows.length;
   const exportCount = displayedGlobeFlows.filter((f) => f.flowCode === "export").length;
   const importCount = displayedGlobeFlows.filter((f) => f.flowCode === "import").length;
@@ -611,7 +632,7 @@ export function WorldMap({
     chart.on("click", (params: { seriesType?: string; name?: string }) => {
       if (params.seriesType === "map" && params.name) {
         const code = String(params.name).toUpperCase();
-        setSelectedCode((prev) => (prev === code ? null : code));
+        setSelectedCode(code);
       }
     });
 
@@ -629,18 +650,18 @@ export function WorldMap({
   return (
     <div className="grid grid-cols-1 xl:grid-cols-4 gap-5">
       {/* Main Globe / Map / Table Card */}
-      <div className="xl:col-span-3 rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
+      <div className={`min-w-0 ${viewMode==="globe" && showFlowLines ? "xl:col-span-3":"xl:col-span-4"} rounded-sm border border-[#dde2e8] bg-white overflow-hidden`}>
         <div className="px-5 py-3.5 border-b border-[#dde2e8] flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-editorial text-base text-[#051c2c]">
-              Reported Trade Value &amp; Global Flow Network
+              {chinese ? "贸易额与全球流向" : "Bilateral trade flows"}
             </h2>
             <p className="text-[11px] text-[#64748b] mt-0.5">
               {selectedCode
-                ? `Focused on ${selectedInfo?.name ?? selectedCode} (${selectedCode}) — showing ${selectedFlows.length} incoming & outgoing flows`
+                ? `Focused on ${selectedInfo?.name ?? selected.join(", ")} — ${selectedFlows.length} matching flows`
                 : perspective === "partner"
                 ? `Bilateral partner economies (${activeValues.length} mapped) — Natural Earth 1:50m`
-                : "Direct flows (exports + imports) aggregated by reporter polygon — Natural Earth 1:50m"}
+                : "Click countries to combine their trade flows. Select a route to highlight its direction."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -655,7 +676,7 @@ export function WorldMap({
                       : "bg-white text-[#486581] hover:text-[#051c2c]"
                   }`}
                 >
-                  Reporter ({values.length})
+                  {chinese ? "报告方" : "Reporter"} ({values.length})
                 </button>
                 <button
                   type="button"
@@ -666,7 +687,7 @@ export function WorldMap({
                       : "bg-white text-[#486581] hover:text-[#051c2c]"
                   }`}
                 >
-                  Partner ({partnerValues.length})
+                  {chinese ? "伙伴" : "Partner"} ({partnerValues.length})
                 </button>
               </div>
             )}
@@ -692,7 +713,7 @@ export function WorldMap({
                 title="Toggle 3D auto-rotation"
               >
                 {autoRotate ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                Spin
+                {chinese ? "旋转" : "Spin"}
               </button>
             )}
             {viewMode !== "table" && (
@@ -700,6 +721,7 @@ export function WorldMap({
                 type="button"
                 onClick={() => {
                   setSelectedCode(null);
+                  setRouteId(""); setDirection("both"); setLimit(30); setAutoRotate(false);
                   setResetToken((n) => n + 1);
                   if (viewMode === "map") renderChart(DEFAULT_ZOOM, DEFAULT_CENTER);
                 }}
@@ -720,7 +742,7 @@ export function WorldMap({
                 }`}
               >
                 <Globe2 className="h-3.5 w-3.5" aria-hidden="true" />
-                3D Globe
+                {chinese ? "三维地球" : "3D Globe"}
               </button>
               <button
                 type="button"
@@ -732,7 +754,7 @@ export function WorldMap({
                 }`}
               >
                 <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                2D Map
+                {chinese ? "平面地图" : "2D Map"}
               </button>
               <button
                 type="button"
@@ -744,32 +766,47 @@ export function WorldMap({
                 }`}
               >
                 <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Table
+                {chinese ? "表格" : "Table"}
               </button>
             </div>
           </div>
         </div>
 
-        {/* Notice & flow legend bar */}
-        <div className="px-5 py-2 bg-[#f1f4f8] border-b border-[#dde2e8] text-[11px] text-[#334e68] flex flex-wrap items-center justify-between gap-2">
-          <span>
-            {perspective === "partner" && values.length === 0
-              ? "Aggregate reporter has no single country polygon. Displaying bilateral partner economies — joined strictly on ADM0_A3."
-              : "Click any economy on the globe, map, or table to isolate all incoming and outgoing trade."}
-          </span>
-          {showFlowLines && totalFlowCount > 0 && (
-            <span className="inline-flex items-center gap-3 text-[11px] font-medium">
-              <span className="inline-flex items-center gap-1 text-[#0f766e]">
-                <span className="inline-block w-3 h-0.5 bg-[#0f766e]" />
-                Export ({exportCount})
-              </span>
-              <span className="inline-flex items-center gap-1 text-[#2251ff]">
-                <span className="inline-block w-3 h-0.5 bg-[#2251ff]" />
-                Import ({importCount})
-              </span>
-            </span>
-          )}
-        </div>
+        {viewMode === "globe" && showFlowLines && <>
+          <div className="px-4 py-2 flex flex-wrap gap-2 items-center justify-between bg-slate-50 border-b border-slate-200 text-xs">
+            <div className="flex gap-1">
+              {[["both","Both","全部"],["export","Exports","出口"],["import","Imports","进口"]].map(([v,en,zh]) =>
+                <button key={v} type="button" aria-pressed={direction===v} onClick={()=>{setDirection(v);setRouteId("");}}
+                  className={`px-2 py-1 rounded-sm ${direction===v?"bg-[#102a43] text-white":"text-slate-600"}`}>
+                  {chinese ? zh : en}</button>)}
+            </div>
+            <select className="border border-slate-300 rounded-sm bg-white px-2 py-1 max-w-40"
+              aria-label="Add country" value="" onChange={e => setSelectedCode(e.target.value)}>
+              <option value="" disabled>{chinese ? "+ 选择国家" : "+ Add country"}</option>
+              {economyOptions.filter(([code]) => !selected.includes(code)).map(([code,name]) =>
+                <option key={code} value={code}>{name} ({code})</option>)}
+            </select>
+            {selectedCode ? <div className="flex gap-1 flex-wrap">
+              {selected.map(code => <button type="button" key={code} onClick={() => setSelectedCode(code)}
+                className="rounded-sm border border-slate-300 bg-white px-2 py-1">{code} ×</button>)}
+              <span className="self-center">All {ranked.length} routes</span>
+            </div> : <label>{chinese ? "显示" : "Show"} <select value={limit} aria-label="Route limit"
+              className="bg-white border p-1" onChange={e=>setLimit(Number(e.target.value))}>
+              <option value={30}>Top 30</option><option value={60}>Top 60</option>
+              <option value={120}>Top 120</option>
+            </select></label>}
+            <span>Reported as <span className="text-teal-700">Export ({exportCount})</span> · <span className="text-blue-700">Import ({importCount})</span></span>
+          </div>
+          {focus ? <div className="bg-white border-b border-slate-200 text-[#051c2c] flex flex-wrap gap-3 justify-between items-center px-5 py-2">
+            <div className="flex items-center gap-4 text-sm">
+              <div><div className="text-[10px] text-[#486581] uppercase tracking-widest">{chinese?"起点":"From"}</div>{focus.fromName}</div>
+              <span className="text-xl text-[#486581]">→</span>
+              <div><div className="text-[10px] text-[#486581] uppercase tracking-widest">{chinese?"终点":"To"}</div>{focus.toName}</div>
+            </div>
+            <div className="text-right"><strong>{fmtUsdMillions(focus.valueUsd)}</strong>
+              <div className="text-xs text-[#486581]">{focus.flowCode==="export" ? focus.fromName : focus.toName} · {focus.flowCode}</div></div>
+          </div> : !ranked.length ? <p className="p-4 text-sm">No routes for this selection.</p> : null}
+        </>}
 
         {viewMode === "globe" ? (
           geoError ? (
@@ -784,8 +821,10 @@ export function WorldMap({
             <Globe3D
               geoJson={geoJson}
               activeValues={activeValues}
+              focus={focus}
+              onPick={pickRoute}
               flows={displayedGlobeFlows}
-              selectedCode={selectedCode}
+              selected={selected}
               onSelectCountry={setSelectedCode}
               showFlowLines={showFlowLines}
               autoRotate={autoRotate}
@@ -836,7 +875,7 @@ export function WorldMap({
                         setViewMode("globe");
                       }}
                       className={`cursor-pointer hover:bg-[#eef2f6] ${
-                        selectedCode === row.adm0_a3.toUpperCase() ? "bg-[#dbeafe]/50" : ""
+                        selected.includes(row.adm0_a3.toUpperCase()) ? "bg-[#dbeafe]/50" : ""
                       }`}
                     >
                       <td className="px-4 py-2 font-medium text-[#051c2c]">{row.name}</td>
@@ -862,12 +901,12 @@ export function WorldMap({
         )}
 
         {/* Selected Economy Flow Drawer */}
-        {selectedCode && (
+        {selectedCode && viewMode !== "globe" && (
           <div className="border-t border-[#dde2e8] bg-[#fafbfc] px-5 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-2">
                 <span className="font-editorial text-sm font-semibold text-[#051c2c]">
-                  {selectedInfo?.name ?? selectedCode}
+                  {selectedInfo?.name ?? selected.join(", ")}
                 </span>
                 <span className="code-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-[#e2e8f0] text-[#334e68]">
                   {selectedCode}
@@ -894,8 +933,8 @@ export function WorldMap({
                 No direct bilateral flow arcs recorded for {selectedCode} in the active snapshot.
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {selectedFlows.slice(0, 9).map((fl) => (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-96 overflow-y-auto">
+                {selectedFlows.map((fl) => (
                   <div
                     key={fl.id}
                     className="rounded-sm border border-[#dde2e8] bg-white px-3 py-2 text-xs flex items-center justify-between gap-2"
@@ -924,13 +963,34 @@ export function WorldMap({
 
         <div className="px-5 py-2 border-t border-[#edf0f4] bg-[#fafbfc] text-[10px] text-[#64748b] flex flex-wrap justify-between gap-2">
           <span>
-            Join key: <span className="code-mono">ADM0_A3</span> / <span className="code-mono">ISO_A3_EH</span> (<span className="code-mono">ISO_A2</span> never used) • {viewMode === "globe" ? "360° Orthographic Globe • Zoom 1x–4x" : "2D Map • Zoom 1x–6x"}
+            Join key: <span className="code-mono">ADM0_A3</span> / <span className="code-mono">ISO_A3_EH</span> (<span className="code-mono">ISO_A2</span> never used) • {viewMode === "globe" ? "WebGL globe • bounded zoom" : "2D Map • Zoom 1x–6x"}
           </span>
           <span>HK, MO, TW &amp; SG preserved as distinct economies</span>
         </div>
       </div>
 
-      {/* Non-Mappable Side Rail */}
+      {viewMode === "globe" && showFlowLines && <aside className="bg-white border border-[#dde2e8] rounded-sm min-w-0">
+        <div className="p-4 border-b">
+          <h3 className="font-editorial text-lg">{chinese?"主要贸易流向":"Leading routes"}</h3>
+          <p className="text-xs text-slate-600">{chinese?"选择路线查看方向。":"Origin → Destination. Click a route to highlight it, then click again to clear."}</p>
+          <p className="text-xs mt-2 text-slate-500">{totalFlowCount} / {ranked.length} · {chinese?"按申报金额排序":"by reported USD"}</p>
+        </div>
+        <div className="max-h-[515px] overflow-auto divide-y">
+          {displayedGlobeFlows.map((a,i)=><button type="button" key={a.id} onClick={()=>pickRoute(a.id)}
+            aria-pressed={focus?.id===a.id}
+            className={`w-full text-left px-3 py-3 border-l-4 hover:bg-slate-50 ${focus?.id===a.id?"bg-sky-50 border-sky-600":"border-transparent"}`}>
+            <div className="flex gap-2 text-xs font-semibold items-center">
+              <span className="text-slate-400">{i+1}</span>{a.fromCode} → {a.toCode}
+              <span className="ml-auto tabular-nums">{fmtUsdMillions(a.valueUsd)}</span>
+            </div>
+            <div className="text-[11px] mt-1 text-slate-600">{a.fromName} → {a.toName}</div>
+            <div className={a.flowCode==="import"?"text-[10px] text-blue-700":"text-[10px] text-teal-700"}>
+              {a.flowCode==="import"?a.toCode:a.fromCode} · {a.flowCode.toUpperCase()}</div>
+          </button>)}
+        </div>
+      </aside>}
+      <details className="xl:col-span-4 text-xs bg-white border rounded-sm">
+        <summary className="cursor-pointer px-4 py-3">Excluded aggregates and unmapped rows ({nonMappable.length})</summary>
       <div className="rounded-sm border border-[#dde2e8] bg-white flex flex-col">
         <div className="px-4 py-3.5 border-b border-[#dde2e8]">
           <h3 className="font-editorial text-sm text-[#051c2c]">Non-Mappable Buckets</h3>
@@ -970,6 +1030,7 @@ export function WorldMap({
           )}
         </div>
       </div>
+      </details>
     </div>
   );
 }
