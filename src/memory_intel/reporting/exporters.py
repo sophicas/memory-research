@@ -242,6 +242,17 @@ def _build_caveats(bundle: SnapshotBundle, include_reexports: bool) -> list[str]
         caveats.append(
             "SYNTHETIC DATA — DEMO FIXTURE: Offline test observations only; NOT real trade evidence."
         )
+    elif bundle.data_label.upper() == "REAL_PARTIAL":
+        scope_note = (bundle.manifest.get("coverage_summary") or {}).get(
+            "scope_note",
+            "Partial keyless Wave 1 coverage only; NOT complete global trade totals.",
+        )
+        caveats.append(f"REAL_PARTIAL — {scope_note}")
+        failed = (bundle.manifest.get("coverage_summary") or {}).get("sources_failed") or []
+        if failed:
+            caveats.append(
+                f"Failed/missing Wave 1 source(s) (no synthetic substitution): {', '.join(map(str, failed))}."
+            )
     if not include_reexports:
         caveats.append(
             "Re-exports and re-imports excluded by default (Q15); pass include_reexports=true to include."

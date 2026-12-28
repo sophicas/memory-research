@@ -222,7 +222,7 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
                         )}
                       </td>
                       <td className="px-2.5 py-1.5">
-                        <StatusBadge status={String(snap.data_label ?? "SYNTHETIC")} />
+                        <StatusBadge status={String(snap.data_label ?? "NO_SNAPSHOT")} />
                       </td>
                       <td className="px-2.5 py-1.5 code-mono text-[#64748b] whitespace-nowrap">
                         {fmtCompactUtc(snap.created_ts)}

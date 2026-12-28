@@ -64,6 +64,19 @@
       text-align: center;
     }
 
+    .real-partial-ribbon {
+      background-color: #eef3f8;
+      color: #132a42;
+      border-bottom: 2px solid #9a6700;
+      border-left: 4px solid #1d4ed8;
+      padding: 9px 24px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      text-align: center;
+    }
+
     .top-bar {
       background-color: var(--ink-navy);
       color: #ffffff;
@@ -279,6 +292,12 @@
       color: var(--accent-ochre-text);
     }
 
+    .badge-real-partial {
+      background-color: #eef3f8;
+      border-color: #9a6700;
+      color: #132a42;
+    }
+
     .badge-crimson {
       background-color: var(--accent-crimson-bg);
       border-color: #f3c6c2;
@@ -373,6 +392,13 @@
       border-left-color: var(--accent-crimson);
       background-color: var(--accent-crimson-bg);
       color: var(--accent-crimson);
+    }
+
+    .callout-partial {
+      border-color: #b8c4d0;
+      border-left: 3px solid #1d4ed8;
+      background-color: #eef3f8;
+      color: #132a42;
     }
 
     table {
@@ -518,6 +544,14 @@
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
+      .real-partial-ribbon {
+        border: 1px solid #9a6700 !important;
+        border-left: 4px solid #1d4ed8 !important;
+        background: #eef3f8 !important;
+        color: #132a42 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
       thead {
         display: table-header-group;
       }
@@ -528,6 +562,10 @@
   {% if is_synthetic %}
   <div class="synthetic-ribbon" role="alert">
     SYNTHETIC DATA — DEMO FIXTURE &nbsp;|&nbsp; Offline test observations only; NOT real trade evidence
+  </div>
+  {% elif is_real_partial %}
+  <div class="real-partial-ribbon" role="alert">
+    LIVE PARTIAL DATA — WAVE 1 &nbsp;|&nbsp; {{ banner_text }} &nbsp;|&nbsp; Snapshot: {{ snapshot_id }}
   </div>
   {% endif %}
 
@@ -555,6 +593,8 @@
         <span class="value">
           {% if is_synthetic %}
           <span class="badge badge-synthetic">SYNTHETIC</span>
+          {% elif is_real_partial %}
+          <span class="badge badge-real-partial">REAL_PARTIAL</span>
           {% else %}
           <span class="badge badge-observed">{{ data_label }}</span>
           {% endif %}
@@ -595,7 +635,7 @@
       <div class="section-header">
         <h2><span class="section-num mono">01.</span>Executive Summary &amp; Scope</h2>
         <span class="badges-group">
-          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% elif is_real_partial %}<span class="badge badge-real-partial">REAL_PARTIAL</span>{% endif %}
           <span class="badge badge-interpretation">INTERPRETATION</span>
         </span>
       </div>
@@ -609,6 +649,21 @@
       <div class="callout">
         <strong>SYNTHETIC DATA NOTICE:</strong> {{ banner_text }}
         Do not cite figures in this document as actual market or customs evidence.
+      </div>
+      {% elif is_real_partial %}
+      <div class="callout callout-partial">
+        <strong>LIVE PARTIAL COVERAGE NOTICE (REAL_PARTIAL):</strong> {{ banner_text }}
+        {% if coverage_summary.get("scope_note") %}<br /><strong>Scope:</strong> {{ coverage_summary.get("scope_note") }}{% endif %}
+        {% if sorted_vintages %}
+        <br /><strong>Source vintages:</strong>
+        {% for src, vint in sorted_vintages %}<span class="mono">{{ src }}={{ vint }}</span>{% if not loop.last %}, {% endif %}{% endfor %}
+        {% endif %}
+        {% if sources_failed %}
+        <br /><strong>Failed / missing sources (no synthetic substitution):</strong> <span class="mono">{{ sources_failed | join(", ") }}</span>
+        {% endif %}
+        {% if warnings %}
+        <br /><strong>Warnings:</strong> {{ warnings | join(" | ") }}
+        {% endif %}
       </div>
       {% endif %}
       <p>
@@ -631,7 +686,7 @@
       <div class="section-header">
         <h2><span class="section-num mono">02.</span>Key Trade KPIs</h2>
         <span class="badges-group">
-          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% elif is_real_partial %}<span class="badge badge-real-partial">REAL_PARTIAL</span>{% endif %}
           <span class="badge badge-calculated">CALCULATED</span>
         </span>
       </div>
@@ -677,7 +732,7 @@
       <div class="section-header">
         <h2><span class="section-num mono">03.</span>Trade Trends</h2>
         <span class="badges-group">
-          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% elif is_real_partial %}<span class="badge badge-real-partial">REAL_PARTIAL</span>{% endif %}
           <span class="badge badge-observed">OBSERVED</span>
         </span>
       </div>
@@ -715,7 +770,7 @@
       <div class="section-header">
         <h2><span class="section-num mono">04.</span>Top Reporters</h2>
         <span class="badges-group">
-          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% elif is_real_partial %}<span class="badge badge-real-partial">REAL_PARTIAL</span>{% endif %}
           <span class="badge badge-observed">OBSERVED</span>
         </span>
       </div>
@@ -755,7 +810,7 @@
       <div class="section-header">
         <h2><span class="section-num mono">05.</span>Top Partners &amp; Corridors</h2>
         <span class="badges-group">
-          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% elif is_real_partial %}<span class="badge badge-real-partial">REAL_PARTIAL</span>{% endif %}
           <span class="badge badge-observed">OBSERVED</span>
         </span>
       </div>
@@ -867,7 +922,7 @@
       <div class="section-header">
         <h2><span class="section-num mono">07.</span>Re-exports &amp; Unspecified Regimes</h2>
         <span class="badges-group">
-          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% elif is_real_partial %}<span class="badge badge-real-partial">REAL_PARTIAL</span>{% endif %}
           <span class="badge badge-observed">OBSERVED</span>
         </span>
       </div>
@@ -901,7 +956,7 @@
       <div class="section-header">
         <h2><span class="section-num mono">08.</span>Mirror Comparisons (FOB vs CIF)</h2>
         <span class="badges-group">
-          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% elif is_real_partial %}<span class="badge badge-real-partial">REAL_PARTIAL</span>{% endif %}
           <span class="badge badge-calculated">CALCULATED</span>
         </span>
       </div>
@@ -1216,7 +1271,7 @@
         <h2><span class="section-num mono">14.</span>Snapshot Manifest &amp; Reproducibility Seal</h2>
         <span class="badges-group">
           <span class="badge badge-calculated">CALCULATED</span>
-          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% endif %}
+          {% if is_synthetic %}<span class="badge badge-synthetic">SYNTHETIC</span>{% elif is_real_partial %}<span class="badge badge-real-partial">REAL_PARTIAL</span>{% endif %}
         </span>
       </div>
       <div class="seal-grid">

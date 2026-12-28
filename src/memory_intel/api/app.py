@@ -280,7 +280,12 @@ def _build_briefing_sections(
                 + (
                     "ALL VALUES ARE SYNTHETIC DEMO FIXTURES — NOT REAL TRADE EVIDENCE."
                     if bundle.is_synthetic
-                    else "All figures are read-only from the promoted last_good snapshot."
+                    else (
+                        "LIVE PARTIAL DATA — WAVE 1 keyless coverage only; NOT complete global trade totals. "
+                        f"Scope note: {(bundle.manifest.get('coverage_summary') or {}).get('scope_note', 'Partial coverage only.')}"
+                        if bundle.data_label.upper() == "REAL_PARTIAL"
+                        else "All figures are read-only from the promoted last_good snapshot."
+                    )
                 )
             ),
             "highlights": [
@@ -877,12 +882,18 @@ def create_app(
         from memory_intel.core.readiness import check_frontend_bundle
 
         bundle_check = check_frontend_bundle(resolved_dist)
+        meta = bundle.banner_meta()
         return {
             "status": "ok",
             "snapshot_id": bundle.snapshot_id,
             "data_label": bundle.data_label,
             "is_synthetic": bundle.is_synthetic,
             "created_ts": bundle.created_ts,
+            "banner_text": meta["banner_text"],
+            "stale_sources": meta["stale_sources"],
+            "warnings": meta["warnings"],
+            "source_vintages": meta["source_vintages"],
+            "coverage_summary": meta["coverage_summary"],
             "gate_1_approved": bool(gate.get("gate_1_approved", False)),
             "live_ingestion_enabled": bool(gate.get("live_ingestion_enabled", False)),
             "server_bind": f"{server.get('host', DEFAULT_HOST)}:{server.get('port', DEFAULT_PORT)}",

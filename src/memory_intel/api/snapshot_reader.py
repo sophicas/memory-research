@@ -80,6 +80,9 @@ class SnapshotBundle:
             ),
             "stale_sources": list(self.manifest.get("stale_sources") or []),
             "warnings": list(self.manifest.get("warnings") or []),
+            "source_vintages": dict(self.manifest.get("source_vintages") or {}),
+            "coverage_summary": dict(self.manifest.get("coverage_summary") or {}),
+            "validation_summary": dict(self.manifest.get("validation_summary") or {}),
         }
 
 

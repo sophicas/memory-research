@@ -11,14 +11,18 @@ from pathlib import Path
 import httpx
 import pyarrow.parquet as pq
 import pytest
+import yaml
 
 from memory_intel.api.snapshot_reader import SnapshotReader
+from memory_intel.derived import DerivedIndicatorBuilder
 from memory_intel.ingestion.adapters.fx import ECBFxAdapter
 from memory_intel.ingestion.adapters.trade import EurostatComextAdapter, SingaporeStatAdapter
-from memory_intel.ingestion.base import SourceConfig
-from memory_intel.ingestion.errors import GateNotApprovedError
+from memory_intel.ingestion.base import SourceConfig, enforce_source_access
+from memory_intel.ingestion.errors import BlockedSourceError, GateNotApprovedError
 from memory_intel.orchestration.wave1 import (
     WAVE1_ALLOWLIST,
+    _apply_wave1_source_override,
+    _load_source_config,
     build_ecb_cross_rates,
     build_wave1_snapshot,
     normalize_eurostat_records,
@@ -366,8 +370,12 @@ def test_build_wave1_snapshot_offline_end_to_end(tmp_path: Path) -> None:
     assert eu_imp["quantity_1"] == pytest.approx(25.0)
     assert eu_imp["quantity_1_unit"] == "100kg"
     eu_imp_der = derived_by_id[eu_imp["observation_id"]]
-    # 100,000 EUR * 1.10 = 110,000 USD
+    # 100,000 EUR * 1.10 = 110,000 USD; native 25 x 100kg = 2,500 kg -> 44.0 USD/kg
     assert eu_imp_der["derived_usd_value"] == pytest.approx(110000.0)
+    assert eu_imp_der["quantity_1_unit"] == "kg"
+    assert eu_imp_der["unit_value_valid"] is True
+    assert eu_imp_der["unit_value_suppress_reason"] is None
+    assert eu_imp_der["implied_unit_value_usd"] == pytest.approx(110000.0 / 2500.0)
 
     # Verify SnapshotReader banner copy aligns with REAL_PARTIAL.
     bundle = SnapshotReader(data_dir).load_snapshot()
@@ -436,3 +444,106 @@ def test_cli_refuses_without_allow_wave1_keyless() -> None:
     )
     assert proc.returncode != 0
     assert "allow-wave1-keyless" in (proc.stderr + proc.stdout)
+
+
+def test_wave1_scoped_override_passes_live_guard_and_blocks_disallowed() -> None:
+    wave1_app_config = {"gate_status": {"gate_1_approved": True, "live_ingestion_enabled": True}}
+
+    # Without allow_wave1_keyless, on-disk pending_review YAMLs MUST fail live guard.
+    for sid in WAVE1_ALLOWLIST:
+        raw_cfg = _load_source_config(sid, allow_wave1_keyless=False)
+        assert raw_cfg.rights_decision_status == "pending_review"
+        with pytest.raises(GateNotApprovedError):
+            enforce_source_access(raw_cfg, wave1_app_config, transport=None)
+
+        # With explicit opt-in, strictly in-memory override passes live guard.
+        overridden = _load_source_config(sid, allow_wave1_keyless=True)
+        assert overridden.rights_decision_status == "permitted"
+        enforce_source_access(overridden, wave1_app_config, transport=None)
+
+    # Blocked and non-allowlisted sources MUST remain strictly rejected.
+    for yaml_rel in (
+        "config/sources/qualitative/qual_x_api_v2.yaml",
+        "config/sources/trade_cn_gacc.yaml",
+    ):
+        data = yaml.safe_load((REPO_ROOT / yaml_rel).read_text(encoding="utf-8"))
+        cfg = SourceConfig.from_dict(data)
+        with pytest.raises(GateNotApprovedError):
+            _apply_wave1_source_override(cfg, allow_wave1_keyless=True)
+        with pytest.raises(BlockedSourceError):
+            enforce_source_access(cfg, wave1_app_config, transport=None)
+        with pytest.raises(ValueError, match="WAVE1_ALLOWLIST"):
+            _load_source_config(cfg.source_id, allow_wave1_keyless=True)
+
+    # Even a candidate non-blocked source outside WAVE1_ALLOWLIST is rejected.
+    non_allowlisted = SourceConfig.from_dict(
+        {
+            "source_id": "trade_us_census",
+            "module": "trade",
+            "status": "candidate",
+            "rights_checklist": {"decision_status": "pending_review"},
+        }
+    )
+    with pytest.raises(GateNotApprovedError):
+        _apply_wave1_source_override(non_allowlisted, allow_wave1_keyless=True)
+
+
+def test_eurostat_native_100kg_preserved_and_derived_kg_unit_value() -> None:
+    obs = {
+        "observation_id": "obs_eu_100kg_test",
+        "source_id": "trade_eurostat_comext",
+        "reporter_code_native": "EU27_2020",
+        "reporter_name_native": "EU27_2020",
+        "partner_code_native": "SGP",
+        "partner_name_native": "SGP",
+        "period_key": "2025-11",
+        "frequency": "M",
+        "flow_code": "import",
+        "classification_revision": "HS2022",
+        "product_code_native": "854232",
+        "native_value": 100000.0,
+        "native_currency": "EUR",
+        "source_usd_value": None,
+        "quantity_1": 25.0,
+        "quantity_1_unit": "100kg",
+        "quality_status": "observed_positive",
+        "notes_caveats": "Native unit: VALUE_IN_EUROS",
+    }
+    fx_rates = [
+        {
+            "currency": "EUR",
+            "period_key": "2025-11",
+            "frequency": "M",
+            "usd_per_native": 1.10,
+            "fx_source": "ECB",
+        }
+    ]
+    derived = DerivedIndicatorBuilder().build_derived_rows([obs], fx_rates)
+    assert len(derived) == 1
+    row = derived[0]
+
+    # Native input dict MUST NOT be mutated.
+    assert obs["quantity_1"] == 25.0
+    assert obs["quantity_1_unit"] == "100kg"
+
+    # Derived layer converts 25 x 100kg = 2,500 kg -> 110,000 / 2,500 = 44.0 USD/kg.
+    assert row["quantity_1_unit"] == "kg"
+    assert row["derived_usd_value"] == pytest.approx(110000.0)
+    assert row["unit_value_valid"] is True
+    assert row["unit_value_suppress_reason"] is None
+    assert row["implied_unit_value_usd"] == pytest.approx(44.0)
+
+
+def test_ecb_fx_adapter_accept_header_by_format() -> None:
+    cfg = _load_source_config("fx_ecb", allow_wave1_keyless=False)
+    adapter = ECBFxAdapter(cfg, app_config={})
+
+    _, _, json_headers = adapter.build_request(fmt="jsondata")
+    assert json_headers["Accept"] == "application/json"
+
+    _, _, csv_headers = adapter.build_request(fmt="csvdata")
+    assert csv_headers["Accept"] == "text/csv"
+
+    _, _, xml_headers = adapter.build_request(fmt="genericdata")
+    assert xml_headers["Accept"] == "application/xml"
+

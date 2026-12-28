@@ -223,3 +223,67 @@ def test_shares_hhi_and_sym_pct_diff() -> None:
     assert sym_pct_diff(10.0, 0.0) == pytest.approx(200.0)
     assert sym_pct_diff(0.0, 10.0) == pytest.approx(-200.0)
     assert sym_pct_diff(None, 10.0) is None
+
+
+def test_unit_value_and_100kg_defensive_guards() -> None:
+    # Direct compute_unit_value guards for non-finite and negative values
+    for bad_qty in (float("nan"), float("inf"), float("-inf"), "not_a_number"):
+        res = compute_unit_value(1000.0, bad_qty, "kg")  # type: ignore[arg-type]
+        assert res.unit_value_valid is False
+        assert res.implied_unit_value_usd is None
+        assert res.unit_value_suppress_reason == "qty_invalid"
+
+    for bad_usd in (float("nan"), float("inf"), float("-inf")):
+        res = compute_unit_value(bad_usd, 10.0, "kg")
+        assert res.unit_value_valid is False
+        assert res.implied_unit_value_usd is None
+        assert res.unit_value_suppress_reason == "value_invalid"
+
+    neg_val = compute_unit_value(-1000.0, 10.0, "kg")
+    assert neg_val.unit_value_valid is False
+    assert neg_val.implied_unit_value_usd is None
+    assert neg_val.unit_value_suppress_reason == "value_negative"
+
+    # DerivedIndicatorBuilder 100kg edge cases
+    builder = DerivedIndicatorBuilder()
+    fx = [{"currency": "EUR", "period_key": "2025-11", "usd_per_native": 1.1, "fx_source": "ECB"}]
+    base = {
+        "observation_id": "p",
+        "source_id": "trade_eurostat_comext",
+        "period_key": "2025-11",
+        "frequency": "M",
+        "flow_code": "import",
+        "classification_revision": "HS2022",
+        "product_code_native": "854232",
+        "reporter_code_native": "EU27_2020",
+        "partner_code_native": "KOR",
+        "native_value": 1000.0,
+        "native_currency": "EUR",
+        "source_usd_value": None,
+        "quantity_1_unit": "100kg",
+        "quality_status": "observed_positive",
+    }
+
+    r_str = builder.build_derived_rows([dict(base, quantity_1="not_a_number")], fx)[0]
+    assert r_str["unit_value_valid"] is False
+    assert r_str["implied_unit_value_usd"] is None
+    assert r_str["unit_value_suppress_reason"] == "qty_missing"
+    assert r_str["quantity_1_unit"] == "100kg"
+
+    for bad_qty in (float("nan"), float("inf"), float("-inf")):
+        r_nf = builder.build_derived_rows([dict(base, quantity_1=bad_qty)], fx)[0]
+        assert r_nf["unit_value_valid"] is False
+        assert r_nf["implied_unit_value_usd"] is None
+        assert r_nf["unit_value_suppress_reason"] == "qty_invalid"
+
+    r_neg = builder.build_derived_rows([dict(base, quantity_1=10.0, native_value=-1000.0)], fx)[0]
+    assert r_neg["unit_value_valid"] is False
+    assert r_neg["implied_unit_value_usd"] is None
+    assert r_neg["unit_value_suppress_reason"] == "value_negative"
+
+    # Valid numeric string quantity still converts 100kg -> kg properly
+    r_ok = builder.build_derived_rows([dict(base, quantity_1="12.5")], fx)[0]
+    assert r_ok["unit_value_valid"] is True
+    assert r_ok["quantity_1_unit"] == "kg"
+    assert r_ok["implied_unit_value_usd"] == pytest.approx(0.88)
+

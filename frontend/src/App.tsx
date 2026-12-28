@@ -14,14 +14,19 @@ import type { HealthResponse } from "./types";
 
 export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [healthLoading, setHealthLoading] = useState<boolean>(true);
 
   const loadHealth = useCallback(() => {
+    setHealthLoading(true);
     api
       .health()
-      .then(setHealth)
+      .then((data) => {
+        setHealth(data);
+        setHealthLoading(false);
+      })
       .catch(() => {
-        // Keep safe synthetic indicator if health endpoint temporarily unreachable
         setHealth((prev) => prev ?? null);
+        setHealthLoading(false);
       });
   }, []);
 
@@ -32,7 +37,7 @@ export function App() {
   return (
     <I18nProvider>
       <BrowserRouter>
-        <Layout health={health}>
+        <Layout health={health} healthLoading={healthLoading}>
           <Routes>
             <Route path="/" element={<OverviewPage />} />
             <Route path="/trade" element={<TradePage />} />

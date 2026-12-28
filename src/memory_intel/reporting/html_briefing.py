@@ -425,6 +425,9 @@ def _build_context(
     suppress_breakdown = sorted(unit_suppress_reasons.items(), key=lambda kv: (-kv[1], kv[0]))
 
     primary_badge = "SYNTHETIC" if bundle.is_synthetic else bundle.data_label
+    is_real_partial = (not bundle.is_synthetic) and bundle.data_label.upper() == "REAL_PARTIAL"
+    coverage_summary = dict(manifest.get("coverage_summary") or {})
+    sources_failed = list(coverage_summary.get("sources_failed") or [])
 
     return {
         "title": "Global Memory Industry Intelligence — Executive Briefing",
@@ -434,6 +437,9 @@ def _build_context(
         "snapshot_created_ts": bundle.created_ts or "N/A",
         "manifest_sha256": manifest_sha256,
         "is_synthetic": bundle.is_synthetic,
+        "is_real_partial": is_real_partial,
+        "coverage_summary": coverage_summary,
+        "sources_failed": sources_failed,
         "data_label": bundle.data_label,
         "primary_badge": primary_badge,
         "versions": versions,

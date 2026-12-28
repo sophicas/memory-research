@@ -405,3 +405,58 @@ def test_briefing_corridors_separate_export_and_import_flows(
     by_flow = {c["flow"]: c["value_usd"] for c in corridors}
     assert by_flow == {"export": 100.0, "import": 40.0}
 
+
+def test_real_partial_html_briefing_and_exports_stamp_caveats() -> None:
+    """REAL_PARTIAL briefings and CSV/JSON exports render partial-coverage notices and caveats."""
+    bundle = SnapshotBundle(
+        snapshot_id="snap_real_partial_test",
+        manifest={
+            "snapshot_id": "snap_real_partial_test",
+            "data_label": "REAL_PARTIAL",
+            "is_synthetic": False,
+            "created_ts": "2026-12-28T09:31:37Z",
+            "source_vintages": {
+                "fx_ecb": "v20261228_093112",
+                "trade_eurostat_comext": "v20261228_093112",
+            },
+            "coverage_summary": {
+                "scope_note": "Partial keyless Wave 1 coverage (EU + SG + ECB non-TWD FX).",
+                "sources_succeeded": ["fx_ecb", "trade_eurostat_comext"],
+                "sources_failed": ["trade_sg_singstat"],
+            },
+            "stale_sources": [],
+            "warnings": ["trade_sg_singstat failed (HTTP 502); no synthetic substitution."],
+        },
+        data_label="REAL_PARTIAL",
+        is_synthetic=False,
+        created_ts="2026-12-28T09:31:37Z",
+        observations=[],
+        derived=[],
+        mirror_comparisons=[],
+        validation_issues=[],
+        quarantine_queue=[],
+        fx_rates=[],
+        qualitative_items=[],
+    )
+
+    html = render_html_briefing(bundle, catalog=CatalogReader(REPO_ROOT), rows=[], generated_ts=FIXED_TS)
+    assert "real-partial-ribbon" in html
+    assert "badge-real-partial" in html
+    assert "LIVE PARTIAL COVERAGE NOTICE (REAL_PARTIAL)" in html
+    assert "trade_eurostat_comext=v20261228_093112" in html
+    assert "trade_sg_singstat" in html
+    assert "synthetic-ribbon" not in html.split("</style>", 1)[1]
+
+    csv_bytes, csv_meta = export_csv(bundle, [], include_caveats_header=True, generated_ts=FIXED_TS)
+    csv_text = csv_bytes.decode("utf-8")
+    assert any("REAL_PARTIAL —" in c for c in csv_meta["caveats"])
+    assert any("trade_sg_singstat" in c for c in csv_meta["caveats"])
+    assert "REAL_PARTIAL —" in csv_text
+
+    json_env = export_json(bundle, [], generated_ts=FIXED_TS)
+    assert json_env["data_label"] == "REAL_PARTIAL"
+    assert json_env["is_synthetic"] is False
+    assert any("REAL_PARTIAL —" in c for c in json_env["caveats"])
+    assert any("HTTP 502" in c for c in json_env["caveats"])
+
+

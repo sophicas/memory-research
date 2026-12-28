@@ -11,6 +11,7 @@ import type { HealthResponse } from "../types";
 
 interface LayoutProps {
   health: HealthResponse | null;
+  healthLoading?: boolean;
   children: React.ReactNode;
 }
 
@@ -24,16 +25,20 @@ const NAV_ITEMS = [
   { to: "/operator", labelKey: "operator" as const, end: false },
 ];
 
-export function Layout({ health, children }: LayoutProps) {
+export function Layout({ health, healthLoading = false, children }: LayoutProps) {
   const { t, zhGatedReason } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const isSynthetic = health?.is_synthetic ?? true;
+  const labelUpper = (health?.data_label ?? "").toUpperCase();
+  const showSynthetic = !healthLoading && health?.is_synthetic === true;
+  const showRealPartial = !healthLoading && !showSynthetic && labelUpper === "REAL_PARTIAL";
+  const showNoSnapshot =
+    !healthLoading && !showSynthetic && !showRealPartial && (!health || !health.snapshot_id || labelUpper === "NO_SNAPSHOT");
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f7f8fa] text-[#132a42]">
       {/* Refined, unmistakable Synthetic Data Banner (muted ochre) */}
-      {isSynthetic && (
+      {showSynthetic && (
         <div
           role="alert"
           className="no-print sticky top-0 z-50 border-b border-[#e5cfa0] border-l-4 border-l-[#9a6700] bg-[#fdf6e7] text-[#5c3d00] px-4 lg:px-6 py-1.5 text-xs flex flex-wrap items-center justify-center gap-x-3 gap-y-1"
@@ -50,6 +55,43 @@ export function Layout({ health, children }: LayoutProps) {
               {health.snapshot_id}
             </span>
           )}
+        </div>
+      )}
+
+      {/* Executive Slate-Blue / Amber Partial Real-Data Banner */}
+      {showRealPartial && (
+        <div
+          role="alert"
+          className="no-print sticky top-0 z-50 border-b border-[#9a6700]/45 border-l-4 border-l-[#1d4ed8] bg-[#eef3f8] text-[#132a42] px-4 lg:px-6 py-1.5 text-xs flex flex-wrap items-center justify-center gap-x-3 gap-y-1"
+        >
+          <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider uppercase text-[11px] text-[#051c2c]">
+            <AlertTriangle className="h-3.5 w-3.5 text-[#9a6700] shrink-0" aria-hidden="true" />
+            {t.app.realPartialBannerTitle}
+          </span>
+          <span className="text-[#334e68] hidden md:inline">
+            {health?.banner_text ?? t.app.realPartialBannerDesc}
+          </span>
+          {health?.snapshot_id && (
+            <span className="code-mono text-[10px] rounded-sm bg-white px-1.5 py-0.5 border border-[#b8c4d0] text-[#051c2c]">
+              {health.snapshot_id}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Muted Slate No-Snapshot Banner */}
+      {showNoSnapshot && (
+        <div
+          role="alert"
+          className="no-print sticky top-0 z-50 border-b border-[#cbd5e1] border-l-4 border-l-[#64748b] bg-[#f1f5f9] text-[#334e68] px-4 lg:px-6 py-1.5 text-xs flex flex-wrap items-center justify-center gap-x-3 gap-y-1"
+        >
+          <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider uppercase text-[11px]">
+            <AlertTriangle className="h-3.5 w-3.5 text-[#64748b] shrink-0" aria-hidden="true" />
+            {t.app.noSnapshotBannerTitle}
+          </span>
+          <span className="hidden md:inline">
+            {health?.banner_text ?? t.app.noSnapshotBannerDesc}
+          </span>
         </div>
       )}
 

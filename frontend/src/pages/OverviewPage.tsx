@@ -148,6 +148,75 @@ export function OverviewPage() {
         </Link>
       </div>
 
+      {/* Restrained Scope, Source Vintages & Warning Strip */}
+      {(() => {
+        const meta = data.snapshot_meta;
+        const vintageEntries = Object.entries(meta.source_vintages ?? {}).sort(([a], [b]) =>
+          a.localeCompare(b),
+        );
+        const failedSources = meta.coverage_summary?.sources_failed ?? [];
+        const isRealPartial = !meta.is_synthetic && meta.data_label.toUpperCase() === "REAL_PARTIAL";
+        const hasDetails =
+          isRealPartial ||
+          vintageEntries.length > 0 ||
+          meta.warnings.length > 0 ||
+          meta.stale_sources.length > 0 ||
+          failedSources.length > 0;
+        if (!hasDetails) return null;
+        return (
+          <div
+            className={`rounded-sm border px-4 py-2.5 text-[11px] flex flex-wrap items-start justify-between gap-x-6 gap-y-2 ${
+              isRealPartial
+                ? "border-[#b8c4d0] border-l-4 border-l-[#1d4ed8] bg-[#eef3f8] text-[#132a42]"
+                : "border-[#dde2e8] bg-white text-[#334e68]"
+            }`}
+          >
+            <div className="space-y-1 min-w-0">
+              <div className="font-medium text-[#051c2c]">{meta.banner_text}</div>
+              {meta.coverage_summary?.scope_note && (
+                <div className="text-[#486581]">{meta.coverage_summary.scope_note}</div>
+              )}
+              {(failedSources.length > 0 || meta.stale_sources.length > 0 || meta.warnings.length > 0) && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#5c3d00]">
+                  {failedSources.length > 0 && (
+                    <span>
+                      <strong className="uppercase tracking-wider text-[10px]">Failed / Missing:</strong>{" "}
+                      <span className="code-mono">{failedSources.join(", ")}</span>
+                    </span>
+                  )}
+                  {meta.stale_sources.length > 0 && (
+                    <span>
+                      <strong className="uppercase tracking-wider text-[10px]">Stale:</strong>{" "}
+                      <span className="code-mono">{meta.stale_sources.join(", ")}</span>
+                    </span>
+                  )}
+                  {meta.warnings.map((w, idx) => (
+                    <span key={idx} className="text-[#6b4a0e]">
+                      {w}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            {vintageEntries.length > 0 && (
+              <div className="shrink-0 flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] uppercase tracking-wider text-[#64748b] font-semibold mr-1">
+                  Vintages
+                </span>
+                {vintageEntries.map(([src, vint]) => (
+                  <span
+                    key={src}
+                    className="code-mono text-[10px] rounded-sm bg-white border border-[#cbd5e1] px-1.5 py-0.5 text-[#051c2c]"
+                  >
+                    {src}: {vint}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <KpiCard
@@ -272,6 +341,20 @@ export function OverviewPage() {
                     </div>
                   </div>
                 ))}
+                {data.alerts.length === 0 && kpis.stale_sources_count > 0 && (
+                  <div className="rounded-sm border border-[#e5cfa0] border-l-2 border-l-[#9a6700] bg-[#fdf6e7] px-3 py-2 text-[11px] flex items-start gap-2">
+                    <AlertTriangle className="h-3.5 w-3.5 text-[#9a6700] shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="min-w-0 text-[#5c3d00]">
+                      <span className="code-mono font-semibold mr-1.5">STALE</span>
+                      <span>
+                        {kpis.stale_sources_count} stale source(s)
+                        {data.snapshot_meta.stale_sources.length > 0
+                          ? `: ${data.snapshot_meta.stale_sources.join(", ")}`
+                          : " retained from prior snapshot."}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

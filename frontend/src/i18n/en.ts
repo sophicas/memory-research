@@ -7,6 +7,12 @@ export const en = {
     syntheticBannerTitle: "SYNTHETIC DATA — DEMO FIXTURE",
     syntheticBannerDesc:
       "Offline test observations only. Numbers shown are fabricated fixtures and MUST NOT be cited as real trade evidence.",
+    realPartialBannerTitle: "LIVE PARTIAL DATA — WAVE 1",
+    realPartialBannerDesc:
+      "Keyless partial coverage only (EU + SG + ECB non-TWD). NOT complete global trade totals.",
+    noSnapshotBannerTitle: "NO SNAPSHOT LOADED",
+    noSnapshotBannerDesc:
+      "No promoted last_good snapshot is active. Build a demo or Wave 1 snapshot to populate views.",
     zhGatedTooltip: "Gated on maintainer-approved ZH-CN glossary (docs/glossary_en_zh.yaml)",
   },
   nav: {

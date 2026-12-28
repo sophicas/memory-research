@@ -105,6 +105,26 @@ const STATUS_STYLE: Record<string, { bg: string; text: string; border: string }>
     text: "text-[#5c3d00]",
     border: "border-[#d4a74b]",
   },
+  real_partial: {
+    bg: "bg-[#eef3f8]",
+    text: "text-[#132a42]",
+    border: "border-[#9a6700]",
+  },
+  partial: {
+    bg: "bg-[#eef3f8]",
+    text: "text-[#132a42]",
+    border: "border-[#9a6700]",
+  },
+  real: {
+    bg: "bg-[#f0f7f6]",
+    text: "text-[#0f766e]",
+    border: "border-[#b8dcd8]",
+  },
+  no_snapshot: {
+    bg: "bg-[#f1f5f9]",
+    text: "text-[#475569]",
+    border: "border-[#cbd5e1]",
+  },
 };
 
 function renderIcon(key: string) {
@@ -112,6 +132,7 @@ function renderIcon(key: string) {
     case "observed_positive":
     case "approved":
     case "succeeded":
+    case "real":
       return <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />;
     case "observed_true_zero":
       return <span className="code-mono text-[10px] font-bold leading-none">0</span>;
@@ -131,9 +152,12 @@ function renderIcon(key: string) {
     case "quarantine":
     case "unverified_lead":
     case "synthetic":
+    case "real_partial":
+    case "partial":
       return <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />;
     case "missing":
     case "unreported":
+    case "no_snapshot":
       return <CircleDashed className="h-3 w-3 shrink-0" aria-hidden="true" />;
     default:
       return <HelpCircle className="h-3 w-3 shrink-0" aria-hidden="true" />;

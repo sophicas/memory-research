@@ -10,6 +10,8 @@ function EvidenceLabel({ label }: { label: string }) {
   const upper = label.toUpperCase();
   let cls = "bg-[#f4f6f8] text-[#334e68] border-[#c2cbd6]";
   if (upper.includes("SYNTHETIC")) cls = "bg-[#fdf6e7] text-[#5c3d00] border-[#d4a74b]";
+  else if (upper.includes("REAL_PARTIAL") || upper.includes("PARTIAL"))
+    cls = "bg-[#eef3f8] text-[#132a42] border-[#9a6700]";
   else if (upper.includes("OBSERVED")) cls = "bg-[#f0f7f6] text-[#0f766e] border-[#b8dcd8]";
   else if (upper.includes("CALCULATED")) cls = "bg-[#eef2f6] text-[#132a42] border-[#b8c4d0]";
   else if (upper.includes("ESTIMATED")) cls = "bg-[#fdf6e7] text-[#9a6700] border-[#e5cfa0]";
@@ -176,6 +178,30 @@ export function BriefingPage() {
               WARNING: {data.snapshot_meta.banner_text}
             </div>
           )}
+          {!data.snapshot_meta.is_synthetic &&
+            data.snapshot_meta.data_label.toUpperCase() === "REAL_PARTIAL" && (
+              <div className="mt-3 rounded-sm border border-[#b8c4d0] border-l-4 border-l-[#1d4ed8] bg-[#eef3f8] px-3 py-2 text-xs text-[#132a42] space-y-1">
+                <div className="font-semibold text-[#051c2c]">
+                  PARTIAL COVERAGE NOTICE (REAL_PARTIAL): {data.snapshot_meta.banner_text}
+                </div>
+                {data.snapshot_meta.coverage_summary?.scope_note && (
+                  <div className="text-[#334e68]">{data.snapshot_meta.coverage_summary.scope_note}</div>
+                )}
+                {data.snapshot_meta.source_vintages &&
+                  Object.keys(data.snapshot_meta.source_vintages).length > 0 && (
+                    <div className="code-mono text-[10px] text-[#334e68]">
+                      Vintages:{" "}
+                      {Object.entries(data.snapshot_meta.source_vintages)
+                        .sort(([a], [b]) => a.localeCompare(b))
+                        .map(([src, vint]) => `${src}=${vint}`)
+                        .join(", ")}
+                    </div>
+                  )}
+                {data.snapshot_meta.warnings.length > 0 && (
+                  <div className="text-[#5c3d00]">{data.snapshot_meta.warnings.join(" | ")}</div>
+                )}
+              </div>
+            )}
         </header>
 
         <div className="space-y-6">

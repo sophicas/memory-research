@@ -296,3 +296,70 @@ def test_spa_fallback_and_path_safety(api_client: TestClient) -> None:
 
     # Path traversal on static routes rejected
     assert api_client.get("/..%2F..%2Fetc%2Fpasswd").status_code in (400, 404)
+
+
+def test_real_partial_banner_meta_health_and_briefing(tmp_path: Path) -> None:
+    """REAL_PARTIAL snapshots expose vintages, coverage_summary, and honest caveats on API endpoints."""
+    import json
+
+    from memory_intel.api.app import create_app
+
+    data_dir = tmp_path / "data"
+    snap_dir = data_dir / "snapshots" / "snap_real_partial_test"
+    snap_dir.mkdir(parents=True)
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir(parents=True)
+    (dist_dir / "index.html").write_text("<html>SPA</html>", encoding="utf-8")
+
+    manifest = {
+        "snapshot_id": "snap_real_partial_test",
+        "data_label": "REAL_PARTIAL",
+        "is_synthetic": False,
+        "created_ts": "2026-12-28T09:31:37Z",
+        "source_vintages": {
+            "fx_ecb": "v20261228_093112",
+            "trade_eurostat_comext": "v20261228_093112",
+        },
+        "coverage_summary": {
+            "scope_note": "Partial keyless Wave 1 coverage (EU + SG + ECB non-TWD FX). Not complete global trade totals.",
+            "sources_succeeded": ["fx_ecb", "trade_eurostat_comext"],
+            "sources_failed": ["trade_sg_singstat"],
+        },
+        "validation_summary": {"total_issues": 10, "quarantined_count": 2},
+        "stale_sources": [],
+        "warnings": ["trade_sg_singstat failed (HTTP 502); no synthetic substitution."],
+    }
+    (snap_dir / "snapshot_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (data_dir / "snapshots" / "last_good.pointer").write_text("snap_real_partial_test", encoding="utf-8")
+
+    app = create_app(
+        repo_root=REPO_ROOT,
+        data_dir=data_dir,
+        backups_dir=tmp_path / "backups",
+        frontend_dist_dir=dist_dir,
+    )
+    client = TestClient(app)
+
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    hj = health.json()
+    assert hj["data_label"] == "REAL_PARTIAL"
+    assert hj["is_synthetic"] is False
+    assert "LIVE PARTIAL DATA" in hj["banner_text"]
+    assert hj["source_vintages"]["fx_ecb"] == "v20261228_093112"
+    assert hj["coverage_summary"]["sources_failed"] == ["trade_sg_singstat"]
+    assert "HTTP 502" in hj["warnings"][0]
+
+    overview = client.get("/api/overview")
+    assert overview.status_code == 200
+    meta = overview.json()["snapshot_meta"]
+    assert meta["source_vintages"]["trade_eurostat_comext"] == "v20261228_093112"
+    assert meta["validation_summary"]["quarantined_count"] == 2
+    assert meta["coverage_summary"]["scope_note"].startswith("Partial keyless Wave 1")
+
+    briefing = client.get("/api/briefing")
+    assert briefing.status_code == 200
+    headline = briefing.json()["sections"][0]["content"]
+    assert "LIVE PARTIAL DATA — WAVE 1" in headline
+    assert "NOT complete global trade totals" in headline
+

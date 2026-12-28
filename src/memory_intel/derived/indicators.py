@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+import math
 from typing import Any
 
 from memory_intel.core.constants import (
@@ -265,20 +266,40 @@ def compute_unit_value(
 
     Suppresses whenever:
     - USD value is unavailable (``no_usd``)
+    - USD value is non-numeric or non-finite (``value_invalid``)
+    - USD value is negative (``value_negative``); true zero ``0.0`` remains valid
     - quantity is missing (``qty_missing``)
+    - quantity is non-numeric or non-finite (``qty_invalid``)
     - quantity <= 0 (``qty_non_positive``)
     - unit is missing, unknown, or not in canonical units (``incompatible_unit``)
     """
     if canonical_usd_value is None:
         return UnitValueResult(None, False, "no_usd")
+    try:
+        usd_f = float(canonical_usd_value)
+    except (TypeError, ValueError):
+        return UnitValueResult(None, False, "value_invalid")
+    if not math.isfinite(usd_f):
+        return UnitValueResult(None, False, "value_invalid")
+    if usd_f < 0:
+        return UnitValueResult(None, False, "value_negative")
     if quantity_1 is None:
         return UnitValueResult(None, False, "qty_missing")
-    if float(quantity_1) <= 0:
+    try:
+        qty_f = float(quantity_1)
+    except (TypeError, ValueError):
+        return UnitValueResult(None, False, "qty_invalid")
+    if not math.isfinite(qty_f):
+        return UnitValueResult(None, False, "qty_invalid")
+    if qty_f <= 0:
         return UnitValueResult(None, False, "qty_non_positive")
     unit = (quantity_1_unit or "").strip().lower()
     if unit not in VALID_QUANTITY_UNITS:
         return UnitValueResult(None, False, "incompatible_unit")
-    return UnitValueResult(float(canonical_usd_value) / float(quantity_1), True, None)
+    uv = usd_f / qty_f
+    if not math.isfinite(uv):
+        return UnitValueResult(None, False, "value_invalid")
+    return UnitValueResult(uv, True, None)
 
 
 def compute_aggregated_unit_value(rows: Sequence[Mapping[str, Any]]) -> UnitValueResult:
@@ -682,10 +703,25 @@ class DerivedIndicatorBuilder:
             if fx_res.missing_fx and original_status in OBSERVED_NUMERIC_STATUSES:
                 effective_status = "incompatible_currency"
 
+            raw_qty = obs.get("quantity_1")
+            raw_unit = obs.get("quantity_1_unit")
+            derived_qty = raw_qty
+            derived_unit = raw_unit
+            converted_from_100kg = False
+            if raw_qty is not None and str(raw_unit or "").strip().lower() == "100kg":
+                try:
+                    raw_qty_f = float(raw_qty)
+                except (TypeError, ValueError):
+                    derived_qty = None
+                else:
+                    derived_qty = raw_qty_f * 100.0
+                    derived_unit = "kg"
+                    converted_from_100kg = math.isfinite(raw_qty_f)
+
             uv_res = compute_unit_value(
                 fx_res.canonical_usd_value,
-                obs.get("quantity_1"),
-                obs.get("quantity_1_unit"),
+                derived_qty,
+                derived_unit,
             )
 
             harmonised_id, conc_ver, mapping_conf = self.map_product(obs.get("product_code_native"))
@@ -709,6 +745,9 @@ class DerivedIndicatorBuilder:
             if fx_res.missing_fx and original_status in OBSERVED_NUMERIC_STATUSES:
                 note_extra = "FX rate missing for exact period; marked incompatible_currency (no carry-forward)."
                 notes = f"{notes} | {note_extra}" if notes else note_extra
+            if converted_from_100kg:
+                note_extra = "Quantity converted from native 100kg to kg (x100) in derived layer."
+                notes = f"{notes} | {note_extra}" if notes else note_extra
 
             derived_rows.append(
                 {
@@ -728,7 +767,7 @@ class DerivedIndicatorBuilder:
                     "implied_unit_value_usd": uv_res.implied_unit_value_usd,
                     "unit_value_valid": uv_res.unit_value_valid,
                     "unit_value_suppress_reason": uv_res.unit_value_suppress_reason,
-                    "quantity_1_unit": obs.get("quantity_1_unit"),
+                    "quantity_1_unit": derived_unit,
                     "harmonised_product_id": harmonised_id,
                     "concordance_version": conc_ver,
                     "mapping_confidence": mapping_conf,

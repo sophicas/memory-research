@@ -59,7 +59,12 @@ class ECBFxAdapter(BaseSourceAdapter):
             params["startPeriod"] = start_period
         if end_period:
             params["endPeriod"] = end_period
-        accept = "text/csv" if fmt == "csvdata" else "application/xml"
+        if fmt == "csvdata":
+            accept = "text/csv"
+        elif fmt == "jsondata":
+            accept = "application/json"
+        else:
+            accept = "application/xml"
         return url, params, {"Accept": accept}
 
     def fetch(

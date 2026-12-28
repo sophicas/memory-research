@@ -1,3 +1,24 @@
+export interface CoverageSummary {
+  scope_note?: string;
+  wave?: string;
+  periods?: string[];
+  latest_period?: string;
+  reporter_count?: number;
+  observation_count?: number;
+  fx_rate_count?: number;
+  mirror_pair_count?: number;
+  sources_allowlisted?: string[];
+  sources_succeeded?: string[];
+  sources_failed?: string[];
+}
+
+export interface ValidationSummary {
+  total_issues?: number;
+  quarantined_count?: number;
+  rejected_normalization_count?: number;
+  severity_counts?: Record<string, number>;
+}
+
 export interface SnapshotMeta {
   snapshot_id: string | null;
   data_label: string;
@@ -6,6 +27,9 @@ export interface SnapshotMeta {
   banner_text: string;
   stale_sources: string[];
   warnings: string[];
+  source_vintages?: Record<string, string>;
+  coverage_summary?: CoverageSummary;
+  validation_summary?: ValidationSummary;
 }
 
 export interface HealthResponse {
@@ -14,6 +38,11 @@ export interface HealthResponse {
   data_label: string;
   is_synthetic: boolean;
   created_ts: string | null;
+  banner_text?: string;
+  stale_sources?: string[];
+  warnings?: string[];
+  source_vintages?: Record<string, string>;
+  coverage_summary?: CoverageSummary;
   gate_1_approved: boolean;
   live_ingestion_enabled: boolean;
   server_bind: string;

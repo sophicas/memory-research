@@ -24,7 +24,7 @@ import json
 import re
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -39,7 +39,12 @@ from memory_intel.derived import DerivedIndicatorBuilder
 from memory_intel.ingestion.adapters.fx import ECBFxAdapter
 from memory_intel.ingestion.adapters.trade import EurostatComextAdapter, SingaporeStatAdapter
 from memory_intel.ingestion.base import SourceConfig
-from memory_intel.ingestion.errors import AdapterFetchError, GateNotApprovedError, IngestionError
+from memory_intel.ingestion.errors import (
+    AdapterFetchError,
+    BlockedSourceError,
+    GateNotApprovedError,
+    IngestionError,
+)
 from memory_intel.ingestion.raw_writer import RawArtifactWriter
 from memory_intel.mirror import MirrorComparisonEngine
 from memory_intel.normalization import ObservationNormalizer
@@ -103,7 +108,38 @@ def _unique_artifact_id(prefix: str) -> str:
     return f"{cleaned}_{uuid.uuid4().hex[:8]}"
 
 
-def _load_source_config(source_id: str, config_dir: Path | None = None) -> SourceConfig:
+def _apply_wave1_source_override(
+    config: SourceConfig,
+    *,
+    allow_wave1_keyless: bool = False,
+) -> SourceConfig:
+    """Apply a strictly scoped in-memory rights override for allowlisted Wave 1 sources.
+
+    Only applies when ``allow_wave1_keyless is True``, ``source_id`` is in
+    ``WAVE1_ALLOWLIST``, and the source is not blocked. Never mutates YAML files
+    or global ``config/app.yaml``.
+    """
+    if allow_wave1_keyless is not True:
+        return config
+    if config.source_id not in WAVE1_ALLOWLIST:
+        raise GateNotApprovedError(
+            config.source_id,
+            f"Source {config.source_id!r} is not in WAVE1_ALLOWLIST {WAVE1_ALLOWLIST}.",
+        )
+    if config.is_blocked:
+        raise BlockedSourceError(
+            config.source_id,
+            f"Blocked source {config.source_id!r} cannot be overridden for Wave 1 keyless pulls.",
+        )
+    return replace(config, rights_decision_status="permitted")
+
+
+def _load_source_config(
+    source_id: str,
+    config_dir: Path | None = None,
+    *,
+    allow_wave1_keyless: bool = False,
+) -> SourceConfig:
     if source_id not in WAVE1_ALLOWLIST:
         raise ValueError(
             f"Source {source_id!r} is not in WAVE1_ALLOWLIST {WAVE1_ALLOWLIST}"
@@ -113,7 +149,8 @@ def _load_source_config(source_id: str, config_dir: Path | None = None) -> Sourc
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError(f"Invalid source config YAML: {path}")
-    return SourceConfig.from_dict(data)
+    cfg = SourceConfig.from_dict(data)
+    return _apply_wave1_source_override(cfg, allow_wave1_keyless=allow_wave1_keyless)
 
 
 def _dim_get(record: Mapping[str, Any], *keys: str) -> Any:
@@ -277,8 +314,9 @@ def normalize_eurostat_records(
 
     Preserves:
       - Native currency ``EUR`` (``VALUE_IN_EUROS``), ``source_usd_value=None``.
-      - Quantity converted strictly from ``QUANTITY_IN_100KG`` (``x100.0`` to ``kg``)
-        on matching ``(reporter, partner, product, flow, time)`` keys.
+      - Quantity preserved natively as ``100kg`` (``QUANTITY_IN_100KG``)
+        on matching ``(reporter, partner, product, flow, time)`` keys;
+        converted to ``kg`` (``x100.0``) strictly in the derived layer.
       - Flow ``"1"`` → ``import`` (CIF), ``"2"`` → ``export`` (FOB).
       - ``EU27_2020`` / ``EU`` kept strictly separate from individual member states.
       - Status ``":"`` or ``None`` value → ``quality_status="missing"`` (never ``0``).
@@ -618,7 +656,7 @@ def build_wave1_snapshot(
     if len(ecb_currencies) != len(fx_currencies):
         warnings.append("TWD excluded from fx_ecb query (absent from ECB reference rates).")
     try:
-        ecb_cfg = _load_source_config("fx_ecb")
+        ecb_cfg = _load_source_config("fx_ecb", allow_wave1_keyless=True)
         ecb_adapter = ECBFxAdapter(
             ecb_cfg,
             app_config=wave1_app_config,
@@ -670,7 +708,7 @@ def build_wave1_snapshot(
 
     # 2. Eurostat Comext DS-045409 (VALUE_IN_EUROS + QUANTITY_IN_100KG)
     try:
-        eu_cfg = _load_source_config("trade_eurostat_comext")
+        eu_cfg = _load_source_config("trade_eurostat_comext", allow_wave1_keyless=True)
         eu_adapter = EurostatComextAdapter(
             eu_cfg,
             app_config=wave1_app_config,
@@ -772,7 +810,7 @@ def build_wave1_snapshot(
 
     # 3. SingStat T010001 (cursor pagination, HS prefixes filtered)
     try:
-        sg_cfg = _load_source_config("trade_sg_singstat")
+        sg_cfg = _load_source_config("trade_sg_singstat", allow_wave1_keyless=True)
         sg_adapter = SingaporeStatAdapter(
             sg_cfg,
             app_config=wave1_app_config,
