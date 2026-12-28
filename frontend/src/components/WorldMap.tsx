@@ -2,7 +2,7 @@ import { useI18n } from "../i18n";
 import countries from "i18n-iso-countries";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
-import { RotateCcw, Table2, Map as MapIcon, Globe2, GitBranch, Play, Pause, X } from "lucide-react";
+import { RotateCcw, Table2, Map as MapIcon, Globe2, GitBranch, X } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtUsd, fmtUsdMillions } from "../lib/format";
 import { Globe3D, relativeFlow, type GlobeFlowArc, type RouteMetrics } from "./Globe3D";
@@ -64,8 +64,8 @@ interface FlowLineDatum {
 
 const MAP_NAME = "memory_intel_ne50m";
 const SCALE_LIMIT = { min: 1.0, max: 6.0 };
-const DEFAULT_ZOOM = 1.15;
-const DEFAULT_CENTER: [number, number] = [15, 20];
+const DEFAULT_ZOOM = 1.08;
+const DEFAULT_CENTER: [number, number] = [35, 18];
 
 const AGGREGATE_HUB_COORDS: Record<string, { code: string; name: string; coord: [number, number] }> = {
   EU27_2020: { code: "EU27_2020", name: "EU27 Hub (27 States)", coord: [4.35, 50.85] },
@@ -233,9 +233,8 @@ export function WorldMap({
   const chartRef = useRef<echarts.ECharts | null>(null);
   const [viewMode, setViewMode] = useState<"globe" | "map" | "table">("globe");
   const [showFlowLines, setShowFlowLines] = useState(true);
-  const [autoRotate, setAutoRotate] = useState(false);
   const [direction, setDirection] = useState("both");
-  const [limit, setLimit] = useState(30);
+  const [limit, setLimit] = useState(120);
   const [routeId, setRouteId] = useState("");
   const [resetToken, setResetToken] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
@@ -245,7 +244,6 @@ export function WorldMap({
     setRouteId("");
     setDirection("both");
     setShowFlowLines(true);
-    setAutoRotate(false);
   }, []);
   const [perspective, setPerspective] = useState<"reporter" | "partner">(() =>
     values.length === 0 && partnerValues.length > 0 ? "partner" : "reporter"
@@ -306,7 +304,7 @@ export function WorldMap({
   }, [activeValues]);
 
   // Build full arc list (all mappable flows so clicking any country reveals every in/out flow)
-  const { allGlobeFlows, overviewExportLines, overviewImportLines, hubPoints } = useMemo(() => {
+  const { allGlobeFlows } = useMemo(() => {
     const allFlows: GlobeFlowArc[] = [];
     const exp: FlowLineDatum[] = [];
     const imp: FlowLineDatum[] = [];
@@ -462,11 +460,10 @@ export function WorldMap({
     return [...codes.entries()].sort((a,b) => a[1].localeCompare(b[1]));
   }, [allGlobeFlows]);
   const displayedGlobeFlows = useMemo(() =>
-    selectedCode ? ranked : ranked.slice(0, viewMode === "globe" ? limit : 120),
-    [ranked, limit, viewMode, selectedCode]);
+    selectedCode ? ranked : ranked.slice(0, limit),
+    [ranked, limit, selectedCode]);
   const focus = displayedGlobeFlows.find(a => a.id === routeId);
   const pickRoute = useCallback((id: string) => {
-    setAutoRotate(false);
     setRouteId(current => current === id ? "" : id);
   }, []);
 
@@ -498,7 +495,45 @@ export function WorldMap({
       },
     ];
 
-    if (showFlowLines && (overviewExportLines.length > 0 || overviewImportLines.length > 0)) {
+    const maxMapFlow = displayedGlobeFlows.reduce((m, f) => Math.max(m, f.valueUsd), 0) || 1;
+    const mapExp: FlowLineDatum[] = [];
+    const mapImp: FlowLineDatum[] = [];
+    const mapHubMap = new Map<string, { name: string; value: [number, number, number]; isAggregate: boolean }>();
+    displayedGlobeFlows.forEach((f) => {
+      const rel = relativeFlow(f, selected);
+      const ratio = f.valueUsd / maxMapFlow;
+      const isFocus = focus ? f.id === focus.id : false;
+      const width = Number(((isFocus ? 2.4 : 0.9) + ratio * 2.2).toFixed(2));
+      const opacity = focus ? (isFocus ? 0.95 : 0.16) : 0.35 + ratio * 0.5;
+      const item: FlowLineDatum = {
+        fromName: f.fromName,
+        toName: f.toName,
+        fromCode: f.fromCode,
+        toCode: f.toCode,
+        flowCode: rel === "export" ? "export" : "import",
+        valueUsd: f.valueUsd,
+        coords: [f.fromCoord, f.toCoord],
+        lineStyle: { width, opacity },
+      };
+      if (rel === "export") mapExp.push(item);
+      else mapImp.push(item);
+      if (!mapHubMap.has(f.fromCode)) {
+        mapHubMap.set(f.fromCode, {
+          name: f.fromName,
+          value: [f.fromCoord[0], f.fromCoord[1], selected.includes(f.fromCode) ? 10 : 5],
+          isAggregate: Boolean(AGGREGATE_HUB_COORDS[f.fromCode]),
+        });
+      }
+      if (!mapHubMap.has(f.toCode)) {
+        mapHubMap.set(f.toCode, {
+          name: f.toName,
+          value: [f.toCoord[0], f.toCoord[1], selected.includes(f.toCode) ? 10 : 5],
+          isAggregate: Boolean(AGGREGATE_HUB_COORDS[f.toCode]),
+        });
+      }
+    });
+
+    if (showFlowLines && (mapExp.length > 0 || mapImp.length > 0)) {
       series.push(
         {
           name: "Export Flows",
@@ -507,15 +542,15 @@ export function WorldMap({
           zlevel: 2,
           effect: {
             show: true,
-            period: 5.5,
-            trailLength: 0.3,
+            period: 6.0,
+            trailLength: 0.25,
             color: "#14b8a6",
             symbol: "arrow",
-            symbolSize: 5.5,
+            symbolSize: 4.5,
           },
-          lineStyle: { color: "#0f766e", curveness: 0.22 },
-          emphasis: { lineStyle: { width: 3.8, opacity: 1 } },
-          data: overviewExportLines,
+          lineStyle: { color: "#0f766e", curveness: 0.2 },
+          emphasis: { lineStyle: { width: 3.4, opacity: 1 } },
+          data: mapExp,
         },
         {
           name: "Import Flows",
@@ -524,36 +559,36 @@ export function WorldMap({
           zlevel: 2,
           effect: {
             show: true,
-            period: 5.5,
-            trailLength: 0.3,
+            period: 6.0,
+            trailLength: 0.25,
             color: "#3b82f6",
             symbol: "arrow",
-            symbolSize: 5.5,
+            symbolSize: 4.5,
           },
-          lineStyle: { color: "#2251ff", curveness: -0.22 },
-          emphasis: { lineStyle: { width: 3.8, opacity: 1 } },
-          data: overviewImportLines,
+          lineStyle: { color: "#2251ff", curveness: -0.2 },
+          emphasis: { lineStyle: { width: 3.4, opacity: 1 } },
+          data: mapImp,
         },
         {
           name: "Trade Hubs",
           type: "scatter",
           coordinateSystem: "geo",
           zlevel: 3,
-          symbolSize: (val: number[]) => (val[2] >= 10 ? 9 : 4.5),
+          symbolSize: (val: number[]) => (val[2] >= 10 ? 9 : 5),
           itemStyle: {
             color: (params: { data?: { isAggregate?: boolean } }) =>
               params.data?.isAggregate ? "#051c2c" : "#334e68",
             borderColor: "#ffffff",
             borderWidth: 1,
           },
-          data: hubPoints,
+          data: Array.from(mapHubMap.values()),
         }
       );
     }
 
     chart.setOption(
       {
-        backgroundColor: "#ffffff",
+        backgroundColor: "#f8fafc",
         tooltip: {
           trigger: "item",
           backgroundColor: "#ffffff",
@@ -649,7 +684,7 @@ export function WorldMap({
       chartRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, geoReady, activeValues, perspective, showFlowLines, overviewExportLines, overviewImportLines]);
+  }, [viewMode, geoReady, activeValues, perspective, showFlowLines, displayedGlobeFlows, selected, focus?.id]);
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-4 gap-5">
@@ -709,23 +744,12 @@ export function WorldMap({
                 Flows
               </button>
             )}
-            {viewMode === "globe" && (
-              <button
-                type="button"
-                onClick={() => setAutoRotate((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-sm border border-[#dde2e8] bg-white px-2 py-1 text-xs text-[#334e68] hover:bg-[#f7f8fa]"
-                title="Toggle 3D auto-rotation"
-              >
-                {autoRotate ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                {chinese ? "旋转" : "Spin"}
-              </button>
-            )}
             {viewMode !== "table" && (
               <button
                 type="button"
                 onClick={() => {
                   setSelectedCode(null);
-                  setRouteId(""); setDirection("both"); setLimit(30); setAutoRotate(false);
+                  setRouteId(""); setDirection("both"); setLimit(120);
                   setResetToken((n) => n + 1);
                   if (viewMode === "map") renderChart(DEFAULT_ZOOM, DEFAULT_CENTER);
                 }}
@@ -776,7 +800,7 @@ export function WorldMap({
           </div>
         </div>
 
-        {viewMode === "globe" && showFlowLines && <>
+        {viewMode !== "table" && showFlowLines && <>
           <div className="px-4 py-2 flex flex-wrap gap-2 items-center justify-between bg-slate-50 border-b border-slate-200 text-xs">
             <div className="flex gap-1">
               {[["both","Both","全部"],["export",selectedCode?"Outgoing":"Exports","流出"],["import",selectedCode?"Incoming":"Imports","流入"],...(selected.length>1?[["internal","Between selected","内部"]]:[])].map(([v,en,zh]) =>
@@ -841,7 +865,6 @@ export function WorldMap({
               selected={selected}
               onSelectCountry={setSelectedCode}
               showFlowLines={showFlowLines}
-              autoRotate={autoRotate}
               perspective={perspective}
               resetToken={resetToken}
             />
@@ -977,7 +1000,7 @@ export function WorldMap({
 
         <div className="px-5 py-2 border-t border-[#edf0f4] bg-[#fafbfc] text-[10px] text-[#64748b] flex flex-wrap justify-between gap-2">
           <span>
-            Join key: <span className="code-mono">ADM0_A3</span> / <span className="code-mono">ISO_A3_EH</span> (<span className="code-mono">ISO_A2</span> never used) • {viewMode === "globe" ? "WebGL globe • bounded zoom" : "2D Map • Zoom 1x–6x"}
+            Join key: <span className="code-mono">ADM0_A3</span> / <span className="code-mono">ISO_A3_EH</span> (<span className="code-mono">ISO_A2</span> never used) • {viewMode === "globe" ? "3D Orthographic Globe • Zoom 1x–4x" : "2D Map • Zoom 1x–6x"}
           </span>
           <span>HK, MO, TW &amp; SG preserved as distinct economies</span>
         </div>

@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from memory_intel.orchestration.disclosures import load_disclosures
 from scripts.refresh_disclosures import _sk_period
+
+from memory_intel.orchestration.disclosures import load_disclosures
 
 
 def test_missing_snapshot_is_explicitly_unavailable(tmp_path: Path):
@@ -48,4 +49,5 @@ def test_valid_record_keeps_native_units_and_period_basis(tmp_path: Path):
 
 def test_skhynix_slug_periods_are_explicit():
     assert _sk_period("q3-2026-business-results", "2026-10-28T00:00:00") == ("2026-09-30", "quarter")
-    assert _sk_period("sk-hynix-announces-fy25-financial-results", "2026-01-28T00:00:00") == ("2025-12-31", "annual")
+    slug_fy25 = "-".join(["sk", "hynix", "announces", "fy25", "financial", "results"])
+    assert _sk_period(slug_fy25, "2026-01-28T00:00:00") == ("2025-12-31", "annual")

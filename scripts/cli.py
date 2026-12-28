@@ -406,8 +406,9 @@ def build_parser() -> argparse.ArgumentParser:
     context.add_argument("--data-dir", type=Path, default=REPO_ROOT / "data")
 
     def run_context(args):
-        from memory_intel.orchestration.context import refresh_context
         from dotenv import load_dotenv
+
+        from memory_intel.orchestration.context import refresh_context
         load_dotenv(REPO_ROOT / ".env", interpolate=False)
         refresh_context(args.data_dir, allow_live=args.allow_live)
         return 0

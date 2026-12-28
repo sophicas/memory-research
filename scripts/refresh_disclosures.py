@@ -15,8 +15,7 @@ import json
 import os
 import re
 import sys
-import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -173,7 +172,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path("data"))
     args = parser.parse_args()
-    retrieved = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    retrieved = datetime.now(UTC).replace(microsecond=0).isoformat()
     vintage = retrieved.replace("+00:00", "Z").replace(":", "").replace("-", "")
     out_dir = args.root / "disclosures"
     raw_dir = args.root / "raw" / f"disclosures_twse_{vintage}"

@@ -70,7 +70,14 @@ def test_load_policy_reads_active_contract(tmp_path: Path):
 
 def test_refresh_policy_writes_real_partial_contract_with_http_200_mock(tmp_path: Path):
     import httpx
-    from memory_intel.orchestration.policy import EU_SPARQL_URL, NL_SRU_URL, KOREA_RELEASES, FR_URL, refresh_policy
+
+    from memory_intel.orchestration.policy import (
+        EU_SPARQL_URL,
+        FR_URL,
+        KOREA_RELEASES,
+        NL_SRU_URL,
+        refresh_policy,
+    )
 
     eu = _eu_payload().replace(b'"bad"', b'"2025-11-14"')
     nl = _nl_payload()

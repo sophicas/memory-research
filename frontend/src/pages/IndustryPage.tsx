@@ -5,63 +5,236 @@ import { useI18n } from "../i18n";
 type Source = { source: string; url: string; retrieved: string };
 type ContextData = {
   vintage?: string;
-  series: (Source & {code:string; title:string; unit:string; points:[string,number|null][]})[];
-  financials: (Source & {company:string; metric:string; period:string; value:number; unit:string})[];
-  policy: (Source & {title:string; date:string; link:string})[];
+  series: (Source & { code: string; title: string; unit: string; points: [string, number | null][] })[];
+  financials: (Source & { company: string; metric: string; period: string; value: number; unit: string })[];
+  policy: (Source & { title: string; date: string; link: string })[];
 };
 
-const labels: Record<string,string> = { PCU334413334413:"半导体生产者价格指数", IPG3344S:"半导体和电子元件产量",
-  A34SNO:"计算机及电子产品新订单", CAPUTLG3344S:"半导体和电子元件产能利用率" };
+const LABELS_ZH: Record<string, string> = {
+  PCU334413334413: "半导体生产者价格指数",
+  IPG3344S: "半导体和电子元件产量",
+  A34SNO: "计算机及电子产品新订单",
+  CAPUTLG3344S: "半导体和电子元件产能利用率",
+};
 
 export function IndustryPage() {
   const { chinese } = useI18n();
-  const [data,setData] = useState<ContextData>();
-  const [failed,setFailed] = useState(false);
-  const [months,setMonths] = useState(36);
+  const tr = (en: string, zh: string) => (chinese ? zh : en);
+  const [data, setData] = useState<ContextData>();
+  const [failed, setFailed] = useState(false);
+  const [months, setMonths] = useState(36);
+
   useEffect(() => {
-    fetch("/api/context").then(r => r.json()).then(setData).catch(() => setFailed(true));
+    fetch("/api/context")
+      .then((r) => r.json())
+      .then(setData)
+      .catch(() => setFailed(true));
   }, []);
-  const tr = (en:string, zh:string) => chinese ? zh : en;
-  if (!data) return <p>{failed ? tr("Context unavailable","暂无数据") : "…"}</p>;
-  return <div className="space-y-5 text-[#132a42]">
-    <div className="flex flex-wrap justify-between items-center gap-3">
-      <div><h1 className="font-editorial text-2xl">{tr("Price & cycle proxies","价格与周期指标")}</h1>
-        <p className="text-xs text-slate-600 mt-1">{tr("US industry indicators. No DRAM, NAND or HBM spot prices.","美国行业指标，不代表存储芯片现货价格。")} · REAL_PARTIAL · {data.vintage ?? "—"}</p>
+
+  if (!data) {
+    return (
+      <div className="rounded-sm border border-[#dde2e8] bg-white px-5 py-8 text-sm text-[#52606d]">
+        {failed ? tr("Industry context unavailable.", "暂无数据") : tr("Loading industry indicators…", "正在载入…")}
       </div>
-      <select className="border p-2 bg-white text-sm" value={months} aria-label="Period" onChange={e=>setMonths(Number(e.target.value))}>
-        <option value={12}>12M</option><option value={36}>36M</option><option value={1200}>2017+</option>
-      </select>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#dde2e8] pb-4">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#486581]">
+            {tr("Macro, Disclosures & Policy", "宏观、财报与政策")}
+          </p>
+          <h1 className="mt-1 font-editorial text-2xl sm:text-[28px] text-[#051c2c] tracking-tight leading-tight">
+            {tr("Industry Cycle, Financials & Export Controls", "行业周期、企业财务与出口管制")}
+          </h1>
+          <p className="mt-1 text-xs text-[#52606d]">
+            {tr(
+              "Official US FRED semiconductor indicators, public company disclosures, and verified EU/NL/KR policy releases. Does not include proprietary DRAM/NAND/HBM spot quotes.",
+              "美国 FRED 半导体指标、公开企业财报与官方出口管制公告。"
+            )}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#334e68] code-mono">
+            REAL_PARTIAL · {data.vintage ?? "—"}
+          </span>
+          <select
+            className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 text-xs text-[#132a42]"
+            value={months}
+            aria-label="Period"
+            onChange={(e) => setMonths(Number(e.target.value))}
+          >
+            <option value={12}>12M</option>
+            <option value={36}>36M</option>
+            <option value={1200}>2017+</option>
+          </select>
+        </div>
+      </header>
+
+      {/* FRED Semiconductor Cycle Series */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {data.series.map((s) => {
+          const pts = s.points.slice(-months);
+          const latest = pts[pts.length - 1];
+          const category =
+            s.code === "A34SNO"
+              ? tr("Demand Context", "需求背景")
+              : s.code === "CAPUTLG3344S"
+              ? tr("Supply Chain & Capacity", "供应链与产能")
+              : tr("Cycle Proxy", "周期指标");
+          return (
+            <div key={s.code} className="rounded-sm border border-[#dde2e8] bg-white p-5 min-w-0">
+              <div className="flex items-start justify-between gap-2 border-b border-[#edf0f4] pb-2.5">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#0f766e]">
+                    {category}
+                  </div>
+                  <h2 className="mt-0.5 font-editorial text-base text-[#051c2c]">
+                    {chinese ? LABELS_ZH[s.code] ?? s.title : s.title}
+                  </h2>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-editorial text-lg leading-none tabular-nums text-[#051c2c]">
+                    {latest?.[1] != null ? latest[1].toLocaleString() : "—"}
+                  </div>
+                  <div className="mt-1 text-[10px] text-[#52606d] code-mono">
+                    {latest?.[0]?.slice(0, 7) ?? "—"} · {s.unit}
+                  </div>
+                </div>
+              </div>
+              <EChartBox
+                height={210}
+                option={{
+                  tooltip: {
+                    trigger: "axis",
+                    confine: true,
+                    backgroundColor: "#ffffff",
+                    borderColor: "#c2cbd6",
+                    textStyle: { color: "#051c2c", fontSize: 12 },
+                  },
+                  grid: { top: 18, left: 54, right: 16, bottom: 28 },
+                  xAxis: {
+                    type: "category",
+                    data: pts.map((p) => p[0].slice(0, 7)),
+                    axisLine: { lineStyle: { color: "#cbd5e1" } },
+                    axisLabel: { color: "#486581", fontSize: 10, hideOverlap: true },
+                  },
+                  yAxis: {
+                    type: "value",
+                    scale: true,
+                    splitLine: { lineStyle: { color: "#edf0f4" } },
+                    axisLabel: { color: "#486581", fontSize: 10 },
+                  },
+                  series: [
+                    {
+                      type: "line",
+                      data: pts.map((p) => p[1]),
+                      showSymbol: false,
+                      lineStyle: { color: "#2251ff", width: 2 },
+                      areaStyle: { color: "rgba(34, 81, 255, 0.07)" },
+                    },
+                  ],
+                }}
+              />
+              <a
+                className="mt-1 inline-block text-[11px] text-[#334e68] underline decoration-[#cbd5e1] hover:text-[#2251ff] break-words code-mono"
+                href={s.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                FRED · {s.code} · {s.retrieved}
+              </a>
+            </div>
+          );
+        })}
+      </section>
+
+      {/* Company Disclosures Table */}
+      <section className="rounded-sm border border-[#dde2e8] bg-white">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#dde2e8] px-5 py-3.5">
+          <h2 className="font-editorial text-base text-[#051c2c]">
+            {tr("Company Financials & Capital Spending", "企业财务与资本支出")}
+          </h2>
+          <span className="text-[11px] text-[#52606d]">
+            {data.financials.length} {tr("verified records (native currency)", "条核实记录")}
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[680px] text-left text-xs">
+            <thead className="border-b border-[#dde2e8] bg-[#f7f8fa] text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
+              <tr>
+                <th className="px-5 py-2.5">{tr("Company", "企业")}</th>
+                <th className="px-5 py-2.5">{tr("Period", "周期")}</th>
+                <th className="px-5 py-2.5">{tr("Metric", "指标")}</th>
+                <th className="px-5 py-2.5 text-right">{tr("Value", "数值")}</th>
+                <th className="px-5 py-2.5">{tr("Source", "来源")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#edf0f4]">
+              {data.financials.map((f) => (
+                <tr key={f.company + f.metric + f.period} className="hover:bg-[#f7f8fa]">
+                  <td className="px-5 py-2.5 font-semibold text-[#132a42]">{f.company}</td>
+                  <td className="px-5 py-2.5 text-[#52606d] code-mono">{f.period}</td>
+                  <td className="px-5 py-2.5 text-[#334e68]">{f.metric}</td>
+                  <td className="px-5 py-2.5 text-right tabular-nums text-[#051c2c]">
+                    {f.value.toLocaleString()} <span className="text-[#52606d]">{f.unit}</span>
+                  </td>
+                  <td className="px-5 py-2.5">
+                    <a
+                      className="text-[#334e68] underline decoration-[#cbd5e1] hover:text-[#2251ff]"
+                      href={f.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {f.source}
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="border-t border-[#edf0f4] px-5 py-2.5 text-[11px] text-[#52606d]">
+          {tr(
+            "SEC EDGAR, Open DART, and EDINET remain marked key_required; only retrieved primary filings are displayed.",
+            "仅展示已获取的公开财报。"
+          )}
+        </div>
+      </section>
+
+      {/* Policy Timeline */}
+      <section className="rounded-sm border border-[#dde2e8] bg-white">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#dde2e8] px-5 py-3.5">
+          <h2 className="font-editorial text-base text-[#051c2c]">
+            {tr("Export Controls & Policy Timeline", "出口管制与政策时间线")}
+          </h2>
+          <span className="text-[11px] text-[#52606d]">
+            {data.policy.length} {tr("verified EU / NL / KR releases", "条官方公告")}
+          </span>
+        </div>
+        <div className="divide-y divide-[#edf0f4] px-5 py-2">
+          {!data.policy.length && (
+            <p className="py-4 text-xs text-[#52606d]">
+              {tr("No verified policy publications retrieved.", "未获取可核实的政策公告。")}
+            </p>
+          )}
+          {data.policy.map((p) => (
+            <div key={p.link} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5 text-xs">
+              <time className="shrink-0 w-24 font-medium text-[#0f766e] code-mono">{p.date}</time>
+              <a
+                href={p.link}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[#132a42] hover:text-[#2251ff] hover:underline leading-relaxed"
+              >
+                {p.title}
+              </a>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
-    <div className="grid lg:grid-cols-2 gap-4">
-      {data.series.map(s => {
-        const pts = s.points.slice(-months);
-        const latest = pts[pts.length-1];
-        return <section key={s.code} className="p-4 min-w-0 border border-slate-200 bg-white">
-          <div className="text-xs text-teal-700 uppercase tracking-wide">{s.code==="A34SNO" ? tr("Demand context","需求") :
-            s.code==="CAPUTLG3344S" ? tr("Supply chain & capacity","供应链与产能") : tr("Cycle","周期")}</div>
-          <h2 className="font-editorial text-lg mt-1">{chinese ? labels[s.code] : s.title}</h2>
-          <p className="text-sm">{latest[0].slice(0,7)} · <strong>{latest[1]?.toLocaleString() ?? "—"}</strong> {s.unit}</p>
-          <EChartBox height={210} option={{tooltip:{trigger:"axis",confine:true},grid:{top:20,left:56,right:18,bottom:32},
-            xAxis:{type:"category",data:pts.map(p=>p[0].slice(0,7)),axisLabel:{hideOverlap:true}},
-            yAxis:{type:"value",scale:true},series:[{type:"line",data:pts.map(p=>p[1]),showSymbol:false,
-              color:"#0e7490",areaStyle:{opacity:0.075}}]}}/>
-          <a className="text-[11px] text-blue-800 underline break-words" href={s.url}>FRED · {s.code} · {s.retrieved}</a>
-        </section>;
-      })}
-    </div>
-    <section className="p-4 border bg-white space-y-3 text-sm">
-      <h2 className="font-editorial text-xl">{tr("Company financials & capital spending","企业财务与资本支出")}</h2>
-      {data.financials.map(f=><div key={f.company+f.metric+f.period} className="flex flex-wrap gap-3 justify-between border-t pt-2">
-        <strong>{f.company}</strong><span>{f.period} · {f.metric}</span><span>{f.value.toLocaleString()} {f.unit}</span>
-        <a className="text-xs underline" href={f.url}>{f.source} · {f.retrieved}</a>
-      </div>)}
-      <p className="text-xs text-slate-500">{tr("Coverage depends on available filings. Missing disclosures are excluded.","仅展示已获取的公开财报。")}</p>
-    </section>
-    <section className="p-4 border bg-white space-y-3">
-      <h2 className="font-editorial text-xl">{tr("Export controls · publication timeline","出口管制 · 发布时间线")}</h2>
-      {!data.policy.length && <p className="text-sm">{tr("No verified BIS publications retrieved.","未获取可核实的美国工业与安全局公告。")}</p>}
-      {data.policy.map(p=><p key={p.link} className="border-l-2 border-teal-600 pl-3 text-sm">
-        <time>{p.date}</time> · <a href={p.link} className="underline">{p.title}</a></p>)}
-    </section>
-  </div>;
+  );
 }

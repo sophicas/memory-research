@@ -1,10 +1,10 @@
 """Optional annual consolidated accounts. Never persist credential-bearing URLs."""
 import csv
-from datetime import datetime, timezone
 import io
 import os
 import re
-from zipfile import ZipFile, BadZipFile
+from datetime import UTC, datetime
+from zipfile import BadZipFile, ZipFile
 
 import httpx
 
@@ -45,7 +45,7 @@ def parse_edinet(payload, document):
 
 
 def keyed_filings(client, writer, output):
-    year = str(datetime.now(timezone.utc).year - 1)
+    year = str(datetime.now(UTC).year - 1)
     jobs = []
     if os.getenv("KR_DART_API_KEY"):
         for corp, company in [("00126380", "Samsung Electronics"), ("00164779", "SK hynix")]:
@@ -61,7 +61,7 @@ def keyed_filings(client, writer, output):
             response = client.get(url, params=params)
             if response.status_code != 200:
                 raise ValueError("Invalid HTTP status")
-            stamp = datetime.now(timezone.utc).isoformat()
+            stamp = datetime.now(UTC).isoformat()
             jp = source == "filings_jp_edinet"
             rows = parse_edinet(response.content, key) if jp else parse_dart(response.json(), year, company)
             if not rows:

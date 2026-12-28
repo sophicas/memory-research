@@ -4,7 +4,7 @@ import io
 import json
 import math
 import os
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import httpx
@@ -40,7 +40,7 @@ def parse_fred(payload, series):
 def refresh_context(data_dir: Path, *, allow_live=False):
     if not allow_live:
         raise ValueError("Pass --allow-live explicitly for official context sources")
-    vintage = datetime.now(timezone.utc).strftime("v%Y%m%d_%H%M%S")
+    vintage = datetime.now(UTC).strftime("v%Y%m%d_%H%M%S")
     writer = RawArtifactWriter(data_dir / "raw")
     output = dict(vintage=vintage, data_label="REAL_PARTIAL", series=[], financials=[], policy=[], unavailable=[])
     with httpx.Client(timeout=25) as client:
@@ -48,7 +48,7 @@ def refresh_context(data_dir: Path, *, allow_live=False):
             r = client.get(url, params=params, headers=headers)
             if r.status_code != 200:
                 raise ValueError(f"HTTP {r.status_code}")
-            stamp = datetime.now(timezone.utc).isoformat()
+            stamp = datetime.now(UTC).isoformat()
             writer.write(source_id=source, vintage=vintage, artifact_id=key, ext=ext, payload=r.content,
                          url=url, params=params, http_status=200, content_type=r.headers.get("content-type"),
                          retrieved_at=stamp)

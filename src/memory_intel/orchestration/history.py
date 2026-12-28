@@ -1,20 +1,20 @@
 """Reproducible monthly Comext panel, outside the current snapshot."""
 import csv
+import hashlib
 import io
 import json
 import math
-import hashlib
 import re
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.ingestion.raw_writer import RawArtifactWriter
+from memory_intel.ingestion.registry import build_default_registry
 
 REPORTERS = "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK".split()
 SUBCODES = ["854232" + suffix for suffix in "11 19 31 39 45 55 61 69 75 90".split()]
@@ -59,7 +59,7 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
     """Download a bounded monthly panel. CN8 is separate and never added to HS6."""
     if not allow_live:
         raise ValueError("Explicit --allow-live required for the Comext and ECB panel")
-    stamp = datetime.now(timezone.utc)
+    stamp = datetime.now(UTC)
     if not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])",end) or not ("2022-01" <= end < stamp.strftime("%Y-%m")):
         raise ValueError("End must be a past calendar month since 2022-01")
     vintage = resume or stamp.strftime("v%Y%m%d_%H%M%S") + ("_cn" if detail else "")
@@ -108,7 +108,7 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
                 content = response.content
                 ref = writer.write(source_id=source, vintage=vintage, artifact_id=key, ext=ext, payload=content,
                              url=url, params=params, http_status=200, content_type=response.headers.get("content-type"),
-                             retrieved_at=datetime.now(timezone.utc).isoformat())
+                             retrieved_at=datetime.now(UTC).isoformat())
                 meta = ref.metadata.to_dict()
             manifest["sources"].append(dict(key=key, url=str(httpx.URL(url,params=params)),
                 retrieved=meta["retrieved_at"], http_status=200, sha256=meta["sha256"]))
@@ -155,6 +155,7 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
 
 def query_history(root, reporter, hs6, flow, partner=""):
     import re
+
     import duckdb
 
     pointer = root / "history" / "active.txt"

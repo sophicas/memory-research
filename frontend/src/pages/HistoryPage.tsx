@@ -11,54 +11,288 @@ type HistoryResponse = {
   sources?: { url: string; http_status?: number; retrieved?: string }[];
 };
 
-const REPORTERS = ["AT","BE","BG","CY","CZ","DE","DK","EE","ES","FI","FR","GR","HR","HU","IE","IT","LT","LU","LV","MT","NL","PL","PT","RO","SE","SI","SK"];
-const PRODUCTS = { "854232":"Integrated circuits · processors / memory", "852351":"Solid-state storage media", "847330":"Computer parts and accessories" };
-const names: Record<string,string> = { AT:"Austria",BE:"Belgium",BG:"Bulgaria",CY:"Cyprus",CZ:"Czechia",DE:"Germany",DK:"Denmark",EE:"Estonia",ES:"Spain",FI:"Finland",FR:"France",GR:"Greece",HR:"Croatia",HU:"Hungary",IE:"Ireland",IT:"Italy",LT:"Lithuania",LU:"Luxembourg",LV:"Latvia",MT:"Malta",NL:"Netherlands",PL:"Poland",PT:"Portugal",RO:"Romania",SE:"Sweden",SI:"Slovenia",SK:"Slovakia" };
+const REPORTERS = [
+  "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU",
+  "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
+];
+const PRODUCTS: Record<string, string> = {
+  "854232": "Memory ICs (DRAM / NAND / HBM)",
+  "852351": "Solid-State / Flash Storage (SSD)",
+  "847330": "Memory Modules & Parts (DIMMs)",
+};
+const NAMES: Record<string, string> = {
+  AT: "Austria", BE: "Belgium", BG: "Bulgaria", CY: "Cyprus", CZ: "Czechia",
+  DE: "Germany", DK: "Denmark", EE: "Estonia", ES: "Spain", FI: "Finland",
+  FR: "France", GR: "Greece", HR: "Croatia", HU: "Hungary", IE: "Ireland",
+  IT: "Italy", LT: "Lithuania", LU: "Luxembourg", LV: "Latvia", MT: "Malta",
+  NL: "Netherlands", PL: "Poland", PT: "Portugal", RO: "Romania", SE: "Sweden",
+  SI: "Slovenia", SK: "Slovakia",
+};
 
 export function HistoryPage() {
   const { chinese } = useI18n();
-  const tr = (en: string, zh: string) => chinese ? zh : en;
-  const [reporter,setReporter] = useState("NL");
-  const [hs6,setHs6] = useState("854232");
-  const [flow,setFlow] = useState("import");
-  const [partner,setPartner] = useState("");
-  const [data,setData] = useState<HistoryResponse | null>(null);
-  const [error,setError] = useState("");
+  const tr = (en: string, zh: string) => (chinese ? zh : en);
+  const [reporter, setReporter] = useState("NL");
+  const [hs6, setHs6] = useState("854232");
+  const [flow, setFlow] = useState("import");
+  const [partner, setPartner] = useState("");
+  const [data, setData] = useState<HistoryResponse | null>(null);
+  const [error, setError] = useState("");
+
   useEffect(() => {
-    const q = new URLSearchParams({reporter,hs6,flow});
-    if (partner) q.set("partner",partner);
-    fetch("/api/history?"+q).then(r => { if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }).then(setData).catch(e => setError(String(e)));
-  }, [reporter,hs6,flow,partner]);
-  const latest = data?.series?.[data.series.length-1];
-  const prior = data?.series?.[data.series.length-13];
+    setError("");
+    const q = new URLSearchParams({ reporter, hs6, flow });
+    if (partner) q.set("partner", partner);
+    fetch("/api/history?" + q)
+      .then((r) => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(setData)
+      .catch((e) => setError(String(e)));
+  }, [reporter, hs6, flow, partner]);
+
+  const latest = data?.series?.[data.series.length - 1];
+  const prior = data?.series?.[data.series.length - 13];
   const latestValue = latest?.[2] ?? null;
-  const yoy = latestValue != null && prior?.[2] != null ? (latestValue / (prior[2] as number) - 1) * 100 : null;
-  const chart = useMemo((): any => ({
-    tooltip: { trigger: "axis" }, grid:{left:58,right:20,top:24,bottom:42},
-    xAxis:{type:"category", data:(data?.series??[]).map(x=>x[0])}, yAxis:{type:"value",axisLabel:{formatter:(v:number)=>"$"+(v/1e6).toFixed(0)+"m"}},
-    series:[{type:"line", smooth:true, showSymbol:false, data:(data?.series??[]).map(x=>x[2]), lineStyle:{color:"#2251ff",width:2}, areaStyle:{color:"rgba(34,81,255,.10)"}}],
-  }),[data]);
-  const partnerRows = (data?.partners??[]).slice(0,12);
-  return <main className="mx-auto max-w-[1440px] px-5 py-8 lg:px-10">
-    <header className="mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-[#dde2e8] pb-5">
-      <div><p className="mb-2 text-[11px] font-semibold uppercase tracking-[.18em] text-[#2251ff]">{tr("Historical trade panel","历史贸易面板")}</p>
-        <h1 className="font-editorial text-3xl text-[#051c2c]">{tr("A longer memory of the semiconductor chain","半导体链的长期记忆")}</h1>
-        <p className="mt-2 max-w-3xl text-sm text-[#486581]">{tr("Monthly official Comext observations from 2017. Use the reporter as the anchor, then inspect every bilateral partner without treating Europe as a global proxy.","自 2017 年起的官方 Comext 月度观测。以报告国为锚点查看全部双边伙伴，不把欧洲当作全球代理。")}</p>
-      </div>
-      <span className="rounded-full border border-[#b8c7da] bg-white px-3 py-1 text-xs font-semibold text-[#486581]">{data?.data_label ?? "Loading"} · {data?.vintage ?? "—"}</span>
-    </header>
-    <section className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-      <label className="text-xs font-semibold uppercase tracking-wide text-[#64748b]">{tr("Reporter","报告国")}<select value={reporter} onChange={e=>setReporter(e.target.value)} className="mt-1 block w-full rounded border border-[#c2cbd6] bg-white p-2 text-sm normal-case text-[#132a42]">{REPORTERS.map(x=><option key={x} value={x}>{x} · {names[x]}</option>)}</select></label>
-      <label className="text-xs font-semibold uppercase tracking-wide text-[#64748b]">{tr("Product","产品")}<select value={hs6} onChange={e=>setHs6(e.target.value)} className="mt-1 block w-full rounded border border-[#c2cbd6] bg-white p-2 text-sm normal-case text-[#132a42]">{Object.entries(PRODUCTS).map(([x,n])=><option key={x} value={x}>{x} · {n}</option>)}</select></label>
-      <label className="text-xs font-semibold uppercase tracking-wide text-[#64748b]">{tr("Flow","方向")}<select value={flow} onChange={e=>setFlow(e.target.value)} className="mt-1 block w-full rounded border border-[#c2cbd6] bg-white p-2 text-sm normal-case text-[#132a42]"><option value="import">{tr("Imports","进口")}</option><option value="export">{tr("Exports","出口")}</option></select></label>
-      <label className="text-xs font-semibold uppercase tracking-wide text-[#64748b]">{tr("Partner filter","伙伴筛选")}<input value={partner} onChange={e=>setPartner(e.target.value.toUpperCase())} placeholder={tr("All partners","全部伙伴")} className="mt-1 block w-full rounded border border-[#c2cbd6] bg-white p-2 text-sm normal-case text-[#132a42]"/></label>
-    </section>
-    {error && <div className="mb-4 rounded border border-[#efb8b8] bg-[#fff6f6] p-3 text-sm text-[#b42318]">{error}</div>}
-    <section className="mb-5 grid gap-4 lg:grid-cols-[1.7fr_1fr]">
-      <div className="rounded-lg border border-[#dde2e8] bg-white p-4 shadow-[0_2px_12px_rgba(5,28,44,.04)]"><div className="mb-1 flex items-center justify-between"><h2 className="text-sm font-semibold text-[#132a42]">{tr("Monthly value","月度金额")}</h2><span className="text-xs text-[#64748b]">{data?.scope?.first_month} → {data?.scope?.last_month}</span></div><EChartBox option={chart} height={320}/></div>
-      <div className="rounded-lg border border-[#dde2e8] bg-white p-5"><p className="text-xs font-semibold uppercase tracking-wide text-[#64748b]">{tr("Latest signal","最新信号")}</p><p className="mt-2 text-3xl font-semibold tabular-nums text-[#051c2c]">{latestValue == null ? "—" : "$"+(latestValue/1e6).toFixed(1)+"m"}</p><p className="mt-1 text-sm text-[#486581]">{latest?.[0] ?? "—"} · {yoy == null ? tr("year-on-year unavailable","同比不可用") : (yoy>=0?"+":"")+yoy.toFixed(1)+"% "+tr("year on year","同比")}</p><div className="mt-6 border-t border-[#eef1f4] pt-4 text-xs leading-5 text-[#64748b]">{tr("Unit values use matched quantity observations only. Missing quantity remains a gap, never zero.","单位价值仅使用匹配数量观测。缺失数量保留为空，不填零。")}</div></div>
-    </section>
-    <section className="rounded-lg border border-[#dde2e8] bg-white p-5"><div className="mb-3 flex items-baseline justify-between"><h2 className="text-sm font-semibold text-[#132a42]">{tr("Partner ranking","伙伴排名")}</h2><span className="text-xs text-[#64748b]">{tr("Latest month and same month prior year","最新月份与上年同月")}</span></div><div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead className="border-b border-[#dde2e8] text-[11px] uppercase tracking-wide text-[#64748b]"><tr><th className="py-2">Partner</th><th className="py-2 text-right">Latest</th><th className="py-2 text-right">Prior year</th><th className="py-2 text-right">Change</th></tr></thead><tbody>{partnerRows.map(([p,a,b])=><tr key={p} className="border-b border-[#eef1f4]"><td className="py-2 font-medium text-[#132a42]">{p}</td><td className="py-2 text-right tabular-nums">{a == null ? "—" : "$"+(a/1e6).toFixed(1)+"m"}</td><td className="py-2 text-right tabular-nums text-[#64748b]">{b == null ? "—" : "$"+(b/1e6).toFixed(1)+"m"}</td><td className="py-2 text-right tabular-nums">{a != null && b ? ((a/b-1)*100).toFixed(1)+"%" : "—"}</td></tr>)}</tbody></table></div></section>
-    <p className="mt-4 text-xs text-[#64748b]">{tr("Source panel: Eurostat Comext ds-045409, paired VALUE_IN_EUROS and QUANTITY_IN_100KG. Coverage is separate from the promoted four-month Wave 1 snapshot.","来源面板：Eurostat Comext ds-045409，配对 VALUE_IN_EUROS 与 QUANTITY_IN_100KG。该覆盖与已推广的四个月 Wave 1 快照分开。")}</p>
-  </main>;
+  const yoy = latestValue != null && prior?.[2] != null && prior[2] !== 0
+    ? (latestValue / prior[2] - 1) * 100
+    : null;
+
+  const chart = useMemo(
+    () => ({
+      tooltip: {
+        trigger: "axis" as const,
+        backgroundColor: "#ffffff",
+        borderColor: "#c2cbd6",
+        textStyle: { color: "#051c2c", fontSize: 12 },
+      },
+      grid: { left: 60, right: 20, top: 20, bottom: 38 },
+      xAxis: {
+        type: "category" as const,
+        data: (data?.series ?? []).map((x) => x[0]),
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
+        axisLabel: { color: "#486581", fontSize: 11, hideOverlap: true },
+      },
+      yAxis: {
+        type: "value" as const,
+        splitLine: { lineStyle: { color: "#edf0f4" } },
+        axisLabel: {
+          color: "#486581",
+          fontSize: 11,
+          formatter: (v: number) => "$" + (v / 1e6).toFixed(0) + "m",
+        },
+      },
+      series: [
+        {
+          name: flow === "export" ? tr("Exports (USD)", "出口金额") : tr("Imports (USD)", "进口金额"),
+          type: "line" as const,
+          smooth: true,
+          showSymbol: false,
+          data: (data?.series ?? []).map((x) => x[2]),
+          lineStyle: { color: flow === "export" ? "#0f766e" : "#2251ff", width: 2 },
+          areaStyle: {
+            color: flow === "export" ? "rgba(15, 118, 110, 0.08)" : "rgba(34, 81, 255, 0.08)",
+          },
+        },
+      ],
+    }),
+    [data, flow, chinese]
+  );
+
+  const partnerRows = (data?.partners ?? []).slice(0, 15);
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#dde2e8] pb-4">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#486581]">
+            {tr("Historical Trade Panel", "历史贸易面板")}
+          </p>
+          <h1 className="mt-1 font-editorial text-2xl sm:text-[28px] text-[#051c2c] tracking-tight leading-tight">
+            {tr("Long-Horizon Memory Trade (2017–2026)", "半导体链长期贸易序列 (2017–2026)")}
+          </h1>
+          <p className="mt-1 text-xs text-[#52606d]">
+            {tr(
+              "Monthly official Eurostat Comext (DS-045409) observations across 27 reporting economies. Partner values are never summed into global proxies.",
+              "自 2017 年起的官方 Eurostat Comext 月度观测，覆盖 27 个报告经济体。"
+            )}
+          </p>
+        </div>
+        <span className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#334e68] code-mono">
+          {data?.data_label ?? "REAL_PARTIAL"} · {data?.vintage ?? "—"}
+        </span>
+      </header>
+
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-sm border border-[#dde2e8] bg-white p-4">
+        <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#486581]">
+          {tr("Reporter", "报告国")}
+          <select
+            value={reporter}
+            onChange={(e) => setReporter(e.target.value)}
+            className="mt-1 block w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-sm font-normal normal-case text-[#132a42]"
+          >
+            {REPORTERS.map((x) => (
+              <option key={x} value={x}>
+                {x} · {NAMES[x]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#486581]">
+          {tr("Product (HS6)", "产品分类")}
+          <select
+            value={hs6}
+            onChange={(e) => setHs6(e.target.value)}
+            className="mt-1 block w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-sm font-normal normal-case text-[#132a42]"
+          >
+            {Object.entries(PRODUCTS).map(([x, n]) => (
+              <option key={x} value={x}>
+                {x} · {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#486581]">
+          {tr("Flow", "流向")}
+          <select
+            value={flow}
+            onChange={(e) => setFlow(e.target.value)}
+            className="mt-1 block w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-sm font-normal normal-case text-[#132a42]"
+          >
+            <option value="import">{tr("Imports", "进口")}</option>
+            <option value="export">{tr("Exports", "出口")}</option>
+          </select>
+        </label>
+        <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#486581]">
+          {tr("Partner Filter", "伙伴筛选")}
+          <input
+            value={partner}
+            onChange={(e) => setPartner(e.target.value.toUpperCase())}
+            placeholder={tr("All partners (e.g. TW, KR)", "全部伙伴")}
+            className="mt-1 block w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-sm font-normal normal-case text-[#132a42]"
+          />
+        </label>
+      </section>
+
+      {error && (
+        <div className="rounded-sm border border-[#efb8b8] bg-[#fff6f6] px-4 py-3 text-xs text-[#b42318]">
+          {error}
+        </div>
+      )}
+
+      <section className="grid gap-4 lg:grid-cols-[1.8fr_1fr]">
+        <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
+          <div className="mb-2 flex items-baseline justify-between gap-2 border-b border-[#edf0f4] pb-2.5">
+            <h2 className="font-editorial text-base text-[#051c2c]">
+              {tr("Monthly Reported Value (USD)", "月度申报金额 (USD)")}
+            </h2>
+            <span className="text-[11px] text-[#52606d] code-mono">
+              {data?.scope?.first_month ?? "2017-01"} → {data?.scope?.last_month ?? "2026-10"}
+            </span>
+          </div>
+          <EChartBox option={chart} height={310} />
+        </div>
+
+        <div className="flex flex-col justify-between rounded-sm border border-[#dde2e8] bg-white p-5">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#486581]">
+              {tr("Latest Signal", "最新信号")}
+            </p>
+            <p className="mt-2 font-editorial text-3xl leading-none tabular-nums text-[#051c2c]">
+              {latestValue == null ? "—" : "$" + (latestValue / 1e6).toFixed(1) + "m"}
+            </p>
+            <p className="mt-2 text-xs text-[#486581]">
+              <span className="code-mono">{latest?.[0] ?? "—"}</span> ·{" "}
+              {yoy == null ? (
+                tr("YoY unavailable", "同比不可用")
+              ) : (
+                <span className={yoy >= 0 ? "font-semibold text-[#0f766e]" : "font-semibold text-[#b42318]"}>
+                  {yoy >= 0 ? "+" : ""}
+                  {yoy.toFixed(1)}% {tr("YoY", "同比")}
+                </span>
+              )}
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[#edf0f4] pt-4 text-xs">
+              <div>
+                <div className="text-[10px] uppercase tracking-wide text-[#52606d]">{tr("Reporters", "报告国")}</div>
+                <div className="mt-0.5 font-semibold text-[#051c2c] tabular-nums">
+                  {data?.scope?.reporter_count ?? 27}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wide text-[#52606d]">{tr("Months", "月数")}</div>
+                <div className="mt-0.5 font-semibold text-[#051c2c] tabular-nums">
+                  {data?.series?.length ?? 0}
+                </div>
+              </div>
+            </div>
+          </div>
+          <p className="mt-5 border-t border-[#edf0f4] pt-3 text-[11px] leading-relaxed text-[#52606d]">
+            {tr(
+              "Unit values use matched quantity observations only. Missing quantity remains blank, never zero.",
+              "单位价值仅使用匹配数量观测。缺失数量保留为空，不填零。"
+            )}
+          </p>
+        </div>
+      </section>
+
+      <section className="rounded-sm border border-[#dde2e8] bg-white">
+        <div className="flex items-baseline justify-between gap-2 border-b border-[#dde2e8] px-5 py-3.5">
+          <h2 className="font-editorial text-base text-[#051c2c]">
+            {tr("Top Bilateral Partners", "主要双边伙伴")}
+          </h2>
+          <span className="text-[11px] text-[#52606d]">
+            {tr("Latest month vs. same month prior year", "最新月份与上年同月")}
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[540px] text-left text-xs">
+            <thead className="border-b border-[#dde2e8] bg-[#f7f8fa] text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
+              <tr>
+                <th className="px-5 py-2.5">{tr("Partner", "伙伴")}</th>
+                <th className="px-5 py-2.5 text-right">{tr("Latest (USD)", "最新月份")}</th>
+                <th className="px-5 py-2.5 text-right">{tr("Prior Year (USD)", "上年同月")}</th>
+                <th className="px-5 py-2.5 text-right">{tr("YoY Change", "同比变化")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#edf0f4]">
+              {partnerRows.map(([p, a, b]) => {
+                const chg = a != null && b ? (a / b - 1) * 100 : null;
+                return (
+                  <tr key={p} className="hover:bg-[#f7f8fa]">
+                    <td className="px-5 py-2.5 font-medium text-[#132a42] code-mono">{p}</td>
+                    <td className="px-5 py-2.5 text-right tabular-nums text-[#051c2c]">
+                      {a == null ? "—" : "$" + (a / 1e6).toFixed(1) + "m"}
+                    </td>
+                    <td className="px-5 py-2.5 text-right tabular-nums text-[#52606d]">
+                      {b == null ? "—" : "$" + (b / 1e6).toFixed(1) + "m"}
+                    </td>
+                    <td
+                      className={`px-5 py-2.5 text-right tabular-nums font-medium ${
+                        chg == null
+                          ? "text-[#52606d]"
+                          : chg >= 0
+                          ? "text-[#0f766e]"
+                          : "text-[#b42318]"
+                      }`}
+                    >
+                      {chg == null ? "—" : (chg >= 0 ? "+" : "") + chg.toFixed(1) + "%"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <p className="text-[11px] text-[#52606d]">
+        {tr(
+          "Source: Eurostat Comext ds-045409, paired VALUE_IN_EUROS & QUANTITY_IN_100KG converted with ECB EUR/USD FX. Separate from the active 4-month Wave 1 overview snapshot.",
+          "来源：Eurostat Comext ds-045409，配对金额与数量观测。与四个月 Wave 1 概览快照独立。"
+        )}
+      </p>
+    </div>
+  );
 }

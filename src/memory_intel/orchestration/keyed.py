@@ -1,6 +1,6 @@
 """Credential-dependent trade candidates. No automatic promotion of raw pulls."""
+from datetime import UTC, datetime
 from pathlib import Path
-from datetime import datetime, timezone
 
 import httpx
 
@@ -20,7 +20,7 @@ def pull_trade(month, product, env_file: Path, data_dir: Path, japan_table=None)
     requests = candidate_requests(month, product, japan_table)
     registry = build_default_registry()
     writer = RawArtifactWriter(data_dir / "raw")
-    vintage = datetime.now(timezone.utc).strftime("v%Y%m%d_%H%M%S")
+    vintage = datetime.now(UTC).strftime("v%Y%m%d_%H%M%S")
     status = {}
     for source, key in KEYS.items():
         if not (env.get(key) or "").strip():

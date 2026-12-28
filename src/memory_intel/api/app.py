@@ -382,7 +382,7 @@ def _build_briefing_sections(
             "highlights": [
                 f"Observed rows: {len(rows)}",
                 f"Latest period: {kpis['latest_period'] or 'N/A'}",
-                f"Stale threshold: > 15 days past expected release lag",
+                "Stale threshold: > 15 days past expected release lag",
             ],
         },
         {
@@ -710,7 +710,7 @@ def create_app(
 
         cfg_app = catalog.load_app_config() if hasattr(catalog, "load_app_config") else {}
         mirror_threshold = float(
-            ((cfg_app.get("validation_thresholds") or {}).get("mirror_discrepancy_pct", 10.0))
+            (cfg_app.get("validation_thresholds") or {}).get("mirror_discrepancy_pct", 10.0)
         )
         shared_summary = compute_trade_summary(
             rows,
@@ -1107,6 +1107,7 @@ def create_app(
     @app.get("/api/overview")
     def api_overview(hs6: str = Query(default="", pattern="^(854232|852351|847330|core)?$")) -> dict[str, Any]:
         from dataclasses import replace
+
         from memory_intel.derived.metrics import resolve_disjoint_rows
 
         bundle = snapshot_reader.load_active()

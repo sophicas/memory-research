@@ -8,9 +8,9 @@ Implements docs/04_formula_catalog.md (formula_version 0.1.0) with strict guards
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import math
 from typing import Any
 
 from memory_intel.core.constants import (

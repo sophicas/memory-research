@@ -57,8 +57,8 @@ def test_missing_wave2_keys_do_not_pull(tmp_path):
 
 
 def test_financial_fields_are_period_and_currency_specific():
-    from memory_intel.orchestration.filings import parse_dart
     from memory_intel.orchestration.context import parse_sec
+    from memory_intel.orchestration.filings import parse_dart
     rows = parse_dart({"status": "000", "list": [
         dict(account_id="ifrs-full_Revenue", sj_div="IS", currency="KRW", thstrm_amount="1,234", rcept_no="ref")
     ]}, "2025", "fixture")

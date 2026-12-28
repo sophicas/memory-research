@@ -10,7 +10,6 @@ from memory_intel.orchestration.pipeline import (
     build_demo_snapshot,
     is_source_stale,
 )
-
 from memory_intel.orchestration.wave1 import (
     WAVE1_ALLOWLIST,
     build_wave1_snapshot,

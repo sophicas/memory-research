@@ -18,7 +18,6 @@ from memory_intel.normalization.source_mappers import (
     map_sg_records,
 )
 
-
 # ---------------------------------------------------------------------------
 # A05 — Pagination metadata & loop protection
 # ---------------------------------------------------------------------------

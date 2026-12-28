@@ -9,13 +9,14 @@ artifact and is not part of the active snapshot.
 
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import re
 import time
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import pandas as pd
 import requests
