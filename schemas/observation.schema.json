@@ -158,7 +158,7 @@
     },
     "quantity_1_unit": {
       "type": ["string", "null"],
-      "enum": ["kg", "units", "pieces", "pairs", "unknown", null]
+      "enum": ["kg", "100kg", "units", "pieces", "pairs", "unknown", null]
     },
     "quantity_2": {
       "type": ["number", "null"],

@@ -14,7 +14,11 @@ if str(SRC_DIR) not in sys.path:
 
 from memory_intel.audit import AuditLog, DeletionLog  # noqa: E402
 from memory_intel.backups import BackupManager  # noqa: E402
-from memory_intel.orchestration import RefreshOrchestrator, build_demo_snapshot  # noqa: E402
+from memory_intel.orchestration import (  # noqa: E402
+    RefreshOrchestrator,
+    build_demo_snapshot,
+    build_wave1_snapshot,
+)
 from memory_intel.snapshots import SnapshotBuilder  # noqa: E402
 
 
@@ -66,6 +70,35 @@ def _cmd_build_demo_snapshot(args: argparse.Namespace) -> int:
     )
     print(json.dumps(job.to_dict(), indent=2))
     return 0 if job.status == "succeeded" else 1
+
+
+def _split_csv(value: str | None) -> list[str]:
+    if not value:
+        return []
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
+def _cmd_build_wave1_snapshot(args: argparse.Namespace) -> int:
+    from memory_intel.ingestion.errors import GateNotApprovedError
+
+    try:
+        result = build_wave1_snapshot(
+            allow_wave1_keyless=bool(args.allow_wave1_keyless),
+            data_dir=args.data_dir,
+            backups_dir=args.backups_dir,
+            periods=_split_csv(args.periods) or ("2025-11",),
+            products=_split_csv(args.products) or ("854232", "852351"),
+            eurostat_reporters=_split_csv(args.eurostat_reporters) or ("EU27_2020",),
+            singstat_time_filter=args.singstat_time_filter,
+            singstat_max_pages=args.singstat_max_pages,
+            promote=bool(args.promote),
+            actor="cli",
+        )
+    except GateNotApprovedError as exc:
+        print(json.dumps({"status": "refused", "error": str(exc)}, indent=2), file=sys.stderr)
+        return 2
+    print(json.dumps(result.to_dict(), indent=2))
+    return 0 if result.status in {"succeeded", "partial"} else 1
 
 
 def _cmd_refresh(args: argparse.Namespace) -> int:
@@ -261,6 +294,37 @@ def build_parser() -> argparse.ArgumentParser:
     p_demo.add_argument("--backups-dir", default=str(REPO_ROOT / "backups"))
     p_demo.add_argument("--fixtures-dir", default=str(REPO_ROOT / "tests" / "fixtures"))
     p_demo.set_defaults(func=_cmd_build_demo_snapshot)
+
+    p_w1 = sub.add_parser(
+        "build-wave1-snapshot",
+        help="Ingest bounded keyless Wave 1 sources (ECB non-TWD, Eurostat, SingStat) into a REAL_PARTIAL snapshot",
+    )
+    p_w1.add_argument(
+        "--allow-wave1-keyless",
+        action="store_true",
+        help="Explicit opt-in for the 3 verified keyless Wave 1 sources (keeps config/app.yaml Gate 1 closed)",
+    )
+    p_w1.add_argument("--data-dir", default=str(REPO_ROOT / "data"))
+    p_w1.add_argument("--backups-dir", default=str(REPO_ROOT / "backups"))
+    p_w1.add_argument("--periods", default="2025-11", help="Comma-separated YYYY-MM periods")
+    p_w1.add_argument("--products", default="854232,852351", help="Comma-separated HS6 product codes")
+    p_w1.add_argument(
+        "--eurostat-reporters",
+        default="EU27_2020",
+        help="Comma-separated Eurostat reporter codes (kept separate, never summed)",
+    )
+    p_w1.add_argument(
+        "--singstat-time-filter",
+        default=None,
+        help="Optional explicit SingStat timeFilter (e.g., '2025 Nov'); defaults to converted --periods",
+    )
+    p_w1.add_argument("--singstat-max-pages", type=int, default=5)
+    p_w1.add_argument(
+        "--promote",
+        action="store_true",
+        help="Promote the resulting REAL_PARTIAL snapshot as last_good (with pre-promote zip backup)",
+    )
+    p_w1.set_defaults(func=_cmd_build_wave1_snapshot)
 
     p_ref = sub.add_parser("refresh", help="Run the 13-step refresh orchestrator")
     p_ref.add_argument(

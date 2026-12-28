@@ -21,7 +21,7 @@ from memory_intel.storage.duckdb_backend import DuckDBStorageBackend
 MANIFEST_FILENAME = "snapshot_manifest.json"
 LAST_GOOD_POINTER_FILE = "last_good.pointer"
 _SNAPSHOT_ID_RE = re.compile(r"^snap_[0-9]{8}_[0-9]{6}(?:_[a-z0-9]+)?$")
-_VALID_DATA_LABELS = frozenset({"SYNTHETIC", "OBSERVED", "MIXED"})
+_VALID_DATA_LABELS = frozenset({"SYNTHETIC", "OBSERVED", "REAL_PARTIAL", "MIXED"})
 
 
 class SnapshotError(ValueError):
@@ -172,8 +172,8 @@ class SnapshotBuilder:
             raise SnapshotError(
                 f"Invalid data_label {data_label!r}; expected one of {sorted(_VALID_DATA_LABELS)}"
             )
-        if is_synthetic and data_label == "OBSERVED":
-            raise SnapshotError("Synthetic snapshots must not be labeled 'OBSERVED'")
+        if is_synthetic and data_label in {"OBSERVED", "REAL_PARTIAL"}:
+            raise SnapshotError(f"Synthetic snapshots must not be labeled {data_label!r}")
 
         snap_id = snapshot_id or generate_snapshot_id(suffix=uuid.uuid4().hex[:6])
         self._validate_snapshot_id(snap_id)
