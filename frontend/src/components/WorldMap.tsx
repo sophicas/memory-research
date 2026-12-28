@@ -27,6 +27,7 @@ interface NonMappableEntry {
 
 interface WorldMapProps {
   values: CountryMapValue[];
+  partnerValues?: CountryMapValue[];
   nonMappable: NonMappableEntry[];
 }
 
@@ -61,12 +62,23 @@ function prepareGeoJson(raw: Record<string, unknown>): Record<string, unknown> {
   return { ...raw, features: normalized };
 }
 
-export function WorldMap({ values, nonMappable }: WorldMapProps) {
+export function WorldMap({ values, partnerValues = [], nonMappable }: WorldMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const [viewMode, setViewMode] = useState<"map" | "table">("map");
+  const [perspective, setPerspective] = useState<"reporter" | "partner">(() =>
+    values.length === 0 && partnerValues.length > 0 ? "partner" : "reporter"
+  );
   const [geoReady, setGeoReady] = useState(registeredMap);
   const [geoError, setGeoError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (values.length === 0 && partnerValues.length > 0) {
+      setPerspective("partner");
+    }
+  }, [values.length, partnerValues.length]);
+
+  const activeValues = perspective === "partner" ? partnerValues : values;
 
   useEffect(() => {
     if (registeredMap) {
@@ -96,23 +108,23 @@ export function WorldMap({ values, nonMappable }: WorldMapProps) {
 
   const valueByAdm0 = useMemo(() => {
     const map = new Map<string, CountryMapValue>();
-    for (const v of values) {
+    for (const v of activeValues) {
       map.set(v.adm0_a3.toUpperCase(), v);
     }
     return map;
-  }, [values]);
+  }, [activeValues]);
 
   const maxVal = useMemo(() => {
     let m = 0;
-    for (const v of values) m = Math.max(m, v.total_usd);
+    for (const v of activeValues) m = Math.max(m, v.total_usd);
     return m || 1;
-  }, [values]);
+  }, [activeValues]);
 
   const renderChart = (zoom = 1.15) => {
     const chart = chartRef.current;
     if (!chart || !geoReady) return;
 
-    const seriesData = values.map((v) => ({
+    const seriesData = activeValues.map((v) => ({
       name: v.adm0_a3.toUpperCase(),
       value: v.total_usd,
       displayName: v.name,
@@ -121,6 +133,7 @@ export function WorldMap({ values, nonMappable }: WorldMapProps) {
       obsCount: v.obs_count,
     }));
 
+    const isPartner = perspective === "partner";
     chart.setOption(
       {
         backgroundColor: "#ffffff",
@@ -135,14 +148,14 @@ export function WorldMap({ values, nonMappable }: WorldMapProps) {
             const p = params as { name: string };
             const hit = valueByAdm0.get(String(p.name).toUpperCase());
             if (!hit) {
-              return `<div style="font-family:monospace;color:#486581"><strong>${p.name}</strong></div><div style="color:#64748b">No observed reporter rows in active snapshot</div>`;
+              return `<div style="font-family:monospace;color:#486581"><strong>${p.name}</strong></div><div style="color:#64748b">No observed ${isPartner ? "partner" : "reporter"} rows in active snapshot</div>`;
             }
             return [
               `<div style="font-family:Georgia,serif;font-size:13px"><strong>${hit.name}</strong> <span style="font-family:monospace;color:#64748b;font-size:11px">(${hit.adm0_a3})</span></div>`,
               `<div style="margin-top:4px;border-top:1px solid #edf0f4;padding-top:4px">Total: <strong>${fmtUsd(hit.total_usd)}</strong></div>`,
-              `<div style="color:#0f766e">Exports: ${fmtUsd(hit.export_usd)}</div>`,
-              `<div style="color:#334e68">Imports: ${fmtUsd(hit.import_usd)}</div>`,
-              `<div style="color:#64748b;font-size:11px;margin-top:3px">Rows: ${hit.obs_count} (reporter) • Joined on ADM0_A3</div>`,
+              `<div style="color:#0f766e">${isPartner ? "Exports to partner" : "Exports"}: ${fmtUsd(hit.export_usd)}</div>`,
+              `<div style="color:#334e68">${isPartner ? "Imports from partner" : "Imports"}: ${fmtUsd(hit.import_usd)}</div>`,
+              `<div style="color:#64748b;font-size:11px;margin-top:3px">Rows: ${hit.obs_count} (${isPartner ? "partner view" : "reporter view"}) • Joined on ADM0_A3</div>`,
             ].join("");
           },
         },
@@ -157,16 +170,16 @@ export function WorldMap({ values, nonMappable }: WorldMapProps) {
             color: ["#eef2f6", "#829ab1", "#334e68", "#051c2c"],
           },
           calculable: false,
-          show: true,
+          show: activeValues.length > 0,
         },
         series: [
           {
-            name: "Reporter Trade Value",
+            name: isPartner ? "Partner Trade Value" : "Reporter Trade Value",
             type: "map",
             map: MAP_NAME,
             roam: true,
             zoom,
-            center: [30, 22],
+            center: [15, 20],
             selectedMode: false,
             itemStyle: {
               areaColor: "#eef2f6",
@@ -200,7 +213,7 @@ export function WorldMap({ values, nonMappable }: WorldMapProps) {
       chartRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, geoReady, values]);
+  }, [viewMode, geoReady, activeValues, perspective]);
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-4 gap-5">
@@ -212,10 +225,38 @@ export function WorldMap({ values, nonMappable }: WorldMapProps) {
               Reported Trade Value by Economy
             </h2>
             <p className="text-[11px] text-[#64748b] mt-0.5">
-              Direct flows (exports + imports) aggregated by reporter polygon — Natural Earth 1:50m
+              {perspective === "partner"
+                ? `Bilateral partner economies (${activeValues.length} mapped) reported by active aggregate reporter — Natural Earth 1:50m`
+                : "Direct flows (exports + imports) aggregated by reporter polygon — Natural Earth 1:50m"}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {partnerValues.length > 0 && (
+              <div className="inline-flex rounded-sm border border-[#dde2e8] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setPerspective("reporter")}
+                  className={`px-2.5 py-1 text-xs font-medium ${
+                    perspective === "reporter"
+                      ? "bg-[#334e68] text-white"
+                      : "bg-white text-[#486581] hover:text-[#051c2c]"
+                  }`}
+                >
+                  Reporter ({values.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPerspective("partner")}
+                  className={`px-2.5 py-1 text-xs font-medium ${
+                    perspective === "partner"
+                      ? "bg-[#334e68] text-white"
+                      : "bg-white text-[#486581] hover:text-[#051c2c]"
+                  }`}
+                >
+                  Partner ({partnerValues.length})
+                </button>
+              </div>
+            )}
             {viewMode === "map" && (
               <button
                 type="button"
@@ -255,6 +296,12 @@ export function WorldMap({ values, nonMappable }: WorldMapProps) {
           </div>
         </div>
 
+        {perspective === "partner" && values.length === 0 && (
+          <div className="px-5 py-2 bg-[#f1f4f8] border-b border-[#dde2e8] text-[11px] text-[#334e68]">
+            Aggregate reporter has no single country polygon. Displaying bilateral partner economies reported by the active snapshot — joined strictly on <span className="code-mono">ADM0_A3</span>.
+          </div>
+        )}
+
         {viewMode === "map" ? (
           <div className="relative h-[380px] sm:h-[420px] bg-white">
             {geoError && (
@@ -283,14 +330,14 @@ export function WorldMap({ values, nonMappable }: WorldMapProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#edf0f4]">
-                {values.length === 0 ? (
+                {activeValues.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-6 text-center text-[#64748b]">
                       No mappable country values in active snapshot.
                     </td>
                   </tr>
                 ) : (
-                  values.map((row) => (
+                  activeValues.map((row) => (
                     <tr key={row.adm0_a3} className="hover:bg-[#f7f8fa]">
                       <td className="px-4 py-2 font-medium text-[#051c2c]">{row.name}</td>
                       <td className="px-4 py-2 code-mono text-[#64748b]">{row.adm0_a3}</td>

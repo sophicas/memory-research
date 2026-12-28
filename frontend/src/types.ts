@@ -107,6 +107,15 @@ export interface OverviewResponse {
     total_usd: number;
     obs_count: number;
   }>;
+  partner_map_values?: Array<{
+    adm0_a3: string;
+    name: string;
+    entity_id: string;
+    export_usd: number;
+    import_usd: number;
+    total_usd: number;
+    obs_count: number;
+  }>;
   map_join_spec: {
     primary_key: string;
     fallback_key: string;

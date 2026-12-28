@@ -269,7 +269,11 @@ export function OverviewPage() {
       </div>
 
       {/* Dominant Natural Earth 1:50m Map + Non-Mappable Side Rail */}
-      <WorldMap values={data.country_map_values} nonMappable={data.non_mappable_rail} />
+      <WorldMap
+        values={data.country_map_values}
+        partnerValues={data.partner_map_values}
+        nonMappable={data.non_mappable_rail}
+      />
 
       {/* Monthly Trend + Corridors + Alerts */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">

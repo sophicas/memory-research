@@ -29,7 +29,32 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 
 _JOB_ID_RE = re.compile(r"^job_[a-zA-Z0-9_-]{4,64}$")
-_NON_MAPPABLE_ENTITIES = frozenset({"WLD", "AREAS_NES", "CONFIDENTIAL", "UNKNOWN", "0", "899"})
+_NON_MAPPABLE_ENTITIES = frozenset(
+    {
+        "WLD",
+        "WORLD",
+        "TOTAL",
+        "AREAS_NES",
+        "CONFIDENTIAL",
+        "UNKNOWN",
+        "0",
+        "899",
+        "EU",
+        "EU27",
+        "EU27_2020",
+        "EXT_EU",
+        "INT_EU",
+        "EXT_EU27_2020",
+        "INT_EU27_2020",
+        "QP",
+        "QS",
+        "QV",
+        "QW",
+        "XC",
+        "XL",
+        "XS",
+    }
+)
 _LOCALHOST_ORIGINS = [
     "http://127.0.0.1:8000",
     "http://localhost:8000",
@@ -100,6 +125,7 @@ def _entity_iso3_map(geography: dict[str, Any]) -> dict[str, dict[str, Any]]:
     lookup: dict[str, dict[str, Any]] = {}
     for ent in geography.get("entities") or []:
         eid = str(ent.get("entity_id") or "").strip().upper()
+        iso2 = str(ent.get("iso2") or "").strip().upper()
         iso3 = ent.get("iso3")
         m49 = ent.get("m49")
         info = {
@@ -114,9 +140,34 @@ def _entity_iso3_map(geography: dict[str, Any]) -> dict[str, dict[str, Any]]:
             lookup[eid] = info
         if iso3:
             lookup[str(iso3).strip().upper()] = info
+        if iso2 and len(iso2) == 2:
+            lookup.setdefault(iso2, info)
         if m49:
             lookup[str(m49).strip()] = info
     return lookup
+
+
+def _load_geojson_iso2_to_adm0(geojson_path: Path) -> dict[str, dict[str, Any]]:
+    """Build fallback ISO-2 -> Natural Earth ADM0_A3 metadata map for partner codes missing from entities.yaml."""
+    out: dict[str, dict[str, Any]] = {}
+    if not geojson_path.is_file():
+        return out
+    try:
+        gj = json.loads(geojson_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return out
+    for feat in gj.get("features") or []:
+        props = feat.get("properties") or {}
+        adm0 = str(props.get("ADM0_A3") or props.get("ISO_A3_EH") or "").strip().upper()
+        if not adm0 or adm0 == "-99":
+            continue
+        display = str(props.get("NAME_EN") or props.get("NAME") or adm0).strip()
+        info = {"entity_id": adm0, "name_en": display, "iso3": adm0, "mappable": True}
+        for key in ("ISO_A2_EH", "ISO_A2"):
+            code2 = str(props.get(key) or "").strip().upper()
+            if code2 and len(code2) == 2 and code2 != "-99" and code2 not in out:
+                out[code2] = info
+    return out
 
 
 def _numeric_usd(row: dict[str, Any]) -> float | None:
@@ -667,6 +718,8 @@ def create_app(
         import_usd = 0.0
         reporters_val.clear()
         partners_val.clear()
+        geo_iso2_fallback = _load_geojson_iso2_to_adm0(geojson_path)
+        partner_map: dict[str, dict[str, Any]] = {}
         country_map.clear()
         monthly_trend.clear()
         corridors.clear()
@@ -700,6 +753,31 @@ def create_app(
                     reporters_val[rep_name] += val
                     if not _is_non_mappable(row):
                         partners_val[par_name] += val
+                        par_info = (
+                            iso_lookup.get(str(row.get("partner_entity_id") or "").upper())
+                            or iso_lookup.get(par_code.upper())
+                            or geo_iso2_fallback.get(par_code.upper())
+                        )
+                        if par_info and par_info.get("mappable") and par_info.get("iso3"):
+                            p_iso3 = str(par_info["iso3"]).upper()
+                            p_entry = partner_map.setdefault(
+                                p_iso3,
+                                {
+                                    "adm0_a3": p_iso3,
+                                    "name": par_info["name_en"],
+                                    "entity_id": par_info["entity_id"],
+                                    "export_usd": 0.0,
+                                    "import_usd": 0.0,
+                                    "total_usd": 0.0,
+                                    "obs_count": 0,
+                                },
+                            )
+                            p_entry["total_usd"] += val
+                            if flow == "export":
+                                p_entry["export_usd"] += val
+                            elif flow == "import":
+                                p_entry["import_usd"] += val
+                            p_entry["obs_count"] += 1
                     rep_info = (
                         iso_lookup.get(str(row.get("reporter_entity_id") or "").upper())
                         or iso_lookup.get(rep_code.upper())
@@ -849,6 +927,9 @@ def create_app(
             "top_corridors": top_corridors,
             "country_map_values": sorted(
                 country_map.values(), key=lambda x: x["total_usd"], reverse=True
+            ),
+            "partner_map_values": sorted(
+                partner_map.values(), key=lambda x: x["total_usd"], reverse=True
             ),
             "map_join_spec": {
                 "primary_key": "ADM0_A3",
