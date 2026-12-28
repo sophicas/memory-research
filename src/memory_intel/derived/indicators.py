@@ -63,38 +63,110 @@ def sym_pct_diff(value_a: float | None, value_b: float | None) -> float | None:
 
 
 def _build_fx_index(fx_rates: Sequence[Mapping[str, Any]]) -> dict[tuple[str, str], dict[str, Any]]:
-    """Index FX rates by ``(CURRENCY, PERIOD_KEY)``, preferring ECB over BIS."""
+    """Index FX rates by ``(CURRENCY, PERIOD_KEY)``, preferring ECB over BIS (M06).
+
+    Accepts both:
+    - Normalized rows carrying ``usd_per_native > 0``.
+    - Source-shaped EUR-pivoted rows (e.g., ``ECBFxAdapter``) carrying
+      ``base_currency == 'EUR'``, ``quote_unit == 'currency_per_eur'``, and ``rate > 0``.
+      Aligned strictly by ``(fx_source, frequency, period_key, rate_basis)``:
+      ``usd_per_native = (USD/EUR) / (native/EUR)``.
+    """
     precedence = {src: idx for idx, src in enumerate(FX_SOURCE_PRECEDENCE)}
     index: dict[tuple[str, str], dict[str, Any]] = {}
-    for row in fx_rates:
-        currency = str(row.get("currency") or "").strip().upper()
-        period_key = str(row.get("period_key") or "").strip()
-        rate = row.get("usd_per_native")
-        src = str(row.get("fx_source") or "").strip().upper()
-        if not currency or not period_key or rate is None or float(rate) <= 0:
-            continue
-        key = (currency, period_key)
-        candidate = {
-            "currency": currency,
-            "period_key": period_key,
-            "usd_per_native": float(rate),
-            "fx_source": src,
-            "publication_date": row.get("publication_date"),
-        }
+
+    def _consider(candidate: dict[str, Any]) -> None:
+        key = (candidate["currency"], candidate["period_key"])
         existing = index.get(key)
         if existing is None:
             index[key] = candidate
-        else:
-            existing_rank = precedence.get(existing["fx_source"], 99)
-            cand_rank = precedence.get(candidate["fx_source"], 99)
-            if cand_rank < existing_rank:
+            return
+        existing_rank = precedence.get(existing["fx_source"], 99)
+        cand_rank = precedence.get(candidate["fx_source"], 99)
+        if cand_rank < existing_rank:
+            index[key] = candidate
+        elif cand_rank == existing_rank:
+            if str(candidate.get("publication_date") or "") > str(
+                existing.get("publication_date") or ""
+            ):
                 index[key] = candidate
-            elif cand_rank == existing_rank:
-                # Recency tie-breaker when same source appears twice.
-                if str(candidate.get("publication_date") or "") > str(
-                    existing.get("publication_date") or ""
-                ):
-                    index[key] = candidate
+
+    eur_pivots: dict[tuple[str, str, str, str], dict[str, dict[str, Any]]] = {}
+
+    for row in fx_rates:
+        currency = str(row.get("currency") or "").strip().upper()
+        period_key = str(row.get("period_key") or row.get("period") or "").strip()
+        src = str(row.get("fx_source") or row.get("source_id") or "").strip().upper()
+        direct_rate = row.get("usd_per_native")
+        if direct_rate is not None:
+            try:
+                rate_f = float(direct_rate)
+            except (TypeError, ValueError):
+                continue
+            if not currency or not period_key or rate_f <= 0:
+                continue
+            _consider(
+                {
+                    "currency": currency,
+                    "period_key": period_key,
+                    "usd_per_native": rate_f,
+                    "fx_source": src,
+                    "publication_date": row.get("publication_date"),
+                    "rate_basis": str(row.get("rate_basis") or "direct_usd_per_native"),
+                }
+            )
+            continue
+
+        base_ccy = str(row.get("base_currency") or "").strip().upper()
+        quote_unit = str(row.get("quote_unit") or "").strip().lower()
+        raw_rate = row.get("rate")
+        if base_ccy == "EUR" and quote_unit == "currency_per_eur" and raw_rate is not None:
+            try:
+                rate_f = float(raw_rate)
+            except (TypeError, ValueError):
+                continue
+            if not currency or not period_key or rate_f <= 0:
+                continue
+            freq = str(row.get("frequency") or row.get("freq") or "M").strip().upper()
+            rate_basis = str(row.get("rate_basis") or "period_average").strip().lower()
+            bucket = eur_pivots.setdefault((src, freq, period_key, rate_basis), {})
+            bucket[currency] = {
+                "rate": rate_f,
+                "publication_date": row.get("publication_date"),
+            }
+
+    for (src, _freq, period_key, rate_basis), quotes in eur_pivots.items():
+        usd_entry = quotes.get("USD")
+        if usd_entry is None or usd_entry["rate"] <= 0:
+            continue
+        usd_per_eur = usd_entry["rate"]
+        # Record EUR itself as USD/EUR
+        _consider(
+            {
+                "currency": "EUR",
+                "period_key": period_key,
+                "usd_per_native": usd_per_eur,
+                "fx_source": src,
+                "publication_date": usd_entry.get("publication_date"),
+                "rate_basis": f"{rate_basis}:eur_direct",
+            }
+        )
+        for cur, cur_entry in quotes.items():
+            if cur in {"USD", "EUR"}:
+                continue
+            native_per_eur = cur_entry["rate"]
+            if native_per_eur <= 0:
+                continue
+            _consider(
+                {
+                    "currency": cur,
+                    "period_key": period_key,
+                    "usd_per_native": usd_per_eur / native_per_eur,
+                    "fx_source": src,
+                    "publication_date": cur_entry.get("publication_date") or usd_entry.get("publication_date"),
+                    "rate_basis": f"{rate_basis}:ratio_of_eur_quotes",
+                }
+            )
     return index
 
 
@@ -264,11 +336,50 @@ def _prev_year_period(period_key: str) -> str | None:
     return None
 
 
+def _series_identity(row: Mapping[str, Any]) -> tuple[str, ...]:
+    """Full comparable time-series identity key (M05)."""
+    return (
+        str(row.get("reporter_entity_id") or row.get("reporter_code_native") or ""),
+        str(row.get("partner_entity_id") or row.get("partner_code_native") or ""),
+        str(row.get("product_code_native") or row.get("harmonised_product_id") or ""),
+        str(row.get("classification_revision") or ""),
+        str(row.get("flow_code") or ""),
+        str(row.get("re_export_indicator") or ""),
+        str(row.get("valuation_basis") or row.get("incoterm_basis") or ""),
+        str(row.get("frequency") or ""),
+        str(row.get("source_id") or ""),
+    )
+
+
+def _index_single_series_periods(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    allowed_freqs: set[str],
+) -> tuple[dict[tuple[tuple[str, ...], str], Mapping[str, Any]], set[tuple[tuple[str, ...], str]]]:
+    """Index rows by ``(series_identity, period_key)`` while flagging unresolved duplicates (M05)."""
+    by_key: dict[tuple[tuple[str, ...], str], Mapping[str, Any]] = {}
+    duplicates: set[tuple[tuple[str, ...], str]] = set()
+    for row in rows:
+        freq = str(row.get("frequency") or "").strip().upper()
+        if freq not in allowed_freqs:
+            continue
+        period = str(row.get("period_key") or "").strip()
+        if not period:
+            continue
+        key = (_series_identity(row), period)
+        if key in by_key:
+            duplicates.add(key)
+        else:
+            by_key[key] = row
+    return by_key, duplicates
+
+
 def _is_eligible_for_metric(row: Mapping[str, Any]) -> bool:
     status = str(row.get("quality_status") or "")
     if status not in OBSERVED_NUMERIC_STATUSES:
         return False
-    if row.get("is_complete_period") is False:
+    # M05: require proven completeness (True); unknown (None) or False are suppressed.
+    if row.get("is_complete_period") is not True:
         return False
     return row.get("canonical_usd_value") is not None
 
@@ -281,29 +392,36 @@ def compute_net_trade(exports_usd: float | None, imports_usd: float | None) -> f
 
 
 def compute_mom(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Compute MoM delta and % for monthly observations within identical series.
+    """Compute MoM delta and % within identical comparable series (M05).
 
-    Suppresses across classification breaks, non-adjacent months, incomplete periods,
-    or zero/missing denominators.
+    Suppresses across classification breaks, series mismatches, duplicate periods,
+    non-adjacent months, unknown/incomplete periods, or zero/missing denominators.
     """
-    by_period: dict[tuple[str, str], Mapping[str, Any]] = {}
-    for row in rows:
-        if str(row.get("frequency") or "") != "M":
-            continue
-        key = (str(row.get("classification_revision") or ""), str(row.get("period_key") or ""))
-        by_period[key] = row
-
+    by_key, duplicates = _index_single_series_periods(rows, allowed_freqs={"M"})
     results: list[dict[str, Any]] = []
-    for (rev, period), row in sorted(by_period.items()):
+    for (sid, period), row in sorted(by_key.items()):
+        rev = sid[3]
         prev_p = _prev_month(period)
-        prev_row = by_period.get((rev, prev_p)) if prev_p else None
-        if not _is_eligible_for_metric(row) or prev_row is None or not _is_eligible_for_metric(prev_row):
+        prev_key = (sid, prev_p) if prev_p else None
+        prev_row = by_key.get(prev_key) if prev_key else None
+        reason: str | None = None
+        if (sid, period) in duplicates:
+            reason = "duplicate_period"
+        elif prev_key is not None and prev_key in duplicates:
+            reason = "duplicate_previous_period"
+        elif not _is_eligible_for_metric(row):
+            reason = "incomplete_or_unavailable"
+        elif prev_row is None or not _is_eligible_for_metric(prev_row):
+            reason = "previous_period_unavailable"
+
+        if reason is not None:
             results.append(
                 {
                     "period_key": period,
                     "classification_revision": rev,
                     "mom_delta_usd": None,
                     "mom_pct": None,
+                    "suppression_reason": reason,
                 }
             )
             continue
@@ -317,27 +435,33 @@ def compute_mom(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
                 "classification_revision": rev,
                 "mom_delta_usd": delta,
                 "mom_pct": pct,
+                "suppression_reason": "zero_denominator" if prev_val == 0 else None,
             }
         )
     return results
 
 
 def compute_yoy(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Compute YoY delta and % for monthly (t-12) or annual (t-1) series."""
-    by_key: dict[tuple[str, str, str], Mapping[str, Any]] = {}
-    for row in rows:
-        freq = str(row.get("frequency") or "")
-        if freq not in {"M", "A"}:
-            continue
-        rev = str(row.get("classification_revision") or "")
-        period = str(row.get("period_key") or "")
-        by_key[(freq, rev, period)] = row
-
+    """Compute YoY delta and % for monthly (t-12) or annual (t-1) comparable series (M05)."""
+    by_key, duplicates = _index_single_series_periods(rows, allowed_freqs={"M", "A"})
     results: list[dict[str, Any]] = []
-    for (freq, rev, period), row in sorted(by_key.items()):
+    for (sid, period), row in sorted(by_key.items()):
+        rev = sid[3]
+        freq = sid[7]
         prev_p = _prev_year_period(period)
-        prev_row = by_key.get((freq, rev, prev_p)) if prev_p else None
-        if not _is_eligible_for_metric(row) or prev_row is None or not _is_eligible_for_metric(prev_row):
+        prev_key = (sid, prev_p) if prev_p else None
+        prev_row = by_key.get(prev_key) if prev_key else None
+        reason: str | None = None
+        if (sid, period) in duplicates:
+            reason = "duplicate_period"
+        elif prev_key is not None and prev_key in duplicates:
+            reason = "duplicate_previous_period"
+        elif not _is_eligible_for_metric(row):
+            reason = "incomplete_or_unavailable"
+        elif prev_row is None or not _is_eligible_for_metric(prev_row):
+            reason = "previous_period_unavailable"
+
+        if reason is not None:
             results.append(
                 {
                     "period_key": period,
@@ -345,6 +469,7 @@ def compute_yoy(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
                     "classification_revision": rev,
                     "yoy_delta_usd": None,
                     "yoy_pct": None,
+                    "suppression_reason": reason,
                 }
             )
             continue
@@ -359,27 +484,31 @@ def compute_yoy(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
                 "classification_revision": rev,
                 "yoy_delta_usd": delta,
                 "yoy_pct": pct,
+                "suppression_reason": "zero_denominator" if prev_val == 0 else None,
             }
         )
     return results
 
 
 def compute_ytd(rows: Sequence[Mapping[str, Any]], year: int, up_to_month: int) -> float | None:
-    """Compute YTD sum for ``year`` months ``01..up_to_month``.
+    """Compute YTD sum for ``year`` months ``01..up_to_month`` within a single series (M05).
 
-    Requires ALL constituent months to be complete and observed.
+    Returns ``None`` if multiple distinct series are mixed, any month is duplicated,
+    or any constituent month is missing, unavailable, or not proven complete.
     """
     if not (1 <= up_to_month <= 12):
         raise ValueError(f"up_to_month must be in 1..12, got {up_to_month}")
-    by_period = {
-        str(row.get("period_key") or ""): row
-        for row in rows
-        if str(row.get("frequency") or "") == "M"
-    }
+    by_key, duplicates = _index_single_series_periods(rows, allowed_freqs={"M"})
+    series_ids = {sid for sid, _ in by_key}
+    if len(series_ids) != 1:
+        return None
+    sid = next(iter(series_ids))
     total = 0.0
     for m in range(1, up_to_month + 1):
         pk = f"{year:04d}-{m:02d}"
-        row = by_period.get(pk)
+        if (sid, pk) in duplicates:
+            return None
+        row = by_key.get((sid, pk))
         if row is None or not _is_eligible_for_metric(row):
             return None
         total += float(row["canonical_usd_value"])
@@ -390,26 +519,21 @@ def compute_rolling(
     rows: Sequence[Mapping[str, Any]],
     window: int = 3,
 ) -> list[dict[str, Any]]:
-    """Compute rolling window sum (e.g., 3M or 12M) across consecutive complete months."""
+    """Compute rolling window sum across consecutive complete months in one series (M05)."""
     if window < 1:
         raise ValueError(f"window must be >= 1, got {window}")
-    by_period: dict[tuple[str, str], Mapping[str, Any]] = {}
-    for row in rows:
-        if str(row.get("frequency") or "") == "M":
-            rev = str(row.get("classification_revision") or "")
-            pk = str(row.get("period_key") or "")
-            by_period[(rev, pk)] = row
-
+    by_key, duplicates = _index_single_series_periods(rows, allowed_freqs={"M"})
     results: list[dict[str, Any]] = []
-    for (rev, pk), _row in sorted(by_period.items()):
+    for (sid, pk), _row in sorted(by_key.items()):
+        rev = sid[3]
         cursor: str | None = pk
         window_sum = 0.0
         complete = True
         for _ in range(window):
-            if cursor is None:
+            if cursor is None or (sid, cursor) in duplicates:
                 complete = False
                 break
-            entry = by_period.get((rev, cursor))
+            entry = by_key.get((sid, cursor))
             if entry is None or not _is_eligible_for_metric(entry):
                 complete = False
                 break
@@ -432,13 +556,13 @@ def compute_shares(
     entity_key: str = "entity_id",
     value_key: str = "canonical_usd_value",
 ) -> dict[str, Any]:
-    """Compute mutually exclusive share_pct, excluding aggregates like WLD / EU_AGG."""
-    eligible: list[tuple[str, float]] = []
+    """Compute mutually exclusive share_pct grouped by entity_id, excluding aggregates (M04)."""
+    grouped: dict[str, float] = {}
     excluded_aggregates: list[str] = []
     missing_count = 0
 
     for item in items:
-        eid = str(item.get(entity_key) or "")
+        eid = str(item.get(entity_key) or "").strip()
         if eid in AGGREGATE_ENTITY_IDS:
             excluded_aggregates.append(eid)
             continue
@@ -447,8 +571,9 @@ def compute_shares(
         if status not in OBSERVED_NUMERIC_STATUSES or val is None:
             missing_count += 1
             continue
-        eligible.append((eid, float(val)))
+        grouped[eid] = grouped.get(eid, 0.0) + float(val)
 
+    eligible = sorted(grouped.items(), key=lambda kv: (-kv[1], kv[0]))
     total = sum(v for _, v in eligible)
     shares: list[dict[str, Any]] = []
     for eid, val in eligible:
@@ -470,7 +595,7 @@ def compute_hhi(
     entity_key: str = "entity_id",
     value_key: str = "canonical_usd_value",
 ) -> dict[str, Any]:
-    """Compute Herfindahl-Hirschman Index (0..10,000), excluding aggregates."""
+    """Compute Herfindahl-Hirschman Index (0..10,000) on grouped entity shares (M04)."""
     share_res = compute_shares(items, entity_key=entity_key, value_key=value_key)
     shares = share_res["shares"]
     if not shares or not share_res["total_usd"]:

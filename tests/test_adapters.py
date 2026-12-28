@@ -333,12 +333,16 @@ def test_x_api_v2_blocked_guard_and_offline_parse() -> None:
     with pytest.raises(BlockedSourceError):
         blocked_adapter.fetch("2026-12", query="HBM")
 
-    # Even if status were unblocked, missing X_BEARER_TOKEN MUST raise BlockedSourceError.
+    # Even if status were unblocked (and rights decision permitted), missing X_BEARER_TOKEN MUST raise BlockedSourceError.
     unblocked_cfg = SourceConfig.from_dict(
         {
             **blocked_cfg.raw,
             "status": "candidate",
             "approval_status": "approved",
+            "rights_checklist": {
+                **blocked_cfg.raw.get("rights_checklist", {}),
+                "decision_status": "permitted",
+            },
         }
     )
     no_token_adapter = XApiV2Adapter(
@@ -660,19 +664,27 @@ def test_eurostat_comext_json_stat_parsing() -> None:
 def test_national_trade_stubs_are_registered_and_guard_live_fetches() -> None:
     registry = build_default_registry()
     stub_expectations = [
-        ("trade_tw_customs", TaiwanCustomsAdapter, NotImplementedError),
+        ("trade_tw_customs", TaiwanCustomsAdapter, GateNotApprovedError),
         ("trade_cn_gacc", ChinaGACCAdapter, BlockedSourceError),
-        ("trade_hk_csd", HongKongCensusAdapter, NotImplementedError),
     ]
     for source_id, cls, exc_type in stub_expectations:
         adapter = registry.create_adapter(
             source_id,
-            app_config={"gate_status": {"live_ingestion_enabled": True}},
+            app_config={"gate_status": {"gate_1_approved": True, "live_ingestion_enabled": True}},
             synthetic_mode=True,
         )
         assert isinstance(adapter, cls)
         with pytest.raises(exc_type):
             adapter.fetch("2026-12")
+
+    # HK Trade-IDDS adapter is now implemented (no longer a stub); without Gate 1 it raises GateNotApprovedError.
+    hk = registry.create_adapter(
+        "trade_hk_csd",
+        app_config={"gate_status": {"gate_1_approved": False, "live_ingestion_enabled": True}},
+    )
+    assert isinstance(hk, HongKongCensusAdapter)
+    with pytest.raises(GateNotApprovedError):
+        hk.fetch("2026-12", period_start="202601", period_end="202601", trade_type="2")
 
     # Offline CSV fixture parsing works on stub.
     tw = registry.create_adapter("trade_tw_customs", synthetic_mode=True)
@@ -797,10 +809,10 @@ def test_live_guard_blocks_synthetic_mode_without_transport_and_pending_approval
     # pending_maintainer_approval must be blocked for live access even when Gate 1 is enabled.
     rss_pending = registry.create_adapter(
         "qual_sia",
-        app_config={"gate_status": {"live_ingestion_enabled": True}},
+        app_config={"gate_status": {"gate_1_approved": True, "live_ingestion_enabled": True}},
     )
     assert rss_pending.config.approval_status == "pending_maintainer_approval"
-    with pytest.raises(GateNotApprovedError, match="pending_maintainer_approval"):
+    with pytest.raises(GateNotApprovedError, match="pending_review"):
         rss_pending.enforce_live_guards()
 
     # With an explicit MockTransport, offline mocked tests remain allowed.

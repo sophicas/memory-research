@@ -676,6 +676,19 @@ export function TradePage() {
                     height={140}
                     option={{
                       grid: { left: 46, right: 10, top: 10, bottom: 22 },
+                      tooltip: {
+                        trigger: "axis",
+                        formatter: (params: unknown) => {
+                          const arr = Array.isArray(params) ? params : [params];
+                          const first = arr[0] as { dataIndex?: number } | undefined;
+                          const pt = sm.series[first?.dataIndex ?? 0];
+                          if (!pt) return "";
+                          if (pt.value_usd === null) {
+                            return `${pt.period_key}<br/><strong>Unavailable</strong> (${pt.status ?? "missing"})`;
+                          }
+                          return `${pt.period_key}<br/><strong>${fmtUsdMillions(pt.value_usd)}</strong> (${pt.status ?? "observed"})`;
+                        },
+                      },
                       xAxis: {
                         type: "category",
                         data: sm.series.map((s) => s.period_key),
@@ -693,6 +706,7 @@ export function TradePage() {
                       series: [
                         {
                           type: "line",
+                          connectNulls: false,
                           data: sm.series.map((s) => s.value_usd),
                           smooth: false,
                           lineStyle: { color: "#0f766e", width: 2 },

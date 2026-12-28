@@ -22,7 +22,8 @@ def api_client(tmp_path: Path) -> TestClient:
     dist_dir = tmp_path / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
     (dist_dir / "index.html").write_text(
-        "<!doctype html><html><body><div id='root'>SPA SHELL</div></body></html>",
+        "<!doctype html><html><head><script type='module' src='/assets/app.js'></script></head>"
+        "<body><div id='root'>SPA SHELL</div></body></html>",
         encoding="utf-8",
     )
     assets_dir = dist_dir / "assets"

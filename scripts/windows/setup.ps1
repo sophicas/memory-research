@@ -75,15 +75,16 @@ if (-not (Test-Path -LiteralPath $EnvTarget)) {
     Write-Host "Existing .env preserved (not overwritten)."
 }
 
-# 5. Verify pre-compiled frontend/dist/index.html is present (zero Node.js required at runtime)
+# 5. Verify pre-compiled frontend/dist/index.html and all referenced JS/CSS assets (zero Node.js required at runtime)
 $DistIndex = Join-Path $RepoRoot "frontend\dist\index.html"
-if (-not (Test-Path -LiteralPath $DistIndex)) {
-    throw "Missing pre-built frontend asset: $DistIndex. Ensure frontend/dist/ is present from the Git repository."
+$ReadinessOut = & $VenvPython -c "import json, sys; from pathlib import Path; sys.path.insert(0, 'src'); from memory_intel.core.readiness import check_frontend_bundle; r = check_frontend_bundle(Path('frontend/dist')); print(json.dumps(r)); sys.exit(0 if r['ready'] else 1)"
+if ($LASTEXITCODE -ne 0) {
+    throw "Frontend bundle readiness check failed: $ReadinessOut"
 }
 Write-Host "Verified pre-built UI bundle: $DistIndex"
 
 # 6. Build demo synthetic snapshot if no active snapshot exists yet
-$SnapshotPointer = Join-Path $RepoRoot "data\snapshots\current.pointer"
+$SnapshotPointer = Join-Path $RepoRoot "data\snapshots\last_good.pointer"
 if (-not (Test-Path -LiteralPath $SnapshotPointer)) {
     Write-Host "No active snapshot found. Building SYNTHETIC demo snapshot offline..."
     $CliScript = Join-Path $RepoRoot "scripts\cli.py"

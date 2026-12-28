@@ -328,7 +328,11 @@ def _build_briefing_sections(
             "content": "Monthly bilateral export and import totals aggregated from valid observed_positive and observed_true_zero rows only.",
             "chart_ref": "monthly_trend",
             "highlights": [
-                f"Net balance (X - M): ${kpis['net_balance_usd']:,.0f}",
+                (
+                    f"Net balance (X - M): ${kpis['net_balance_usd']:,.0f}"
+                    if kpis.get("net_balance_usd") is not None
+                    else f"Net balance (X - M): N/A ({kpis.get('net_balance_reason') or 'not computable'})"
+                ),
                 "Non-numeric statuses (missing, confidential, blocked, source_error) excluded from sums.",
             ],
         },
@@ -506,7 +510,12 @@ def create_app(
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
-    def _compute_overview(bundle: SnapshotBundle, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    def _compute_overview(
+        bundle: SnapshotBundle,
+        rows: list[dict[str, Any]],
+        *,
+        include_reexports: bool = False,
+    ) -> dict[str, Any]:
         geo = catalog.load_geography()
         iso_lookup = _entity_iso3_map(geo)
 
@@ -632,6 +641,129 @@ def create_app(
                     }
                 )
 
+        from memory_intel.derived.metrics import compute_trade_summary, resolve_disjoint_rows
+
+        cfg_app = catalog.load_app_config() if hasattr(catalog, "load_app_config") else {}
+        mirror_threshold = float(
+            ((cfg_app.get("validation_thresholds") or {}).get("mirror_discrepancy_pct", 10.0))
+        )
+        shared_summary = compute_trade_summary(
+            rows,
+            bundle.mirror_comparisons,
+            include_reexports=include_reexports,
+            mirror_trigger_pct=mirror_threshold,
+        )
+        disjoint_rows, _exclusions = resolve_disjoint_rows(
+            rows, include_reexports=include_reexports
+        )
+        # Recompute additive totals strictly from disjoint rows (M02).
+        total_usd = 0.0
+        export_usd = 0.0
+        import_usd = 0.0
+        reporters_val.clear()
+        partners_val.clear()
+        country_map.clear()
+        monthly_trend.clear()
+        corridors.clear()
+        non_mappable_rail.clear()
+        for row in disjoint_rows:
+            st = str(row.get("quality_status") or "missing")
+            period = str(row.get("period_key") or "")
+            val = _numeric_usd(row)
+            flow = str(row.get("flow_code") or "").lower()
+            rep_name = str(row.get("reporter_name_native") or row.get("reporter_code_native") or "Unknown")
+            rep_code = str(row.get("reporter_code_native") or row.get("reporter_entity_id") or "")
+            par_name = str(row.get("partner_name_native") or row.get("partner_code_native") or "Unknown")
+            par_code = str(row.get("partner_code_native") or row.get("partner_entity_id") or "")
+            if val is not None:
+                is_direct = flow in {"export", "import"}
+                if is_direct:
+                    total_usd += val
+                    if flow == "export":
+                        export_usd += val
+                    else:
+                        import_usd += val
+                    if period:
+                        m = monthly_trend[period]
+                        m["period_key"] = period
+                        m["total_usd"] += val
+                        if flow == "export":
+                            m["export_usd"] += val
+                        else:
+                            m["import_usd"] += val
+                if val > 0 and is_direct:
+                    reporters_val[rep_name] += val
+                    if not _is_non_mappable(row):
+                        partners_val[par_name] += val
+                    rep_info = (
+                        iso_lookup.get(str(row.get("reporter_entity_id") or "").upper())
+                        or iso_lookup.get(rep_code.upper())
+                        or iso_lookup.get(rep_code)
+                    )
+                    if rep_info and rep_info.get("mappable") and rep_info.get("iso3"):
+                        iso3 = str(rep_info["iso3"]).upper()
+                        entry = country_map.setdefault(
+                            iso3,
+                            {
+                                "adm0_a3": iso3,
+                                "name": rep_info["name_en"],
+                                "entity_id": rep_info["entity_id"],
+                                "export_usd": 0.0,
+                                "import_usd": 0.0,
+                                "total_usd": 0.0,
+                                "obs_count": 0,
+                            },
+                        )
+                        entry["total_usd"] += val
+                        if flow == "export":
+                            entry["export_usd"] += val
+                        elif flow == "import":
+                            entry["import_usd"] += val
+                        entry["obs_count"] += 1
+                if _is_non_mappable(row):
+                    non_mappable_rail.append(
+                        {
+                            "entity_name": par_name,
+                            "entity_code": par_code or str(row.get("partner_entity_id") or ""),
+                            "reporter": rep_name,
+                            "flow_code": flow,
+                            "period_key": period,
+                            "value_usd": round(val, 2),
+                            "status": st,
+                            "reason": "Non-mappable aggregate/confidential bucket — kept out of choropleth polygons.",
+                        }
+                    )
+                else:
+                    ckey = (rep_name, par_name, flow)
+                    c_entry = corridors.setdefault(
+                        ckey,
+                        {
+                            "reporter": rep_name,
+                            "partner": par_name,
+                            "flow_code": flow,
+                            "value_usd": 0.0,
+                            "obs_count": 0,
+                            "periods": set(),
+                        },
+                    )
+                    c_entry["value_usd"] += val
+                    c_entry["obs_count"] += 1
+                    if period:
+                        c_entry["periods"].add(period)
+            elif _is_non_mappable(row):
+                non_mappable_rail.append(
+                    {
+                        "entity_name": par_name,
+                        "entity_code": par_code or str(row.get("partner_entity_id") or ""),
+                        "reporter": rep_name,
+                        "flow_code": flow,
+                        "period_key": period,
+                        "value_usd": None,
+                        "status": st,
+                        "reason": "Non-mappable aggregate/confidential bucket.",
+                    }
+                )
+
         top_reporters = [
             {"name": k, "value_usd": round(v, 2)}
             for k, v in sorted(reporters_val.items(), key=lambda item: item[1], reverse=True)[:10]
@@ -651,27 +783,49 @@ def create_app(
             }
             for c in sorted(corridors.values(), key=lambda x: x["value_usd"], reverse=True)[:10]
         ]
-        hhi_info = _compute_hhi(dict(reporters_val))
-        mirror_triggers = sum(1 for m in bundle.mirror_comparisons if m.get("exceeds_trigger"))
+        hhi_info = shared_summary["exporter_hhi"]
+        mirror_counts = shared_summary["mirror"]
+        cov = shared_summary["coverage"]
         deferred = catalog.load_deferred_modules()
         sorted_periods = sorted(periods)
 
         return {
             "snapshot_meta": bundle.banner_meta(),
             "kpis": {
-                "total_trade_usd": round(total_usd, 2),
-                "export_usd": round(export_usd, 2),
-                "import_usd": round(import_usd, 2),
-                "net_balance_usd": round(export_usd - import_usd, 2),
+                "total_trade_usd": shared_summary["gross_reported_both_sides_usd"],
+                "gross_total_label": shared_summary["gross_total_label"],
+                "export_usd": shared_summary["export_usd"] if shared_summary["export_usd"] is not None else 0.0,
+                "import_usd": shared_summary["import_usd"] if shared_summary["import_usd"] is not None else 0.0,
+                "net_balance_usd": shared_summary["net_balance_usd"],
+                "net_balance_reason": shared_summary["net_balance_reason"],
                 "active_reporters": len(reporters_val),
                 "period_count": len(sorted_periods),
                 "latest_period": sorted_periods[-1] if sorted_periods else None,
                 "observation_count": len(rows),
-                "hhi": hhi_info["hhi"],
-                "hhi_classification": hhi_info["classification"],
-                "top3_share_pct": hhi_info["top3_share_pct"],
-                "mirror_pairs_count": len(bundle.mirror_comparisons),
-                "mirror_triggers_count": mirror_triggers,
+                "observed_status_count": cov["observed_status_count"],
+                "observed_status_pct": cov["observed_status_pct"],
+                "usd_coverage_count": cov["usd_coverage_count"],
+                "usd_coverage_pct": cov["usd_coverage_pct"],
+                "hhi": hhi_info["hhi_rounded"],
+                "hhi_population": "exporter_reporters_disjoint",
+                "hhi_entity_count": hhi_info["entity_count"],
+                "hhi_classification": (
+                    "highly_concentrated"
+                    if (hhi_info["hhi_rounded"] or 0) >= 2500
+                    else "moderately_concentrated"
+                    if (hhi_info["hhi_rounded"] or 0) >= 1500
+                    else "unconcentrated"
+                    if hhi_info["hhi_rounded"] is not None
+                    else "unavailable"
+                ),
+                "top3_share_pct": None,
+                "mirror_pairs_count": mirror_counts["valid_pair_count"],
+                "mirror_valid_count": mirror_counts["valid_pair_count"],
+                "mirror_incompatible_count": mirror_counts["incompatible_count"],
+                "mirror_unmatched_count": mirror_counts["unmatched_count"],
+                "mirror_eligible_trigger_count": mirror_counts["eligible_trigger_count"],
+                "mirror_triggers_count": mirror_counts["triggers_count"],
+                "mirror_trigger_threshold_pct": mirror_counts["trigger_threshold_pct"],
                 "validation_issues_count": len(bundle.validation_issues),
                 "quarantine_count": len(bundle.quarantine_queue),
                 "stale_sources_count": len(bundle.manifest.get("stale_sources") or []),
@@ -720,6 +874,9 @@ def create_app(
         gate = app_cfg.get("gate_status") or {}
         server = app_cfg.get("server") or {}
         bundle = snapshot_reader.load_active()
+        from memory_intel.core.readiness import check_frontend_bundle
+
+        bundle_check = check_frontend_bundle(resolved_dist)
         return {
             "status": "ok",
             "snapshot_id": bundle.snapshot_id,
@@ -729,7 +886,8 @@ def create_app(
             "gate_1_approved": bool(gate.get("gate_1_approved", False)),
             "live_ingestion_enabled": bool(gate.get("live_ingestion_enabled", False)),
             "server_bind": f"{server.get('host', DEFAULT_HOST)}:{server.get('port', DEFAULT_PORT)}",
-            "frontend_built": (resolved_dist / "index.html").is_file(),
+            "frontend_built": bundle_check["ready"],
+            "frontend_readiness": bundle_check,
         }
 
     @app.get("/api/overview")
@@ -805,33 +963,37 @@ def create_app(
         start = (page - 1) * page_size
         page_rows = sorted_rows[start : start + page_size]
 
-        # Aggregations on filtered dataset
+        # Aggregations on filtered disjoint dataset (M02, M03, M04)
+        from memory_intel.derived.indicators import compute_hhi as _grouped_hhi
+        from memory_intel.derived.metrics import (
+            build_calendar_small_multiples,
+            resolve_disjoint_rows,
+        )
+
+        disjoint_filtered, _trade_excl = resolve_disjoint_rows(
+            filtered, include_reexports=include_reexports
+        )
         rep_totals: dict[str, float] = defaultdict(float)
         partner_totals: dict[str, float] = defaultdict(float)
+        partner_hhi_items: list[dict[str, Any]] = []
         comp_totals: dict[str, float] = defaultdict(float)
         corridor_matrix_map: dict[tuple[str, str], float] = defaultdict(float)
-        small_mult_map: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
-        all_periods_set: set[str] = set()
 
-        for row in filtered:
+        for row in disjoint_filtered:
             val = _numeric_usd(row)
             if val is None:
                 continue
             rep = str(row.get("reporter_name_native") or row.get("reporter_code_native") or "Unknown")
             par = str(row.get("partner_name_native") or row.get("partner_code_native") or "Unknown")
-            period = str(row.get("period_key") or "")
-            if period:
-                all_periods_set.add(period)
+            par_id = str(row.get("partner_entity_id") or row.get("partner_code_native") or par)
             if val > 0:
                 rep_totals[rep] += val
                 if not _is_non_mappable(row):
                     partner_totals[par] += val
+                    partner_hhi_items.append({"entity_id": par_id, "canonical_usd_value": val})
                 comp_totals[_product_group_label(row)] += val
                 corridor_matrix_map[(rep, par)] += val
-                if period:
-                    small_mult_map[rep][period] += val
 
-        sorted_periods = sorted(all_periods_set)
         rankings = [
             {"entity": k, "value_usd": round(v, 2)}
             for k, v in sorted(rep_totals.items(), key=lambda x: x[1], reverse=True)
@@ -840,16 +1002,8 @@ def create_app(
             {"entity": k, "value_usd": round(v, 2)}
             for k, v in sorted(partner_totals.items(), key=lambda x: x[1], reverse=True)
         ]
-        small_multiples = [
-            {
-                "entity": rep,
-                "series": [
-                    {"period_key": p, "value_usd": round(small_mult_map[rep].get(p, 0.0), 2)}
-                    for p in sorted_periods
-                ],
-            }
-            for rep, _ in sorted(rep_totals.items(), key=lambda x: x[1], reverse=True)[:8]
-        ]
+        # M03: independent calendar with null gaps & status reasons (never 0.0 for confidential/absent).
+        small_multiples = build_calendar_small_multiples(disjoint_filtered, max_entities=8)
         corridor_matrix = {
             "reporters": sorted({k[0] for k in corridor_matrix_map}),
             "partners": sorted({k[1] for k in corridor_matrix_map}),
@@ -862,6 +1016,24 @@ def create_app(
             {"product_group": k, "value_usd": round(v, 2)}
             for k, v in sorted(comp_totals.items(), key=lambda x: x[1], reverse=True)
         ]
+        # M04: explicit partner HHI population — NO silent fallback to reporters.
+        partner_hhi_res = _grouped_hhi(partner_hhi_items)
+        hhi_payload = {
+            "hhi": partner_hhi_res["hhi_rounded"],
+            "entity_count": partner_hhi_res["entity_count"],
+            "population": "disjoint_partners",
+            "classification": (
+                "highly_concentrated"
+                if (partner_hhi_res["hhi_rounded"] or 0) >= 2500
+                else "moderately_concentrated"
+                if (partner_hhi_res["hhi_rounded"] or 0) >= 1500
+                else "unconcentrated"
+                if partner_hhi_res["hhi_rounded"] is not None
+                else "unavailable"
+            ),
+            "top3_share_pct": None,
+            "excluded_aggregates": partner_hhi_res["excluded_aggregates"],
+        }
 
         # Facets from full unfiltered snapshot so users can always switch filters
         facets = {
@@ -928,7 +1100,7 @@ def create_app(
                 "small_multiples": small_multiples,
                 "corridor_matrix": corridor_matrix,
                 "composition": composition,
-                "hhi": _compute_hhi(dict(partner_totals if partner_totals else rep_totals)),
+                "hhi": hhi_payload,
             },
         }
 
@@ -1282,9 +1454,20 @@ def create_app(
 
         def _worker() -> None:
             try:
+                fetcher = None
+                if not payload.synthetic_fixtures:
+                    from memory_intel.ingestion.fetcher_service import build_source_fetcher
+
+                    fetcher = build_source_fetcher(
+                        config_path=root / "config" / "app.yaml",
+                        sources_dir=root / "config" / "sources",
+                        raw_dir=resolved_data / "raw",
+                        vintage_id=getattr(payload, "vintage_id", None),
+                    )
                 orchestrator.run_refresh(
                     synthetic_fixtures=payload.synthetic_fixtures,
                     sources=payload.sources,
+                    source_fetcher=fetcher,
                     actor="api_operator",
                     job_id=jid,
                 )

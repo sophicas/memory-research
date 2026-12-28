@@ -151,7 +151,7 @@ export function OverviewPage() {
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <KpiCard
-          label="Direct Trade Total"
+          label={kpis.gross_total_label ?? "Gross reported values, both sides"}
           value={fmtUsdMillions(kpis.total_trade_usd)}
           sub={fmtUsd(kpis.total_trade_usd)}
           accent="text-[#051c2c]"
@@ -159,24 +159,36 @@ export function OverviewPage() {
         <KpiCard
           label="Exports (USD)"
           value={fmtUsdMillions(kpis.export_usd)}
-          sub={`Net: ${fmtUsdMillions(kpis.net_balance_usd)}`}
+          sub={
+            kpis.net_balance_usd !== null
+              ? `Net: ${fmtUsdMillions(kpis.net_balance_usd)}`
+              : "Net: Unavailable (mirror ≠ balance)"
+          }
           accent="text-[#0f766e]"
         />
         <KpiCard
           label="Imports (USD)"
           value={fmtUsdMillions(kpis.import_usd)}
-          sub={`${kpis.observation_count} total rows`}
+          sub={
+            kpis.observed_status_count !== undefined && kpis.usd_coverage_count !== undefined
+              ? `Obs ${kpis.observed_status_count}/${kpis.observation_count} · USD ${kpis.usd_coverage_count}/${kpis.observation_count}`
+              : `${kpis.observation_count} total rows`
+          }
           accent="text-[#334e68]"
         />
         <KpiCard
-          label="Reporter HHI"
+          label="Exporter HHI"
           value={kpis.hhi !== null ? String(kpis.hhi) : "—"}
-          sub={`Top-3: ${fmtPct(kpis.top3_share_pct)} · ${kpis.hhi_classification}`}
+          sub={
+            kpis.hhi_entity_count !== undefined
+              ? `n=${kpis.hhi_entity_count} · ${kpis.hhi_classification}`
+              : `Top-3: ${fmtPct(kpis.top3_share_pct)} · ${kpis.hhi_classification}`
+          }
         />
         <KpiCard
           label="Mirror Triggers"
           value={String(kpis.mirror_triggers_count)}
-          sub={`of ${kpis.mirror_pairs_count} 8-key pairs (≥10%)`}
+          sub={`of ${kpis.mirror_eligible_trigger_count ?? kpis.mirror_pairs_count} valid (${kpis.mirror_unmatched_count ?? 0} unmatched · ≥${kpis.mirror_trigger_threshold_pct ?? 10}%)`}
           accent={kpis.mirror_triggers_count > 0 ? "text-[#b42318]" : "text-[#051c2c]"}
         />
         <KpiCard

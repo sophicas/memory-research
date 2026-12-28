@@ -73,9 +73,20 @@ def _cmd_refresh(args: argparse.Namespace) -> int:
         data_dir=args.data_dir,
         backups_dir=args.backups_dir,
     )
+    fetcher = None
+    if not args.synthetic_fixtures:
+        from memory_intel.ingestion.fetcher_service import build_source_fetcher
+
+        fetcher = build_source_fetcher(
+            config_path=REPO_ROOT / "config" / "app.yaml",
+            sources_dir=REPO_ROOT / "config" / "sources",
+            raw_dir=Path(args.data_dir) / "raw",
+            vintage_id=getattr(args, "vintage_id", None),
+        )
     job = orchestrator.run_refresh(
         synthetic_fixtures=bool(args.synthetic_fixtures),
         sources=args.source or None,
+        source_fetcher=fetcher,
         actor="cli",
     )
     print(json.dumps(job.to_dict(), indent=2))

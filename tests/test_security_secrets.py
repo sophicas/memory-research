@@ -120,9 +120,23 @@ def test_env_is_ignored_and_not_tracked() -> None:
 
 def test_forbidden_instruction_and_skill_files_absent() -> None:
     """Controlling instruction .md and local SKILL.md must never be copied into the repo."""
+    # 1. Check all git-tracked paths unconditionally.
+    tracked_bad = [
+        p.relative_to(REPO_ROOT).as_posix()
+        for p in _git_tracked_files()
+        if p.name in FORBIDDEN_FILENAMES
+    ]
+    assert not tracked_bad, "Forbidden files tracked in git:\n" + "\n".join(tracked_bad)
+
+    # 2. Check working-tree paths, excluding only verified gitignored .venv/ (third-party packages
+    #    such as FastAPI may bundle their own SKILL.md inside site-packages).
+    skip_venv = _git_check_ignore(".venv")
     present: list[str] = []
     for path in REPO_ROOT.rglob("*"):
-        if ".git" in path.parts:
+        rel_parts = path.relative_to(REPO_ROOT).parts
+        if ".git" in rel_parts:
+            continue
+        if skip_venv and ".venv" in rel_parts:
             continue
         if path.name in FORBIDDEN_FILENAMES:
             present.append(path.relative_to(REPO_ROOT).as_posix())

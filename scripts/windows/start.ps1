@@ -27,8 +27,9 @@ if (-not (Test-Path -LiteralPath $VenvPython)) {
 }
 
 $DistIndex = Join-Path $RepoRoot "frontend\dist\index.html"
-if (-not (Test-Path -LiteralPath $DistIndex)) {
-    throw "Missing pre-built frontend asset: $DistIndex. Re-clone or restore frontend/dist/."
+$ReadinessOut = & $VenvPython -c "import json, sys; from pathlib import Path; sys.path.insert(0, 'src'); from memory_intel.core.readiness import check_frontend_bundle; r = check_frontend_bundle(Path('frontend/dist')); print(json.dumps(r)); sys.exit(0 if r['ready'] else 1)"
+if ($LASTEXITCODE -ne 0) {
+    throw "Frontend bundle readiness check failed: $ReadinessOut"
 }
 
 Write-Host "Activating .venv..."

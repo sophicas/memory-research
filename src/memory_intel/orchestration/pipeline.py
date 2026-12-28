@@ -300,6 +300,7 @@ class RefreshOrchestrator:
         actor: str = "operator",
         job_id: str | None = None,
         inject_failure_at_step: int | None = None,
+        allow_fx_only: bool = False,
     ) -> JobStatus:
         """Execute the 13-step refresh workflow synchronously."""
         jid = job_id or f"job_{uuid.uuid4().hex[:12]}"
@@ -312,6 +313,12 @@ class RefreshOrchestrator:
         self.job_registry.register(job)
 
         target_sources = list(sources) if sources else (["synth_trade_a", "synth_trade_b"] if synthetic_fixtures else [])
+        required_trade_sources: list[str] = []
+        if not allow_fx_only:
+            required_trade_sources = [s for s in target_sources if not s.startswith("fx_")]
+        submitted_by_source: dict[str, int] = {}
+        accepted_by_source: dict[str, int] = {}
+        rejected_by_source: dict[str, int] = {}
         grace_days = 15
         snapshots_keep = 12
         backups_keep = 5
@@ -343,18 +350,14 @@ class RefreshOrchestrator:
             snapshot_builder.keep = snapshots_keep
             self._mark_step_done(job, 1, message=f"Loaded {self.config_path.name}")
 
-            # Step 2: check_gate_and_rights
+        # Step 2: check_gate_and_rights (A02: literal boolean check for both flags)
             self._mark_step_start(job, 2)
             if inject_failure_at_step == 2:
                 raise RefreshError("Injected failure at step 2 (check_gate_and_rights)")
-            gate_status = cfg.get("gate_status", {})
-            live_enabled = bool(gate_status.get("live_ingestion_enabled", False))
-            gate_1_approved = bool(gate_status.get("gate_1_approved", False))
-            if not synthetic_fixtures and not (live_enabled and gate_1_approved):
-                raise RefreshError(
-                    "Gate 1 guard blocked live refresh: live_ingestion_enabled and "
-                    "gate_1_approved must both be true (or pass --synthetic-fixtures)."
-                )
+            if not synthetic_fixtures:
+                from memory_intel.ingestion.base import check_global_gate
+
+                check_global_gate(cfg, source_id="refresh")
             self._mark_step_done(
                 job,
                 2,
@@ -412,6 +415,7 @@ class RefreshOrchestrator:
                     sid = str(row.get("source_id") or "synthetic")
                     vid = str(row.get("vintage_id") or "v_synth")
                     source_vintages[sid] = vid
+                    submitted_by_source[sid] = submitted_by_source.get(sid, 0) + 1
                 if not target_sources:
                     target_sources = sorted(source_vintages.keys())
                 for sid in target_sources:
@@ -424,12 +428,27 @@ class RefreshOrchestrator:
             else:
                 if source_fetcher is None:
                     raise RefreshError("No source_fetcher configured for live refresh")
+                if not target_sources:
+                    raise RefreshError("No target sources specified for live refresh")
+                if allow_fx_only and not raw_observations and snapshot_builder.get_last_good_id():
+                    # FX-only refreshes must not replace an active trade snapshot with an empty trade table.
+                    all_fx_only = all(s.startswith("fx_") for s in target_sources)
+                    if all_fx_only:
+                        raise RefreshError(
+                            "FX-only refresh cannot replace an active trade snapshot with an empty trade table."
+                        )
                 for sid in target_sources:
                     fetched = source_fetcher(sid)
+                    vid = fetched.get("vintage_id")
+                    if not isinstance(vid, str) or not vid.strip():
+                        raise RefreshError(
+                            f"Source '{sid}' returned missing/empty vintage_id (refusing to fabricate run date)."
+                        )
                     rows = list(fetched.get("observations", []))
                     raw_observations.extend(rows)
                     fx_rates.extend(list(fetched.get("fx_rates", [])))
-                    source_vintages[sid] = str(fetched.get("vintage_id") or f"v_{_utc_now().strftime('%Y%m%d')}")
+                    source_vintages[sid] = vid.strip()
+                    submitted_by_source[sid] = len(rows)
                     job.source_outcomes[sid] = {
                         "status": "succeeded",
                         "is_stale": False,
@@ -475,10 +494,37 @@ class RefreshOrchestrator:
                 data_label="SYNTHETIC" if synthetic_fixtures else "OBSERVED",
             )
             normalized_rows = norm_batch.observations
+            for row in normalized_rows:
+                sid = str(row.get("source_id") or "")
+                accepted_by_source[sid] = accepted_by_source.get(sid, 0) + 1
+            for inv in norm_batch.invalid_records:
+                sid = ""
+                if isinstance(inv, dict):
+                    sid = str(inv.get("source_id") or "")
+                    if not sid and isinstance(inv.get("record"), dict):
+                        sid = str(inv["record"].get("source_id") or "")
+                if sid:
+                    rejected_by_source[sid] = rejected_by_source.get(sid, 0) + 1
             if norm_batch.invalid_records:
                 job.warnings.append(
                     f"{len(norm_batch.invalid_records)} observation(s) failed schema validation during normalization."
                 )
+            # A01 guard (post-Step 7): never promote if any required trade source has 0 submitted or 0 accepted rows.
+            if not allow_fx_only:
+                if not raw_observations:
+                    raise RefreshError(
+                        "A01 guard: refresh aborted — zero trade observations submitted "
+                        f"(required_trade_sources={required_trade_sources})."
+                    )
+                for sid in required_trade_sources:
+                    sub_n = submitted_by_source.get(sid, 0)
+                    acc_n = accepted_by_source.get(sid, 0)
+                    rej_n = rejected_by_source.get(sid, 0)
+                    if sub_n == 0 or acc_n == 0:
+                        raise RefreshError(
+                            f"A01 guard: required trade source '{sid}' has no usable accepted rows "
+                            f"(submitted={sub_n}, accepted={acc_n}, rejected={rej_n})."
+                        )
             self._mark_step_done(
                 job,
                 7,
@@ -522,6 +568,25 @@ class RefreshOrchestrator:
                     quarantine.enqueue(issue)
                     q_added += 1
             q_count = len(quarantine.list_entries())
+            open_q_ids = quarantine.open_observation_ids()
+            # A01 guard (post-Step 10): subtract quarantined IDs and verify usable rows remain per required trade source.
+            usable_by_source: dict[str, int] = {}
+            for row in normalized_rows:
+                oid = str(row.get("observation_id") or "")
+                sid = str(row.get("source_id") or "")
+                if oid not in open_q_ids:
+                    usable_by_source[sid] = usable_by_source.get(sid, 0) + 1
+            if not allow_fx_only:
+                for sid in required_trade_sources:
+                    sub_n = submitted_by_source.get(sid, 0)
+                    acc_n = accepted_by_source.get(sid, 0)
+                    rej_n = rejected_by_source.get(sid, 0)
+                    use_n = usable_by_source.get(sid, 0)
+                    if use_n == 0:
+                        raise RefreshError(
+                            f"A01 guard: required trade source '{sid}' has zero usable rows after quarantine "
+                            f"(submitted={sub_n}, accepted={acc_n}, rejected={rej_n}, usable={use_n})."
+                        )
             self._mark_step_done(job, 10, message=f"quarantined={q_count}, added={q_added}")
 
             # Step 11: run_mirror_comparison

@@ -649,17 +649,19 @@
         <div class="kpi-card cobalt">
           <div class="kpi-label">Net Trade Balance</div>
           <div class="kpi-value tabular">{{ kpis.net_balance_usd }}</div>
-          <div class="kpi-sub">Exports minus Imports</div>
+          <div class="kpi-sub">
+            {% if kpis.net_balance_reason %}{{ kpis.net_balance_reason }}{% else %}Exports minus Imports (same reporter){% endif %}
+          </div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Exporter HHI</div>
+          <div class="kpi-label">Exporter HHI (n={{ kpis.hhi_entity_count | default(0) }})</div>
           <div class="kpi-value tabular">{{ kpis.hhi }}</div>
           <div class="kpi-sub">{{ kpis.hhi_classification }} (Top-3: {{ kpis.top3_share_pct }})</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Numeric Coverage</div>
-          <div class="kpi-value tabular">{{ kpis.coverage_pct }}</div>
-          <div class="kpi-sub">{{ kpis.observed_numeric_count }} / {{ kpis.observation_count }} observations</div>
+          <div class="kpi-label">Coverage (Obs / USD)</div>
+          <div class="kpi-value tabular">{{ kpis.coverage_pct }} / {{ kpis.usd_coverage_pct }}</div>
+          <div class="kpi-sub">Obs {{ kpis.observed_numeric_count }}/{{ kpis.observation_count }} &middot; USD {{ kpis.usd_coverage_count }}/{{ kpis.observation_count }}</div>
         </div>
       </div>
       <div class="footnote">

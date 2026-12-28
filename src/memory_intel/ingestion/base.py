@@ -40,17 +40,34 @@ class SourceConfig:
     api_key_requirements: str | None
     rate_limits: str | None
     expected_lag_days: int | None
+    rights_decision_status: str | None = None
+    rights_items: dict[str, str] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> SourceConfig:
         source_id = str(data["source_id"])
+        rights_raw = data.get("rights_checklist")
+        rights_decision: str | None = None
+        rights_items: dict[str, str] = {}
+        if isinstance(rights_raw, Mapping):
+            raw_decision = rights_raw.get("decision_status")
+            if raw_decision is not None:
+                rights_decision = str(raw_decision).strip().lower()
+            raw_items = rights_raw.get("items")
+            if isinstance(raw_items, Mapping):
+                for k, v in raw_items.items():
+                    if isinstance(v, Mapping) and v.get("status") is not None:
+                        rights_items[str(k)] = str(v["status"]).strip().lower()
+                    elif isinstance(v, str):
+                        rights_items[str(k)] = v.strip().lower()
+
         return cls(
             source_id=source_id,
             module=str(data.get("module", "unknown")),
-            status=str(data.get("status", "candidate")),
+            status=str(data.get("status", "candidate")).strip().lower(),
             approval_status=(
-                str(data["approval_status"])
+                str(data["approval_status"]).strip().lower()
                 if data.get("approval_status") is not None
                 else None
             ),
@@ -73,12 +90,100 @@ class SourceConfig:
                 if isinstance(data.get("expected_lag_days"), int)
                 else None
             ),
+            rights_decision_status=rights_decision,
+            rights_items=rights_items,
             raw=dict(data),
         )
 
     @property
     def is_blocked(self) -> bool:
-        return self.status == "blocked" or self.approval_status == "blocked"
+        return (
+            self.status == "blocked"
+            or self.approval_status == "blocked"
+            or self.rights_decision_status in {"denied", "blocked"}
+        )
+
+
+def _is_literal_true(value: Any) -> bool:
+    """Return True only for literal Python bool True (rejects strings like 'false' or 'true')."""
+    return type(value) is bool and value is True
+
+
+def check_global_gate(app_config: Mapping[str, Any] | None, *, source_id: str = "*") -> None:
+    """Verify both global Gate-1 flags are literal boolean True."""
+    gate = (app_config or {}).get("gate_status")
+    if not isinstance(gate, Mapping):
+        raise GateNotApprovedError(source_id, "gate_status missing or invalid (Gate 1 stop)")
+    live_enabled = gate.get("live_ingestion_enabled")
+    gate_1_approved = gate.get("gate_1_approved")
+    if not _is_literal_true(gate_1_approved):
+        raise GateNotApprovedError(
+            source_id,
+            f"gate_status.gate_1_approved must be literal boolean True (got {gate_1_approved!r})",
+        )
+    if not _is_literal_true(live_enabled):
+        raise GateNotApprovedError(
+            source_id,
+            f"gate_status.live_ingestion_enabled must be literal boolean True (got {live_enabled!r})",
+        )
+
+
+def enforce_source_access(
+    config: SourceConfig,
+    app_config: Mapping[str, Any] | None,
+    *,
+    operation: str = "automated_access",
+    synthetic_mode: bool = False,
+    transport: httpx.BaseTransport | None = None,
+) -> None:
+    """Single authoritative policy for source rights, Gate 1 flags, and mock transports (A02)."""
+    if config.is_blocked:
+        raise BlockedSourceError(
+            config.source_id,
+            f"status={config.status!r}, approval_status={config.approval_status!r}, "
+            f"rights_decision_status={config.rights_decision_status!r}",
+        )
+
+    is_mock_transport = isinstance(transport, httpx.MockTransport)
+
+    # In synthetic mode, reject ordinary network transports (only None or MockTransport allowed).
+    if synthetic_mode:
+        if transport is not None and not is_mock_transport:
+            raise GateNotApprovedError(
+                config.source_id,
+                f"Non-mock transport {type(transport).__name__} is forbidden in synthetic mode.",
+            )
+        return
+
+    # An explicit httpx.MockTransport is offline test execution; live HTTP requires full approval.
+    if is_mock_transport:
+        return
+
+    # 1. Both global Gate-1 flags must be literal boolean True.
+    check_global_gate(app_config, source_id=config.source_id)
+
+    # 2. Nested rights_checklist.decision_status must explicitly be 'permitted'.
+    if config.rights_decision_status != "permitted":
+        raise GateNotApprovedError(
+            config.source_id,
+            f"rights_checklist.decision_status={config.rights_decision_status!r} is not 'permitted'",
+        )
+
+    # 3. Legacy top-level approval_status (if present) must not contradict rights clearance.
+    if config.approval_status is not None and config.approval_status != "approved":
+        raise GateNotApprovedError(
+            config.source_id,
+            f"approval_status={config.approval_status!r} conflicts with live access approval",
+        )
+
+    # 4. Operation-specific rights item (when declared) must be explicitly 'permitted'.
+    if operation in config.rights_items:
+        op_status = config.rights_items[operation]
+        if op_status != "permitted":
+            raise GateNotApprovedError(
+                config.source_id,
+                f"rights_checklist.items.{operation}.status={op_status!r} is not 'permitted'",
+            )
 
 
 @dataclass(frozen=True)
@@ -96,6 +201,9 @@ class FetchResult:
     is_synthetic: bool
     records: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    next_cursor: str | None = None
+    next_position: int | None = None
+    has_more: bool = False
 
 
 class BaseSourceAdapter(ABC):
@@ -149,8 +257,8 @@ class BaseSourceAdapter(ABC):
 
     @property
     def is_mocked_or_synthetic(self) -> bool:
-        """True when running offline against an explicit mocked transport."""
-        return self.transport is not None
+        """True only when using an explicit offline ``httpx.MockTransport``."""
+        return isinstance(self.transport, httpx.MockTransport)
 
     def _get_env(self, name: str) -> str | None:
         value = self.env.get(name)
@@ -166,30 +274,15 @@ class BaseSourceAdapter(ABC):
             raise BlockedSourceError(self.config.source_id, msg)
         return value
 
-    def enforce_live_guards(self) -> None:
-        """Enforce blocked-source, approval-status, and Gate-1 guards before network access."""
-        if self.config.is_blocked:
-            raise BlockedSourceError(
-                self.config.source_id,
-                f"status={self.config.status!r}, approval_status={self.config.approval_status!r}",
-            )
-
-        if not self.is_mocked_or_synthetic:
-            if (
-                self.config.approval_status is not None
-                and self.config.approval_status != "approved"
-            ):
-                raise GateNotApprovedError(
-                    self.config.source_id,
-                    f"approval_status={self.config.approval_status!r} is not approved for live access",
-                )
-            gate = self.app_config.get("gate_status", {})
-            live_enabled = bool(gate.get("live_ingestion_enabled", False))
-            if not live_enabled:
-                raise GateNotApprovedError(
-                    self.config.source_id,
-                    "gate_status.live_ingestion_enabled is false (Gate 1 stop)",
-                )
+    def enforce_live_guards(self, *, operation: str = "automated_access") -> None:
+        """Enforce blocked-source, rights-checklist, and Gate-1 guards before network access."""
+        enforce_source_access(
+            self.config,
+            self.app_config,
+            operation=operation,
+            synthetic_mode=False,
+            transport=self.transport,
+        )
 
     def _http_get(
         self,

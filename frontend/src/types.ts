@@ -24,18 +24,31 @@ export interface OverviewResponse {
   snapshot_meta: SnapshotMeta;
   kpis: {
     total_trade_usd: number;
+    gross_total_label?: string;
     export_usd: number;
     import_usd: number;
-    net_balance_usd: number;
+    net_balance_usd: number | null;
+    net_balance_reason?: string | null;
     active_reporters: number;
     period_count: number;
     latest_period: string | null;
     observation_count: number;
+    observed_status_count?: number;
+    observed_status_pct?: number | null;
+    usd_coverage_count?: number;
+    usd_coverage_pct?: number | null;
     hhi: number | null;
+    hhi_population?: string;
+    hhi_entity_count?: number;
     hhi_classification: string;
     top3_share_pct: number | null;
     mirror_pairs_count: number;
+    mirror_valid_count?: number;
+    mirror_incompatible_count?: number;
+    mirror_unmatched_count?: number;
+    mirror_eligible_trigger_count?: number;
     mirror_triggers_count: number;
+    mirror_trigger_threshold_pct?: number;
     validation_issues_count: number;
     quarantine_count: number;
     stale_sources_count: number;
@@ -168,7 +181,7 @@ export interface TradeResponse {
     partner_rankings: Array<{ entity: string; value_usd: number }>;
     small_multiples: Array<{
       entity: string;
-      series: Array<{ period_key: string; value_usd: number }>;
+      series: Array<{ period_key: string; value_usd: number | null; status?: string; reason?: string | null }>;
     }>;
     corridor_matrix: {
       reporters: string[];

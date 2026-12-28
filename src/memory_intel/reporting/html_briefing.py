@@ -168,10 +168,10 @@ def _build_context(
         "geo_map_version": str(manifest.get("geo_map_version") or DEFAULT_GEO_MAP_VERSION),
     }
 
-    # Separate direct flows vs re-exports / unspecified regime
-    direct_rows = [
-        r for r in rows if str(r.get("flow_code") or "").lower() not in {"re_export", "re_import"}
-    ]
+    from memory_intel.derived.metrics import compute_trade_summary, resolve_disjoint_rows
+
+    # Separate direct flows vs re-exports / unspecified regime using shared M02 rules
+    direct_rows, _disjoint_exclusions = resolve_disjoint_rows(rows, regime_mode="direct")
     reexport_rows = [
         r for r in rows if str(r.get("flow_code") or "").lower() in {"re_export", "re_import"}
     ]
@@ -278,14 +278,29 @@ def _build_context(
             )
             corr["value_usd"] += usd
 
-    net_balance_usd = total_export_usd - total_import_usd
-    total_trade_usd = total_export_usd + total_import_usd
-    hhi_stats = _compute_hhi(dict(hhi_input))
-
-    observed_numeric_count = status_counts.get("observed_positive", 0) + status_counts.get(
-        "observed_true_zero", 0
-    )
-    coverage_pct = (observed_numeric_count / len(rows) * 100.0) if rows else 0.0
+    shared_summary = compute_trade_summary(rows, list(bundle.mirror_comparisons))
+    net_balance_usd = shared_summary["net_balance_usd"]
+    total_trade_usd = shared_summary["gross_reported_both_sides_usd"]
+    hhi_exp = shared_summary["exporter_hhi"]
+    hhi_stats = {
+        "hhi": hhi_exp["hhi_rounded"],
+        "top3_share_pct": hhi_exp.get("top3_share_pct"),
+        "classification": (
+            "highly_concentrated"
+            if (hhi_exp["hhi_rounded"] or 0) >= 2500
+            else "moderately_concentrated"
+            if (hhi_exp["hhi_rounded"] or 0) >= 1500
+            else "unconcentrated"
+            if hhi_exp["hhi_rounded"] is not None
+            else "unavailable"
+        ),
+        "entity_count": hhi_exp["entity_count"],
+    }
+    cov = shared_summary["coverage"]
+    observed_numeric_count = cov["observed_status_count"]
+    coverage_pct = cov["observed_status_pct"] if cov["observed_status_pct"] is not None else 0.0
+    usd_coverage_count = cov["usd_coverage_count"]
+    usd_coverage_pct = cov["usd_coverage_pct"] if cov["usd_coverage_pct"] is not None else 0.0
 
     # Deterministic sorted lists
     monthly_trend = [
@@ -432,10 +447,17 @@ def _build_context(
             "direct_count": len(direct_rows),
             "observed_numeric_count": observed_numeric_count,
             "coverage_pct": f"{coverage_pct:.1f}%",
+            "usd_coverage_count": usd_coverage_count,
+            "usd_coverage_pct": f"{usd_coverage_pct:.1f}%",
+            "net_balance_reason": shared_summary["net_balance_reason"],
+            "mirror_valid_count": shared_summary["mirror"]["valid_pair_count"],
+            "mirror_unmatched_count": shared_summary["mirror"]["unmatched_count"],
+            "mirror_triggers_count": shared_summary["mirror"]["triggers_count"],
             "hhi": hhi_stats["hhi"] if hhi_stats["hhi"] is not None else "—",
+            "hhi_entity_count": hhi_stats["entity_count"],
             "top3_share_pct": (
                 f"{hhi_stats['top3_share_pct']:.1f}%"
-                if hhi_stats["top3_share_pct"] is not None
+                if hhi_stats.get("top3_share_pct") is not None
                 else "—"
             ),
             "hhi_classification": hhi_stats["classification"],

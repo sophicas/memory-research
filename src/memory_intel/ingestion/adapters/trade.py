@@ -619,6 +619,18 @@ class JapanEStatAdapter(BaseSourceAdapter):
         )
         response = self._http_get(url, params=params, headers=headers)
         records = self.parse(response.content)
+        next_pos: int | None = None
+        try:
+            payload = json.loads(response.content.decode("utf-8"))
+            raw_nk = (
+                ((payload.get("GET_STATS_DATA") or {}).get("STATISTICAL_DATA") or {})
+                .get("RESULT_INF")
+                or {}
+            ).get("NEXT_KEY")
+            if raw_nk is not None and str(raw_nk).strip().isdigit():
+                next_pos = int(str(raw_nk).strip())
+        except Exception:
+            next_pos = None
         return FetchResult(
             source_id=self.config.source_id,
             vintage=vintage,
@@ -630,6 +642,8 @@ class JapanEStatAdapter(BaseSourceAdapter):
             retrieved_at=utc_now_rfc3339(),
             is_synthetic=self.is_mocked_or_synthetic,
             records=records,
+            next_position=next_pos,
+            has_more=next_pos is not None,
         )
 
     def parse(self, raw_bytes: bytes, **kwargs: Any) -> list[dict[str, Any]]:
@@ -707,14 +721,252 @@ class ChinaGACCAdapter(_PendingTradeAdapterStub):
         )
 
 
-class HongKongCensusAdapter(_PendingTradeAdapterStub):
-    """Hong Kong Census & Statistics Dept (C&SD) stub."""
+_HK_SUPPRESSION_TOKENS = frozenset({"", "-", "--", "...", "*", "**", "c", "n.a.", "na", "nil", "null", "§"})
+
+
+class HongKongCensusAdapter(BaseSourceAdapter):
+    """Hong Kong C&SD Trade-IDDS JSON API adapter (hardened for A07).
+
+    Trade-IDDS documents trade types separately:
+      - ``1``: imports
+      - ``2``: domestic exports (direct_only)
+      - ``3``: re-exports (re_export_only)
+      - ``4``: total exports (includes_re_export — aggregate, exclude from component sums)
+      - ``5``: total trade (aggregate only — exclude from additive bilateral totals)
+
+    Validates response header, status code, ``dataSet`` type (must be an actual list),
+    optional ``header.count.noOfRecords`` against raw list length BEFORE filtering, and
+    required per-row fields. Preserves suppression codes as ``None`` (never ``0``).
+    """
 
     source_id = "trade_hk_csd"
-    requires_api_key_env = None
+    base_url = "https://tradeidds.censtatd.gov.hk/api/get"
     default_ext = "json"
-    auth_status_note = "None (public open data portal)"
-    format_status_note = "DATA.GOV.HK JSON/CSV — re-exports kept strictly separate"
+
+    def build_request(
+        self,
+        *,
+        period_start: str,
+        period_end: str,
+        trade_type: str | int,
+        statistic: str = "VCm",
+        frequency: str = "M",
+        codeclass: str | None = "HKHS6",
+        code: str | None = None,
+        partner_class: str | None = None,
+        partner: str | None = None,
+    ) -> tuple[str, dict[str, str], dict[str, str]]:
+        freq = frequency.strip().upper()
+        if freq not in {"M", "A"}:
+            raise ValueError("Trade-IDDS frequency must be M or A.")
+        if freq == "M":
+            _parse_yymm(period_start, "period_start")
+            _parse_yymm(period_end, "period_end")
+        elif any(
+            len(str(v).strip()) != 4 or not str(v).strip().isdigit()
+            for v in (period_start, period_end)
+        ):
+            raise ValueError("Annual Trade-IDDS periods must use YYYY format.")
+        start, end = str(period_start).strip(), str(period_end).strip()
+        if start > end:
+            raise ValueError("period_end must be >= period_start.")
+        stat = statistic.strip()
+        if stat not in {"VCm", "QCm", "VCy", "QCy"}:
+            raise ValueError("Trade-IDDS statistic must be VCm, QCm, VCy, or QCy.")
+        if freq == "M" and stat[-1].lower() != "m":
+            raise ValueError("Monthly Trade-IDDS requests require a monthly statistic.")
+        if freq == "A" and stat[-1].lower() != "y":
+            raise ValueError("Annual Trade-IDDS requests require an annual statistic.")
+        ttype = str(trade_type).strip().upper()
+        if ttype not in {"1", "2", "3", "4", "5", "ALL"}:
+            raise ValueError("Trade-IDDS trade_type must be 1, 2, 3, 4, 5, or ALL.")
+        params = {
+            "lang": "EN",
+            "sv": stat,
+            "freq": freq,
+            "period": f"{start},{end}",
+            "ttype": ttype,
+        }
+        if codeclass:
+            params["codeclass"] = codeclass.strip().upper()
+        if code:
+            params["code"] = code.strip()
+        if partner_class:
+            if partner_class.strip().upper() not in {"R", "C"}:
+                raise ValueError("Trade-IDDS partner class must be R or C.")
+            params["ccclass"] = partner_class.strip().upper()
+        if partner:
+            params["cc"] = partner.strip().upper()
+        return self.base_url, params, {"Accept": "application/json"}
+
+    def fetch(
+        self,
+        vintage: str,
+        *,
+        period_start: str,
+        period_end: str,
+        trade_type: str | int,
+        statistic: str = "VCm",
+        frequency: str = "M",
+        codeclass: str | None = "HKHS6",
+        code: str | None = None,
+        partner_class: str | None = None,
+        partner: str | None = None,
+        **kwargs: Any,
+    ) -> FetchResult:
+        url, params, headers = self.build_request(
+            period_start=period_start,
+            period_end=period_end,
+            trade_type=trade_type,
+            statistic=statistic,
+            frequency=frequency,
+            codeclass=codeclass,
+            code=code,
+            partner_class=partner_class,
+            partner=partner,
+        )
+        response = self._http_get(url, params=params, headers=headers)
+        records = self.parse(response.content)
+        return FetchResult(
+            source_id=self.config.source_id,
+            vintage=vintage,
+            url=url,
+            params=params,
+            http_status=response.status_code,
+            content_type=response.headers.get("Content-Type"),
+            body=response.content,
+            retrieved_at=utc_now_rfc3339(),
+            is_synthetic=self.is_mocked_or_synthetic,
+            records=records,
+        )
+
+    @staticmethod
+    def _parse_figure(raw: Any, *, idx: int, source_id: str) -> tuple[float | None, str | None]:
+        if raw is None:
+            return None, "missing"
+        if isinstance(raw, bool):
+            raise AdapterFetchError(source_id, f"Row {idx} field 'figure' cannot be boolean")
+        text = str(raw).strip()
+        if text.lower() in _HK_SUPPRESSION_TOKENS:
+            token = text or "blank"
+            return None, token
+        try:
+            return float(text.replace(",", "")), None
+        except ValueError as exc:
+            raise AdapterFetchError(
+                source_id,
+                f"Row {idx} field 'figure' is non-numeric and not a known suppression code: {raw!r}",
+            ) from exc
+
+    def parse(self, raw_bytes: bytes, **kwargs: Any) -> list[dict[str, Any]]:
+        payload = _parse_json_bytes(self.config.source_id, raw_bytes)
+        if not isinstance(payload, dict):
+            raise AdapterFetchError(self.config.source_id, "Trade-IDDS payload must be a JSON object.")
+
+        header = payload.get("header")
+        if not isinstance(header, dict):
+            raise AdapterFetchError(self.config.source_id, "Trade-IDDS response missing valid 'header' object.")
+
+        status = header.get("status")
+        if not isinstance(status, dict) or "code" not in status:
+            raise AdapterFetchError(self.config.source_id, "Trade-IDDS response missing valid 'header.status.code'.")
+        raw_code = status.get("code")
+        if isinstance(raw_code, bool) or str(raw_code).strip() != "0":
+            raise AdapterFetchError(
+                self.config.source_id,
+                f"Trade-IDDS error status {raw_code!r}: {status.get('description', '')}",
+            )
+
+        if "dataSet" not in payload:
+            raise AdapterFetchError(self.config.source_id, "Trade-IDDS response missing 'dataSet' key.")
+        dataset = payload["dataSet"]
+        if not isinstance(dataset, list):
+            raise AdapterFetchError(
+                self.config.source_id,
+                f"Trade-IDDS 'dataSet' must be a list, got {type(dataset).__name__}.",
+            )
+
+        count_obj = header.get("count")
+        if count_obj is not None:
+            if not isinstance(count_obj, dict) or "noOfRecords" not in count_obj:
+                raise AdapterFetchError(
+                    self.config.source_id,
+                    "Trade-IDDS 'header.count' is malformed (missing 'noOfRecords').",
+                )
+            declared_raw = count_obj["noOfRecords"]
+            if isinstance(declared_raw, bool):
+                raise AdapterFetchError(
+                    self.config.source_id,
+                    "Trade-IDDS 'header.count.noOfRecords' cannot be boolean.",
+                )
+            try:
+                declared = int(declared_raw)
+            except (TypeError, ValueError) as exc:
+                raise AdapterFetchError(
+                    self.config.source_id,
+                    f"Trade-IDDS 'header.count.noOfRecords' is not an integer: {declared_raw!r}",
+                ) from exc
+            if declared != len(dataset):
+                raise AdapterFetchError(
+                    self.config.source_id,
+                    f"Trade-IDDS count mismatch: header.count.noOfRecords={declared} != len(dataSet)={len(dataset)}.",
+                )
+
+        required_fields = ("period", "freq", "ttype", "cc", "sv", "unitEN")
+        records: list[dict[str, Any]] = []
+        for idx, item in enumerate(dataset):
+            if not isinstance(item, dict):
+                raise AdapterFetchError(
+                    self.config.source_id,
+                    f"Trade-IDDS dataSet[{idx}] must be an object, got {type(item).__name__}.",
+                )
+            for fname in required_fields:
+                if fname not in item or item[fname] is None or str(item[fname]).strip() == "":
+                    raise AdapterFetchError(
+                        self.config.source_id,
+                        f"Trade-IDDS dataSet[{idx}] missing required field '{fname}'.",
+                    )
+
+            unit = str(item["unitEN"]).strip()
+            value, suppression_code = self._parse_figure(
+                item.get("figure"), idx=idx, source_id=self.config.source_id
+            )
+            ttype_str = str(item["ttype"]).strip()
+            unit_norm = unit.upper().replace(" ", "")
+            is_hkd = "HK$" in unit_norm or "HKD" in unit_norm
+            is_thousand = "'000" in unit_norm or "THOUSAND" in unit_norm
+            records.append(
+                {
+                    "source_id": self.config.source_id,
+                    "reporter": "HKG",
+                    "period_native": str(item["period"]).strip(),
+                    "frequency": str(item["freq"]).strip().upper(),
+                    "trade_type_native": item["ttype"],
+                    "trade_type_desc_native": item.get("ttypeDescEN"),
+                    "partner_code_native": str(item["cc"]).strip(),
+                    "partner_name_native": item.get("ccDescEN"),
+                    "product_code_native": item.get("code"),
+                    "statistic_native": str(item["sv"]).strip(),
+                    "statistic_desc_native": item.get("svDescEN"),
+                    "value": value,
+                    "suppression_code": suppression_code,
+                    "currency": "HKD" if is_hkd else None,
+                    "value_unit": unit,
+                    "value_scale": 1000 if is_thousand else 1,
+                    "re_export_indicator": (
+                        "re_export_only"
+                        if ttype_str == "3"
+                        else "direct_only"
+                        if ttype_str == "2"
+                        else "includes_re_export"
+                        if ttype_str == "4"
+                        else "aggregate_only"
+                        if ttype_str == "5"
+                        else "unspecified"
+                    ),
+                }
+            )
+        return records
 
 
 class SingaporeStatAdapter(BaseSourceAdapter):
@@ -772,6 +1024,17 @@ class SingaporeStatAdapter(BaseSourceAdapter):
         )
         response = self._http_get(url, params=params, headers=headers)
         records = self.parse(response.content, hs_prefixes=hs_prefixes)
+        is_more = False
+        next_cursor: str | None = None
+        try:
+            data_obj = (json.loads(response.content.decode("utf-8-sig")) or {}).get("Data") or {}
+            is_more = bool(data_obj.get("isMore", False))
+            raw_cur = data_obj.get("nextCursor")
+            if raw_cur is not None and str(raw_cur).strip():
+                next_cursor = str(raw_cur).strip()
+        except Exception:
+            is_more = False
+            next_cursor = None
         return FetchResult(
             source_id=self.config.source_id,
             vintage=vintage,
@@ -783,6 +1046,8 @@ class SingaporeStatAdapter(BaseSourceAdapter):
             retrieved_at=utc_now_rfc3339(),
             is_synthetic=self.is_mocked_or_synthetic,
             records=records,
+            next_cursor=next_cursor,
+            has_more=is_more and next_cursor is not None,
         )
 
     @staticmethod
