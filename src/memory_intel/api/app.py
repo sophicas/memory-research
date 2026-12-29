@@ -1165,6 +1165,8 @@ def create_app(
             "frontend_readiness": bundle_check,
         }
 
+    _overview_cache: dict[tuple[str | None, str], dict[str, Any]] = {}
+
     @app.get("/api/overview")
     def api_overview(hs6: str = Query(default="", pattern="^(854232|852351|847330|core)?$")) -> dict[str, Any]:
         from dataclasses import replace
@@ -1172,6 +1174,11 @@ def create_app(
         from memory_intel.derived.metrics import resolve_disjoint_rows
 
         bundle = snapshot_reader.load_active()
+        cache_key = (bundle.snapshot_id, hs6)
+        cached = _overview_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
         rows = snapshot_reader.merged_observations(bundle)
         if hs6:
             codes = ("854232", "852351") if hs6 == "core" else (hs6,)
@@ -1195,7 +1202,13 @@ def create_app(
             mass[key][1] += float(r["quantity_1"]) * (100 if unit == "100kg" else 1)
         result["mass_values"] = [dict(hs6=code, flow=flow, period=period, usd_per_kg=round(usd/kg, 2))
             for (code, flow, period), (usd, kg) in sorted(mass.items()) if kg > 0]
+        if len(_overview_cache) > 16:
+            _overview_cache.clear()
+        _overview_cache[cache_key] = result
         return result
+
+    _trade_facets_cache: dict[str | None, dict[str, list[str]]] = {}
+    _trade_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
 
     @app.get("/api/trade")
     def api_trade(
@@ -1221,6 +1234,33 @@ def create_app(
         page_size: int = Query(default=50, ge=1, le=500),
     ) -> dict[str, Any]:
         bundle = snapshot_reader.load_active()
+        trade_key = (
+            bundle.snapshot_id,
+            date_from,
+            date_to,
+            reporter,
+            partner,
+            flow,
+            hs_code,
+            product_group,
+            source_id,
+            valuation_basis,
+            status,
+            frequency,
+            classification_revision,
+            customs_regime,
+            country_group,
+            search,
+            include_reexports,
+            sort_by,
+            sort_dir,
+            page,
+            page_size,
+        )
+        cached_trade = _trade_cache.get(trade_key)
+        if cached_trade is not None:
+            return cached_trade
+
         all_rows = snapshot_reader.merged_observations(bundle)
         geo_data = catalog.load_geography()
         geo_groups = geo_data.get("groups") or []
@@ -1361,56 +1401,74 @@ def create_app(
             "excluded_aggregates": partner_hhi_res["excluded_aggregates"],
         }
 
-        # Facets from full unfiltered snapshot so users can always switch filters
-        facets = {
-            "reporters": sorted(
-                {
-                    str(r.get("reporter_name_native") or r.get("reporter_code_native"))
-                    for r in all_rows
-                    if r.get("reporter_name_native") or r.get("reporter_code_native")
-                }
-            ),
-            "partners": sorted(
-                {
-                    str(r.get("partner_name_native") or r.get("partner_code_native"))
-                    for r in all_rows
-                    if r.get("partner_name_native") or r.get("partner_code_native")
-                }
-            ),
-            "flows": sorted({str(r.get("flow_code")) for r in all_rows if r.get("flow_code")}),
-            "hs_codes": sorted(
-                {str(r.get("product_code_native")) for r in all_rows if r.get("product_code_native")}
-            ),
-            "product_groups": ["Memory ICs (HS 854232)", "SSD (HS 852351)", "DRAM", "NAND"],
-            "source_ids": sorted({str(r.get("source_id")) for r in all_rows if r.get("source_id")}),
-            "valuation_bases": sorted(
-                {str(r.get("valuation_basis")) for r in all_rows if r.get("valuation_basis")}
-            ),
-            "statuses": sorted(
-                {str(r.get("quality_status")) for r in all_rows if r.get("quality_status")}
-            ),
-            "periods": sorted({str(r.get("period_key")) for r in all_rows if r.get("period_key")}),
-            "frequencies": sorted(
-                {str(r.get("frequency")) for r in all_rows if r.get("frequency")}
-            ),
-            "classification_revisions": sorted(
-                {
-                    str(r.get("classification_revision") or r.get("hs_version"))
-                    for r in all_rows
-                    if r.get("classification_revision") or r.get("hs_version")
-                }
-            ),
-            "customs_regimes": sorted(
-                {
-                    str(r.get("customs_regime") or r.get("trade_system"))
-                    for r in all_rows
-                    if r.get("customs_regime") or r.get("trade_system")
-                }
-            ),
-            "country_groups": sorted(
-                {str(g.get("group_id")) for g in geo_groups if g.get("group_id")}
-            ),
-        }
+        # Facets from full unfiltered snapshot (single-pass, cached per snapshot_id)
+        facets = _trade_facets_cache.get(bundle.snapshot_id)
+        if facets is None:
+            f_reporters: set[str] = set()
+            f_partners: set[str] = set()
+            f_flows: set[str] = set()
+            f_hs: set[str] = set()
+            f_sources: set[str] = set()
+            f_val_bases: set[str] = set()
+            f_statuses: set[str] = set()
+            f_periods: set[str] = set()
+            f_freqs: set[str] = set()
+            f_revs: set[str] = set()
+            f_regimes: set[str] = set()
+            for r in all_rows:
+                rep_v = r.get("reporter_name_native") or r.get("reporter_code_native")
+                if rep_v:
+                    f_reporters.add(str(rep_v))
+                par_v = r.get("partner_name_native") or r.get("partner_code_native")
+                if par_v:
+                    f_partners.add(str(par_v))
+                fl_v = r.get("flow_code")
+                if fl_v:
+                    f_flows.add(str(fl_v))
+                hs_v = r.get("product_code_native")
+                if hs_v:
+                    f_hs.add(str(hs_v))
+                src_v = r.get("source_id")
+                if src_v:
+                    f_sources.add(str(src_v))
+                vb_v = r.get("valuation_basis")
+                if vb_v:
+                    f_val_bases.add(str(vb_v))
+                st_v = r.get("quality_status")
+                if st_v:
+                    f_statuses.add(str(st_v))
+                pk_v = r.get("period_key")
+                if pk_v:
+                    f_periods.add(str(pk_v))
+                fr_v = r.get("frequency")
+                if fr_v:
+                    f_freqs.add(str(fr_v))
+                rv_v = r.get("classification_revision") or r.get("hs_version")
+                if rv_v:
+                    f_revs.add(str(rv_v))
+                rg_v = r.get("customs_regime") or r.get("trade_system")
+                if rg_v:
+                    f_regimes.add(str(rg_v))
+            facets = {
+                "reporters": sorted(f_reporters),
+                "partners": sorted(f_partners),
+                "flows": sorted(f_flows),
+                "hs_codes": sorted(f_hs),
+                "product_groups": ["Memory ICs (HS 854232)", "SSD (HS 852351)", "DRAM", "NAND"],
+                "source_ids": sorted(f_sources),
+                "valuation_bases": sorted(f_val_bases),
+                "statuses": sorted(f_statuses),
+                "periods": sorted(f_periods),
+                "frequencies": sorted(f_freqs),
+                "classification_revisions": sorted(f_revs),
+                "customs_regimes": sorted(f_regimes),
+                "country_groups": sorted(
+                    {str(g.get("group_id")) for g in geo_groups if g.get("group_id")}
+                ),
+            }
+            if len(_trade_facets_cache) > 8:
+                _trade_facets_cache.clear()
+            _trade_facets_cache[bundle.snapshot_id] = facets
 
         active_filters = {
             k: v
@@ -1434,7 +1492,7 @@ def create_app(
             if v is not None and str(v).strip() != ""
         }
 
-        return {
+        payload_trade = {
             "snapshot_meta": bundle.banner_meta(),
             "rows": page_rows,
             "total_count": total_count,
@@ -1453,12 +1511,18 @@ def create_app(
                 "hhi": hhi_payload,
             },
         }
+        if len(_trade_cache) > 64:
+            _trade_cache.clear()
+        _trade_cache[trade_key] = payload_trade
+        return payload_trade
 
     @app.get("/api/mirror")
     def api_mirror(
         discrepancy_only: bool = Query(default=False),
         period: str | None = Query(default=None),
         search: str | None = Query(default=None),
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=200, ge=1, le=2000),
     ) -> dict[str, Any]:
         bundle = snapshot_reader.load_active()
         pairs = list(bundle.mirror_comparisons)
@@ -1485,10 +1549,15 @@ def create_app(
         from memory_intel.derived.metrics import compute_mirror_counts
         counts = compute_mirror_counts(bundle.mirror_comparisons)
         flagged_count = counts["triggers_count"]
+        total_filtered = len(pairs)
+        start = (page - 1) * page_size
+        page_pairs = pairs[start : start + page_size]
         return {
             "snapshot_meta": bundle.banner_meta(),
-            "pairs": pairs,
-            "total_count": len(pairs),
+            "pairs": page_pairs,
+            "page": page,
+            "page_size": page_size,
+            "total_count": total_filtered,
             "all_pairs_count": len(bundle.mirror_comparisons),
             "counts": counts,
             "flagged_count": flagged_count,

@@ -20,8 +20,8 @@ from memory_intel.snapshots.builder import (
 
 def _clean_value(val: Any) -> Any:
     """Convert NaN/Inf floats and numpy/arrow scalars to JSON-safe Python types."""
-    if val is None:
-        return None
+    if val is None or isinstance(val, (str, int, bool)):
+        return val
     if isinstance(val, float):
         if math.isnan(val) or math.isinf(val):
             return None
@@ -96,6 +96,8 @@ class SnapshotReader:
         self.snapshots_dir = self.data_dir / "snapshots"
         self._cached_id: str | None = None
         self._cached_bundle: SnapshotBundle | None = None
+        self._cached_merged_id: str | None = None
+        self._cached_merged: list[dict[str, Any]] | None = None
 
     def get_last_good_id(self) -> str | None:
         pointer = self.snapshots_dir / LAST_GOOD_POINTER_FILE
@@ -166,6 +168,14 @@ class SnapshotReader:
     def merged_observations(self, bundle: SnapshotBundle | None = None) -> list[dict[str, Any]]:
         """Join normalized observations with their derived fields by ``observation_id``."""
         active = bundle or self.load_active()
+        if (
+            active.snapshot_id is not None
+            and self._cached_merged is not None
+            and self._cached_merged_id == active.snapshot_id
+            and active is self._cached_bundle
+        ):
+            return self._cached_merged
+
         derived_by_id = {row["observation_id"]: row for row in active.derived if row.get("observation_id")}
         merged: list[dict[str, Any]] = []
         for obs in active.observations:
@@ -197,8 +207,13 @@ class SnapshotReader:
                     "data_label": active.data_label,
                 }
             )
+        if active.snapshot_id is not None and active is self._cached_bundle:
+            self._cached_merged_id = active.snapshot_id
+            self._cached_merged = merged
         return merged
 
     def invalidate(self) -> None:
         self._cached_id = None
         self._cached_bundle = None
+        self._cached_merged_id = None
+        self._cached_merged = None
