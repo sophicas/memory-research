@@ -820,7 +820,46 @@ export function TradePage() {
         </Tabs.Content>
 
         <Tabs.Content value="multiples">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-[#dde2e8] bg-white px-4 py-2.5 text-[11px]">
+            <span className="font-semibold text-[#051c2c]">
+              {tr("Small Multiples — Country group:", "小多图 — 国家/地区分组：")}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([
+                { id: "auto", en: "Top 6 (Auto)", zh: "默认前6", reps: "" },
+                { id: "eu_core", en: "EU Core", zh: "欧盟核心", reps: "DE,NL,FR,IT,IE,ES" },
+                { id: "central", en: "Central Europe", zh: "中欧", reps: "CZ,PL,HU,SK,RO,AT" },
+                { id: "western", en: "Western EU", zh: "西欧", reps: "DE,NL,FR,BE,IE,LU" },
+                { id: "southern", en: "Southern EU", zh: "南欧", reps: "IT,ES,PT,GR,HR,SI" },
+                { id: "nordics", en: "Nordics & Baltics", zh: "北欧与波罗的海", reps: "SE,DK,FI,EE,LT,LV" },
+              ] as const).map((g) => {
+                const cur = searchParams.get("sm_reporters") ?? "";
+                const active = cur === g.reps;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      const next = new URLSearchParams(searchParams);
+                      if (g.reps) next.set("sm_reporters", g.reps);
+                      else next.delete("sm_reporters");
+                      next.set("page", "1");
+                      setSearchParams(next, { replace: true });
+                    }}
+                    className={`px-2.5 py-1 rounded-sm border font-medium transition-colors ${
+                      active
+                        ? "bg-[#102a43] text-white border-[#102a43]"
+                        : "bg-white text-[#334e68] border-[#cbd5e1] hover:bg-[#f1f5f9]"
+                    }`}
+                  >
+                    {chinese ? g.zh : g.en}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {(data?.aggregations.small_multiples ?? []).length === 0 ? (
               <div className="col-span-full rounded-sm border border-[#dde2e8] bg-white p-6 text-center text-xs text-[#64748b]">
                 {tr("No time-series data available for active filters.", "当前筛选条件下暂无时间序列数据。")}

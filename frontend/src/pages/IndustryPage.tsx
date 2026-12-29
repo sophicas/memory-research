@@ -27,6 +27,8 @@ export function IndustryPage() {
   const [rangePreset, setRangePreset] = useState<string>("36");
   const [fromMonth, setFromMonth] = useState<string>("");
   const [toMonth, setToMonth] = useState<string>("");
+  const [companyFilter, setCompanyFilter] = useState<string>("ALL");
+  const [policyFilter, setPolicyFilter] = useState<string>("ALL");
 
   useEffect(() => {
     let active = true;
@@ -84,6 +86,18 @@ export function IndustryPage() {
     );
   }
 
+  // Sort & deduplicate FRED points chronologically (prevents line kinks)
+  const cleanPoints = (points: [string, number | null][]): [string, number | null][] => {
+    const byMonth = new Map<string, [string, number | null]>();
+    for (const p of points) {
+      const ym = p[0].slice(0, 7);
+      if (ym) byMonth.set(ym, [ym, p[1]]);
+    }
+    return Array.from(byMonth.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, v]) => v);
+  };
+
   const allMonths = Array.from(
     new Set(data.series.flatMap((s) => s.points.map((p) => p[0].slice(0, 7))))
   ).sort();
@@ -97,22 +111,25 @@ export function IndustryPage() {
   };
 
   const filterSeriesPoints = (points: [string, number | null][]) => {
+    const sorted = cleanPoints(points);
     if (rangePreset === "custom") {
-      return points.filter((p) => {
-        const ym = p[0].slice(0, 7);
+      return sorted.filter((p) => {
+        const ym = p[0];
         if (fromMonth && ym < fromMonth) return false;
         if (toMonth && ym > toMonth) return false;
         return true;
       });
     }
-    if (rangePreset === "2017+") {
-      return points.filter((p) => p[0].slice(0, 7) >= "2017-01");
-    }
     if (rangePreset === "all") {
-      return points;
+      return sorted;
     }
     const n = Number(rangePreset);
-    return Number.isFinite(n) && n > 0 ? points.slice(-n) : points;
+    return Number.isFinite(n) && n > 0 ? sorted.slice(-n) : sorted;
+  };
+
+  const pctChange = (cur: number | null | undefined, prev: number | null | undefined) => {
+    if (cur == null || prev == null || prev === 0) return null;
+    return ((cur - prev) / Math.abs(prev)) * 100;
   };
 
   return (
@@ -133,7 +150,7 @@ export function IndustryPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <div className="flex items-center rounded-sm border border-[#c2cbd6] bg-white overflow-hidden">
+          <div className="flex items-center rounded-sm border border-[#c2cbd6] bg-white overflow-hidden divide-x divide-[#cbd5e1]">
             {([
               ["1", "1M"],
               ["6", "6M"],
@@ -141,7 +158,6 @@ export function IndustryPage() {
               ["24", "2Y"],
               ["36", "3Y"],
               ["60", "5Y"],
-              ["2017+", "2017+"],
               ["all", tr("All", "全部")],
             ] as const).map(([key, label]) => (
               <button
@@ -192,8 +208,16 @@ export function IndustryPage() {
       {/* FRED Semiconductor Cycle Series */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {data.series.map((s) => {
+          const allSorted = cleanPoints(s.points);
           const pts = filterSeriesPoints(s.points);
           const latest = pts[pts.length - 1];
+          const latestIdxAll = latest ? allSorted.findIndex((p) => p[0] === latest[0]) : -1;
+          const mom = latestIdxAll >= 1 ? pctChange(allSorted[latestIdxAll][1], allSorted[latestIdxAll - 1][1]) : null;
+          const yoy = latestIdxAll >= 12 ? pctChange(allSorted[latestIdxAll][1], allSorted[latestIdxAll - 12][1]) : null;
+          const nums = pts.map((p) => p[1]).filter((v): v is number => v != null);
+          const pMin = nums.length ? Math.min(...nums) : null;
+          const pMax = nums.length ? Math.max(...nums) : null;
+          const pAvg = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
           const category =
             s.code === "A34SNO"
               ? tr("Demand Context", "需求背景")
@@ -215,11 +239,30 @@ export function IndustryPage() {
                   <div className="font-editorial text-lg leading-none tabular-nums text-[#051c2c]">
                     {latest?.[1] != null ? latest[1].toLocaleString() : "—"}
                   </div>
-                  <div className="mt-1 text-[10px] text-[#52606d] code-mono">
-                    {latest?.[0]?.slice(0, 7) ?? "—"} · {s.unit}
+                  <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] tabular-nums">
+                    {mom !== null && (
+                      <span className={mom >= 0 ? "text-[#0f766e] font-semibold" : "text-[#b42318] font-semibold"}>
+                        MoM {mom >= 0 ? "+" : ""}{mom.toFixed(1)}%
+                      </span>
+                    )}
+                    {yoy !== null && (
+                      <span className={yoy >= 0 ? "text-[#0f766e] font-semibold" : "text-[#b42318] font-semibold"}>
+                        YoY {yoy >= 0 ? "+" : ""}{yoy.toFixed(1)}%
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[10px] text-[#52606d] code-mono">
+                    {latest?.[0] ?? "—"} · {s.unit}
                   </div>
                 </div>
               </div>
+              {pMin != null && pMax != null && pAvg != null && (
+                <div className="mt-2 flex items-center gap-4 text-[10px] text-[#486581] tabular-nums">
+                  <span>{tr("Low", "最低")}: <strong className="text-[#051c2c]">{pMin.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong></span>
+                  <span>{tr("Avg", "均值")}: <strong className="text-[#051c2c]">{pAvg.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong></span>
+                  <span>{tr("High", "最高")}: <strong className="text-[#051c2c]">{pMax.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong></span>
+                </div>
+              )}
               <EChartBox
                 height={210}
                 option={{
@@ -273,83 +316,170 @@ export function IndustryPage() {
       </section>
 
       {/* Company Disclosures Table */}
-      <section className="rounded-sm border border-[#dde2e8] bg-white">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#dde2e8] px-5 py-3.5">
-          <h2 className="font-editorial text-base text-[#051c2c]">
-            {tr("Company Financials & Capital Spending", "企业财务与资本支出")}
-          </h2>
-          <span className="text-[11px] text-[#52606d]">
-            {data.financials.length} {tr("verified records (native currency)", "条核实记录")}
-          </span>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left text-xs">
-            <thead className="border-b border-[#dde2e8] bg-[#f7f8fa] text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
-              <tr>
-                <th className="px-5 py-2.5">{tr("Company", "企业")}</th>
-                <th className="px-5 py-2.5">{tr("Period", "周期")}</th>
-                <th className="px-5 py-2.5">{tr("Metric", "指标")}</th>
-                <th className="px-5 py-2.5 text-right">{tr("Value", "数值")}</th>
-                <th className="px-5 py-2.5">{tr("Source", "来源")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#edf0f4]">
-              {data.financials.map((f) => (
-                <tr key={f.company + f.metric + f.period} className="hover:bg-[#f7f8fa]">
-                  <td className="px-5 py-2.5 font-semibold text-[#132a42]">{f.company}</td>
-                  <td className="px-5 py-2.5 text-[#52606d] code-mono">{f.period}</td>
-                  <td className="px-5 py-2.5 text-[#334e68]">{f.metric}</td>
-                  <td className="px-5 py-2.5 text-right tabular-nums text-[#051c2c]">
-                    {f.value.toLocaleString()} <span className="text-[#52606d]">{f.unit}</span>
-                  </td>
-                  <td className="px-5 py-2.5">
-                    <a
-                      className="text-[#334e68] underline decoration-[#cbd5e1] hover:text-[#2251ff]"
-                      href={f.url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {f.source}
-                    </a>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      {(() => {
+        const companies = Array.from(new Set(data.financials.map((f) => f.company))).sort();
+        const filteredFinancials =
+          companyFilter === "ALL"
+            ? data.financials
+            : data.financials.filter((f) => f.company === companyFilter);
+        return (
+          <section className="rounded-sm border border-[#dde2e8] bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dde2e8] px-5 py-3.5">
+              <div className="flex items-baseline gap-2.5">
+                <h2 className="font-editorial text-base text-[#051c2c]">
+                  {tr("Company Financials & Capital Spending", "企业财务与资本支出")}
+                </h2>
+                <span className="text-[11px] text-[#52606d]">
+                  {filteredFinancials.length} / {data.financials.length}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                <button
+                  type="button"
+                  aria-pressed={companyFilter === "ALL"}
+                  onClick={() => setCompanyFilter("ALL")}
+                  className={`px-2 py-1 rounded-sm border font-medium ${
+                    companyFilter === "ALL"
+                      ? "bg-[#102a43] text-white border-[#102a43]"
+                      : "bg-white text-[#334e68] border-[#cbd5e1] hover:bg-[#f1f5f9]"
+                  }`}
+                >
+                  {tr("All", "全部")}
+                </button>
+                {companies.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-pressed={companyFilter === c}
+                    onClick={() => setCompanyFilter(c)}
+                    className={`px-2 py-1 rounded-sm border font-medium ${
+                      companyFilter === c
+                        ? "bg-[#102a43] text-white border-[#102a43]"
+                        : "bg-white text-[#334e68] border-[#cbd5e1] hover:bg-[#f1f5f9]"
+                    }`}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left text-xs">
+                <thead className="border-b border-[#dde2e8] bg-[#f7f8fa] text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
+                  <tr>
+                    <th className="px-5 py-2.5">{tr("Company", "企业")}</th>
+                    <th className="px-5 py-2.5">{tr("Period", "周期")}</th>
+                    <th className="px-5 py-2.5">{tr("Metric", "指标")}</th>
+                    <th className="px-5 py-2.5 text-right">{tr("Value", "数值")}</th>
+                    <th className="px-5 py-2.5">{tr("Source", "来源")}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#edf0f4]">
+                  {filteredFinancials.map((f) => (
+                    <tr key={f.company + f.metric + f.period + f.source} className="hover:bg-[#f7f8fa]">
+                      <td className="px-5 py-2.5 font-semibold text-[#132a42]">{f.company}</td>
+                      <td className="px-5 py-2.5 text-[#52606d] code-mono">{f.period}</td>
+                      <td className="px-5 py-2.5 text-[#334e68]">{f.metric}</td>
+                      <td className="px-5 py-2.5 text-right tabular-nums text-[#051c2c]">
+                        {f.value.toLocaleString()} <span className="text-[#52606d]">{f.unit}</span>
+                      </td>
+                      <td className="px-5 py-2.5">
+                        <a
+                          className="text-[#334e68] underline decoration-[#cbd5e1] hover:text-[#2251ff]"
+                          href={f.url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {f.source}
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Policy Timeline */}
-      <section className="rounded-sm border border-[#dde2e8] bg-white">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#dde2e8] px-5 py-3.5">
-          <h2 className="font-editorial text-base text-[#051c2c]">
-            {tr("Export Controls & Policy Timeline", "出口管制与政策时间线")}
-          </h2>
-          <span className="text-[11px] text-[#52606d]">
-            {data.policy.length} {tr("EU / US / NL / KR releases", "条官方公告")}
-          </span>
-        </div>
-        <div className="divide-y divide-[#edf0f4] px-5 py-2">
-          {!data.policy.length && (
-            <p className="py-4 text-xs text-[#52606d]">
-              {tr("No verified policy publications retrieved.", "未获取可核实的政策公告。")}
-            </p>
-          )}
-          {data.policy.map((p) => (
-            <div key={p.link} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5 text-xs">
-              <time className="shrink-0 w-24 font-medium text-[#0f766e] code-mono">{p.date}</time>
-              <a
-                href={p.link}
-                target="_blank"
-                rel="noreferrer"
-                className="text-[#132a42] hover:text-[#2251ff] hover:underline leading-relaxed"
-              >
-                {p.title}
-              </a>
+      {(() => {
+        const getJurisdiction = (p: { source: string; link: string }) => {
+          const s = `${p.source} ${p.link}`.toLowerCase();
+          if (s.includes("bis") || s.includes("federalregister")) return "US BIS";
+          if (s.includes("eurlex") || s.includes("eur-lex") || s.includes("europa")) return "EU";
+          if (s.includes("koop") || s.includes("overheid")) return "NL";
+          if (s.includes("motir") || s.includes("motie") || s.includes("korea")) return "KR";
+          return "OTHER";
+        };
+        const filteredPolicy =
+          policyFilter === "ALL"
+            ? data.policy
+            : data.policy.filter((p) => getJurisdiction(p) === policyFilter);
+        return (
+          <section className="rounded-sm border border-[#dde2e8] bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dde2e8] px-5 py-3.5">
+              <div className="flex items-baseline gap-2.5">
+                <h2 className="font-editorial text-base text-[#051c2c]">
+                  {tr("Export Controls & Policy Timeline", "出口管制与政策时间线")}
+                </h2>
+                <span className="text-[11px] text-[#52606d]">
+                  {filteredPolicy.length} / {data.policy.length}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                {([
+                  ["ALL", tr("All", "全部")],
+                  ["US BIS", "US BIS"],
+                  ["EU", "EU"],
+                  ["NL", "NL"],
+                  ["KR", "KR"],
+                ] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={policyFilter === key}
+                    onClick={() => setPolicyFilter(key)}
+                    className={`px-2 py-1 rounded-sm border font-medium ${
+                      policyFilter === key
+                        ? "bg-[#102a43] text-white border-[#102a43]"
+                        : "bg-white text-[#334e68] border-[#cbd5e1] hover:bg-[#f1f5f9]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-          ))}
-        </div>
-      </section>
+            <div className="divide-y divide-[#edf0f4] px-5 py-2">
+              {!filteredPolicy.length && (
+                <p className="py-4 text-xs text-[#52606d]">
+                  {tr("No policy releases match this filter.", "当前筛选无政策公告。")}
+                </p>
+              )}
+              {filteredPolicy.map((p) => {
+                const jur = getJurisdiction(p);
+                return (
+                  <div key={p.link} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5 text-xs">
+                    <time className="shrink-0 w-24 font-medium text-[#0f766e] code-mono">{p.date}</time>
+                    <span className="shrink-0 rounded-sm bg-[#eef2f6] px-1.5 py-0.5 text-[10px] font-semibold text-[#334e68] code-mono">
+                      {jur}
+                    </span>
+                    <a
+                      href={p.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[#132a42] hover:text-[#2251ff] hover:underline leading-relaxed flex-1 min-w-[200px]"
+                    >
+                      {p.title}
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
     </div>
   );
 }

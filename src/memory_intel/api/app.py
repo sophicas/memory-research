@@ -1610,6 +1610,7 @@ def create_app(
         search: str | None = Query(default=None),
         matrix_reporters: str | None = Query(default=None),
         matrix_partners: str | None = Query(default=None),
+        sm_reporters: str | None = Query(default=None),
         sort_by: str = Query(default="period_key"),
         sort_dir: str = Query(default="desc"),
         page: int = Query(default=1, ge=1),
@@ -1640,6 +1641,7 @@ def create_app(
             search or "",
             (matrix_reporters or "").upper(),
             (matrix_partners or "").upper(),
+            (sm_reporters or "").upper(),
             sort_by,
             sort_dir,
             page,
@@ -1777,9 +1779,15 @@ def create_app(
                 f"SELECT reporter, SUM(usd) AS v FROM read_parquet(?) WHERE {where_sql} GROUP BY reporter",
                 [files, *params],
             ).fetchall()
+            custom_sm = [
+                c.strip().upper()
+                for c in (sm_reporters or "").split(",")
+                if re.fullmatch(r"[A-Za-z]{2}", c.strip())
+            ][:12]
+            sm_reps = custom_sm if custom_sm else top_reps[:6]
             small_mult_rows: list[tuple[Any, ...]] = []
-            if top_reps[:6]:
-                rep_in6 = ",".join(f"'{r}'" for r in top_reps[:6])
+            if sm_reps:
+                rep_in6 = ",".join(f"'{r}'" for r in sm_reps)
                 small_mult_rows = con.execute(
                     f"""
                     SELECT reporter, month, SUM(usd) AS v
@@ -1864,7 +1872,7 @@ def create_app(
             "aggregations": {
                 "rankings": [{"entity": str(r), "value_usd": round(float(v or 0.0), 2)} for r, v in rank_rows],
                 "partner_rankings": [{"entity": str(p), "value_usd": round(float(v or 0.0), 2)} for p, v in part_rank_rows],
-                "small_multiples": [{"entity": r, "series": sm_map.get(r, [])} for r in top_reps[:6]],
+                "small_multiples": [{"entity": r, "series": sm_map.get(r, [])} for r in sm_reps],
                 "corridor_matrix": {"reporters": m_reps, "partners": m_parts, "cells": matrix_cells},
                 "composition": [{"product_group": _PLAB.get(str(c), f"HS {c}"), "value_usd": round(float(v or 0.0), 2)} for c, v in comp_rows],
                 "hhi": {
