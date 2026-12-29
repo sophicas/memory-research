@@ -184,7 +184,13 @@ def test_query_cn8_breakdown_keeps_detail_separate(tmp_path: Path) -> None:
         {"month": "2025-01", "reporter": "NL", "partner": "KR", "cn8": "85423231", "flow": "import", "usd": 40.0},
         {"month": "2025-01", "reporter": "NL", "partner": "KR", "cn8": "85423245", "flow": "import", "usd": 60.0},
     ]), folder / "panel_2025-01.parquet")
-    assert query_cn8_breakdown(tmp_path) == [
-        {"cn8": "85423245", "label": "Flash", "total_usd": 60.0, "share_pct": 60.0},
-        {"cn8": "85423231", "label": "SRAM", "total_usd": 40.0, "share_pct": 40.0},
+    result = query_cn8_breakdown(tmp_path)
+    assert [(r["label"], r["share_pct"]) for r in result] == [("SRAM", 60), ("DRAM", 40)]
+    assert result[0]["start"] == result[0]["end"] == "2025-01"
+    assert query_cn8_breakdown(tmp_path, date_to="2024-12") == []
+    assert query_cn8_breakdown(tmp_path, date_from="2025-02") == []
+    from memory_intel.orchestration.history import CN8_LABELS, SUBCODES
+    assert [CN8_LABELS.get(code, "Other memory") for code in sorted(SUBCODES)] == [
+        "Other memory", "Other memory", "DRAM", "DRAM", "SRAM",
+        "Other memory", "Flash", "Flash", "Other memory", "Other memory",
     ]

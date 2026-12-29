@@ -1,17 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { I18nProvider } from "./i18n";
 import { api } from "./lib/api";
 import { Layout } from "./components/Layout";
 import { OverviewPage } from "./pages/OverviewPage";
-import { IndustryPage } from "./pages/IndustryPage";
-import { HistoryPage } from "./pages/HistoryPage";
-import { TradePage } from "./pages/TradePage";
-import { MirrorPage } from "./pages/MirrorPage";
-import { EvidencePage } from "./pages/EvidencePage";
-import { MethodologyPage } from "./pages/MethodologyPage";
-import { BriefingPage } from "./pages/BriefingPage";
-import { OperatorPage } from "./pages/OperatorPage";
+const IndustryPage = lazy(() => import("./pages/IndustryPage").then((module) => ({ default: module.IndustryPage })));
+const HistoryPage = lazy(() => import("./pages/HistoryPage").then((module) => ({ default: module.HistoryPage })));
+const TradePage = lazy(() => import("./pages/TradePage").then((module) => ({ default: module.TradePage })));
+const MirrorPage = lazy(() => import("./pages/MirrorPage").then((module) => ({ default: module.MirrorPage })));
+const EvidencePage = lazy(() => import("./pages/EvidencePage").then((module) => ({ default: module.EvidencePage })));
+const MethodologyPage = lazy(() => import("./pages/MethodologyPage").then((module) => ({ default: module.MethodologyPage })));
+const BriefingPage = lazy(() => import("./pages/BriefingPage").then((module) => ({ default: module.BriefingPage })));
+const OperatorPage = lazy(() => import("./pages/OperatorPage").then((module) => ({ default: module.OperatorPage })));
 import type { HealthResponse } from "./types";
 
 export function App() {
@@ -40,7 +40,8 @@ export function App() {
     <I18nProvider>
       <BrowserRouter>
         <Layout health={health} healthLoading={healthLoading}>
-          <Routes>
+          <Suspense fallback={<div className="min-h-[50vh] grid place-items-center text-sm text-[#486581]">Loading…</div>}>
+            <Routes>
             <Route path="/" element={<OverviewPage />} />
             <Route path="/industry" element={<IndustryPage />} />
             <Route path="/history" element={<HistoryPage />} />
@@ -51,7 +52,8 @@ export function App() {
             <Route path="/briefing" element={<BriefingPage />} />
             <Route path="/operator" element={<OperatorPage onSnapshotUpdated={loadHealth} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </Layout>
       </BrowserRouter>
     </I18nProvider>

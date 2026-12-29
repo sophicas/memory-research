@@ -19,17 +19,13 @@ from memory_intel.ingestion.registry import build_default_registry
 REPORTERS = "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK".split()
 SUBCODES = ["854232" + suffix for suffix in "11 19 31 39 45 55 61 69 75 90".split()]
 PRODUCTS = ["854232", "852351", "847330"]
+# Eurostat DS-045409 product labels. MCO and multichip codes do not identify DRAM.
 CN8_LABELS = {
-    "85423211": "DRAM",
-    "85423219": "DRAM",
-    "85423231": "SRAM",
-    "85423239": "Other memory",
-    "85423245": "Flash",
-    "85423255": "Other memory",
+    "85423231": "DRAM",
+    "85423239": "DRAM",
+    "85423245": "SRAM",
     "85423261": "Flash",
     "85423269": "Flash",
-    "85423275": "Other memory",
-    "85423290": "Other memory",
 }
 ECB = "https://data-api.ecb.europa.eu/service/data/EXR/M.USD.EUR.SP00.A"
 COMEXT = "trade_eurostat_comext"
@@ -204,18 +200,22 @@ def query_history(root, reporter, hs6, flow, partner=""):
     return dict(**meta, scope={"reporter_count": scope_row[0], "first_month": scope_row[1], "last_month": scope_row[2], "source_count": len(meta.get("sources", []))}, series=series, partners=partners)
 
 
-def query_cn8_breakdown(root: Path, *, date_from="", date_to=""):
+def query_cn8_breakdown(root: Path, *, date_from="", date_to="", vintage=None):
     """Read the optional CN8 panel without adding it to the HS6 totals."""
     import duckdb
 
     pointer = root / "cn8" / "active.txt"
-    if not pointer.is_file():
+    if vintage is None:
+        vintage = pointer.read_text(encoding="ascii").strip() if pointer.is_file() else ""
+    if not vintage:
         return []
-    vintage = pointer.read_text(encoding="ascii").strip()
     if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}_cn", vintage):
         raise ValueError("Invalid CN8 active pointer")
     folder = pointer.parent / vintage
-    files = sorted(str(path) for path in folder.glob("panel_*.parquet"))
+    files = sorted(
+        str(path) for path in folder.glob("panel_????-??.parquet")
+        if (date_from or "0000-01") <= path.stem[6:] <= (date_to or "9999-12")
+    )
     if not files:
         return []
     clauses = ["usd IS NOT NULL"]
@@ -228,19 +228,23 @@ def query_cn8_breakdown(root: Path, *, date_from="", date_to=""):
         params.append(date_to)
     with duckdb.connect() as db:
         rows = db.execute(
-            f"SELECT cn8, SUM(usd) AS usd FROM read_parquet(?) WHERE {' AND '.join(clauses)} GROUP BY cn8",
+            f"SELECT cn8, SUM(usd) AS usd, MIN(month), MAX(month) FROM read_parquet(?) WHERE {' AND '.join(clauses)} GROUP BY cn8",
             params,
         ).fetchall()
     grouped: dict[str, tuple[list[str], float]] = {}
-    for code, value in rows:
+    for code, value, _, _ in rows:
         code = str(code)
         label = CN8_LABELS.get(code, "Other memory")
         codes, amount = grouped.get(label, ([], 0.0))
         codes.append(code)
         grouped[label] = (codes, amount + float(value or 0))
+    if not rows:
+        return []
+    first = min(row[2] for row in rows)
+    last = max(row[3] for row in rows)
     total = sum(amount for _, amount in grouped.values())
     return [
-        {"cn8": ",".join(sorted(codes)), "label": label,
+        {"cn8": ",".join(sorted(codes)), "label": label, "start": first, "end": last,
          "total_usd": round(amount, 2),
          "share_pct": round(amount * 100 / total, 1) if total else 0.0}
         for label, (codes, amount) in sorted(grouped.items(), key=lambda item: item[1][1], reverse=True)

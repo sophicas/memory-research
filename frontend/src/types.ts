@@ -136,6 +136,8 @@ export interface OverviewResponse {
   }>;
   cn8_breakdown?: Array<{
     cn8: string;
+    start: string;
+    end: string;
     label: string;
     total_usd: number;
     share_pct: number;

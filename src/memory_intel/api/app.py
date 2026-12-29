@@ -1252,7 +1252,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="No history parquet files found.")
 
         cn8_pointer = resolved_data / "cn8" / "active.txt"
-        cn8_vintage = cn8_pointer.read_text(encoding="ascii").strip() if cn8_pointer.is_file() else ""
+        cn8_vintage = cn8_pointer.read_text(encoding="ascii").strip() if hs6 in ("", "core", "854232") and cn8_pointer.is_file() else ""
         cache_key = (vintage, cn8_vintage, hs6, date_from, date_to)
         cached = _overview_history_cache.get(cache_key)
         if cached is not None:
@@ -1519,7 +1519,7 @@ def create_app(
 
         try:
             from memory_intel.orchestration.history import query_cn8_breakdown
-            cn8_breakdown = query_cn8_breakdown(resolved_data, date_from=date_from, date_to=date_to)
+            cn8_breakdown = query_cn8_breakdown(resolved_data, date_from=date_from, date_to=date_to, vintage=cn8_vintage)
         except (OSError, ValueError):
             cn8_breakdown = []
 
@@ -1543,7 +1543,7 @@ def create_app(
             },
             "available_periods": available_periods,
             "selected_period": f"{date_from}..{date_to}" if (date_from or date_to) else "all",
-            "cn8_vintage": cn8_vintage or None,
+            "cn8_vintage": cn8_vintage if cn8_breakdown else None,
             "kpis": {
                 "total_trade_usd": round(export_total + import_total, 2),
                 "gross_total_label": "Gross reported values, both sides",
@@ -2771,7 +2771,7 @@ def create_app(
             if candidate.is_file():
                 headers = (
                     {"Cache-Control": "public, max-age=31536000, immutable"}
-                    if full_path.startswith("assets/") else
+                    if re.fullmatch(r"assets/[\w.-]+-[\w-]{8}\.(js|css)", full_path) else
                     {"Cache-Control": "no-cache"}
                 )
                 return FileResponse(candidate, headers=headers)

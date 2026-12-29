@@ -625,23 +625,29 @@ export function OverviewPage() {
                 {tr("Memory IC Detail (Eurostat CN8)", "存储芯片明细（Eurostat CN8）")}
               </h2>
               <p className="text-[11px] text-[#64748b] mt-0.5">
-                {tr("CN8 detail is shown separately from HS6 totals. HBM is not isolated in customs codes.", "CN8 明细与 HS6 合计分开展示，海关编码不单列 HBM。")}
+                {tr("CN8 detail is separate from HS6 totals. Flash includes more than NAND. HBM is not reported separately.", "CN8 明细与 HS6 合计分开展示。闪存包含 NAND 等类型，海关编码不单列 HBM。")}
               </p>
             </div>
             <span className="code-mono text-[10px] text-[#64748b]">DS-045409 · {data.cn8_vintage ?? tr("not loaded", "未加载")}</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {data.cn8_breakdown.map((item) => (
-              <div key={item.cn8} className="rounded-sm border border-[#edf0f4] bg-[#fafbfc] p-3">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-[#051c2c]">{item.label}</span>
-                  <span className="code-mono text-[10px] text-[#64748b]">{item.share_pct}%</span>
+          <div className="flex flex-wrap justify-between gap-2 text-xs text-[#486581] mb-4">
+            <span>{tr("Share of reported EU memory IC trade", "欧盟存储芯片申报贸易额占比")}</span>
+            <span className="tabular-nums">{data.cn8_breakdown[0].start} – {data.cn8_breakdown[0].end}</span>
+          </div>
+          <div className="space-y-4">
+            {data.cn8_breakdown.map(item => (
+              <div key={item.cn8} className="grid grid-cols-[1fr_auto] sm:grid-cols-[8rem_1fr_4rem_8rem] items-center gap-x-4 gap-y-1 text-sm tabular-nums">
+                <span className="font-medium text-[#051c2c]" title={item.cn8}>
+                  {item.label === "Other memory" ? tr("Other memory", "其他存储器") : item.label === "Flash" ? tr("Flash", "闪存") : item.label}
+                </span>
+                <div aria-hidden="true" className="row-start-2 sm:row-start-auto h-3 bg-[#edf2f7] rounded-sm overflow-hidden">
+                  <div className="h-full rounded-sm" style={{
+                    width: `${item.share_pct}%`,
+                    backgroundColor: item.label === "DRAM" ? "#2251ff" : item.label === "Flash" ? "#0f766e" : item.label === "SRAM" ? "#7050b5" : "#73879b"
+                  }}/>
                 </div>
-                <div className="mt-1 text-sm font-semibold tabular-nums text-[#132a42]">{fmtUsdMillions(item.total_usd)}</div>
-                <div className="mt-2 h-1.5 rounded-full bg-[#dbeafe] overflow-hidden">
-                  <div className="h-full bg-[#2251ff]" style={{ width: `${Math.max(0, Math.min(100, item.share_pct))}%` }} />
-                </div>
-                <div className="mt-1 code-mono text-[10px] text-[#64748b]">{item.cn8}</div>
+                <strong className="text-right">{item.share_pct.toFixed(1)}%</strong>
+                <span className="text-right text-[#486581]">{fmtUsdMillions(item.total_usd)}</span>
               </div>
             ))}
           </div>

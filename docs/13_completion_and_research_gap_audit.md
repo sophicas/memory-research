@@ -104,7 +104,7 @@ No scraping of protected sites or ToS bypasses is needed for any of these high-i
 
 | Priority | Source | What It Unlocks | Access Method |
 |---|---|---|---|
-| **P0** | **Eurostat Comext CN8 (`DS-045409`, 8-digit)** | Splits EU `854232` into **DRAM (`85423211`, `85423219`)**, **Flash (`85423245`)**, **SRAM (`85423231`)**, **Other memory (`85423255`, `85423261`, `85423269`, `85423275`, `85423290`)** | Official keyless Eurostat SDMX/bulk API. Pulled locally in `v20261229_114117_cn`; excluded from HS6 totals to prevent double counting. |
+| **P0** | **Eurostat Comext CN8 (`DS-045409`, 8-digit)** | Eurostat product descriptions for 2022–2026 identify DRAM (`85423231`, `85423239`), Flash (`85423261`, `85423269`) and SRAM (`85423245`). Other memory includes suffixes 11, 19, 55, 75 and 90. Flash includes more than NAND. | Official keyless Eurostat SDMX/bulk API. Pulled locally in `v20261229_114117_cn`; excluded from HS6 totals to prevent double counting. |
 | **P0** | **UN Comtrade Public Preview (`2017-01`–`2026-10`)** | Bilateral memory trade for **US, JP, KR, SG, HK, MY, TH, VN** (local research panel; completion already running) | Official keyless public API (`scripts/refresh_asia.py`) |
 | **P1** | **Taiwan OGDL Open Trade CSVs (`data.gov.tw`)** | Taiwan monthly semiconductor exports incl. DRAM/Flash split (`CCC11`) | Official open CSV downloads (license: OGDL v1.0) |
 | **P1** | **World Bank Pink Sheet / IMF / OECD APIs** | Global IP, semiconductor trade indices, FX, macro demand proxies | Official keyless REST/CSV APIs |
