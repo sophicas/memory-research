@@ -2,8 +2,10 @@
 
 A local-first, auditable trade-intelligence platform focused on global memory semiconductors (`HS 854232` baseline, separate SSD `HS 852351`, and national 8/10-digit extensions where defensible).
 
-> **Status: V1 Release Candidate — Phase 7 Packaging & Acceptance (Gate 1 Closed for Live Ingestion)**
-> No live trade, X, or RSS API calls or real-data ingestion have been executed. Live ingestion begins only after explicit maintainer **Gate 1** sign-off in `docs/06_rights_decision_log.md` (`config/app.yaml`: `live_ingestion_enabled: false`, `gate_1_approved: false`).
+> **Status: `REAL_PARTIAL` Wave 1 Snapshot Promoted — Gate 1 Closed for Automated Ingestion**
+> The active promoted snapshot (`snap_20261228_214526_804193`, `REAL_PARTIAL`, `is_synthetic: false`) contains 9,933 real rows across 6 EU bilateral reporters (`DE`, `NL`, `IE`, `FR`, `IT`, `AT`) plus Singapore (`SGP`, `WORLD`-only), 260 valid intra-EU mirror pairs, and 64 quarantined Singapore 8-digit national codes pending concordance review. Automated live ingestion remains closed in `config/app.yaml` (`live_ingestion_enabled: false`, `gate_1_approved: false`) pending maintainer **Gate 1** sign-off in `docs/06_rights_decision_log.md`.
+>
+> **Coverage & Source Restrictions:** US Census (`US_CENSUS_API_KEY`), Korea Customs (`DATA_GO_KR_SERVICE_KEY`), and Japan e-Stat (`JAPAN_ESTAT_APP_ID`) remain key-required; `trade_cn_gacc`, `qual_x_api_v2` (`handles: []`), and `DRAMeXchange` remain `blocked`; `UN Comtrade` preview data is excluded pending written UNSD redistribution permission; and `Moneyrecipe` remains logged strictly as `UNVERIFIED_LEAD`. Absent direct US↔CN/KR↔CN/JP↔TW arcs reflect unconnected reporter APIs/keys, not zero trade.
 
 ---
 

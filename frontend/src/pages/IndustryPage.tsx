@@ -17,27 +17,67 @@ const LABELS_ZH: Record<string, string> = {
   CAPUTLG3344S: "半导体和电子元件产能利用率",
 };
 
+let cachedContext: ContextData | null = null;
+
 export function IndustryPage() {
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
-  const [data, setData] = useState<ContextData>();
+  const [data, setData] = useState<ContextData | undefined>(() => cachedContext ?? undefined);
   const [failed, setFailed] = useState(false);
   const [months, setMonths] = useState(36);
 
   useEffect(() => {
+    let active = true;
     fetch("/api/context")
       .then((r) => {
         if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.json();
+        return r.json() as Promise<ContextData>;
       })
-      .then(setData)
-      .catch(() => setFailed(true));
+      .then((json) => {
+        cachedContext = json;
+        if (active) {
+          setData(json);
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (!data) {
+    if (failed) {
+      return (
+        <div className="rounded-sm border border-[#dde2e8] bg-white px-5 py-8 text-sm text-[#52606d]">
+          {tr("Industry context unavailable.", "暂无数据")}
+        </div>
+      );
+    }
     return (
-      <div className="rounded-sm border border-[#dde2e8] bg-white px-5 py-8 text-sm text-[#52606d]">
-        {failed ? tr("Industry context unavailable.", "暂无数据") : tr("Loading industry indicators…", "正在载入…")}
+      <div className="space-y-6" aria-busy="true" aria-label={tr("Loading industry indicators…", "正在载入…")}>
+        <div className="border-b border-[#dde2e8] pb-4 animate-pulse">
+          <div className="h-3 w-40 rounded-sm bg-[#e2e8f0]" />
+          <div className="mt-2 h-7 w-80 max-w-full rounded-sm bg-[#e2e8f0]" />
+          <div className="mt-2 h-3 w-96 max-w-full rounded-sm bg-[#edf0f4]" />
+        </div>
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="rounded-sm border border-[#dde2e8] bg-white p-5 animate-pulse">
+              <div className="flex items-start justify-between gap-2 border-b border-[#edf0f4] pb-2.5">
+                <div className="space-y-1.5">
+                  <div className="h-2.5 w-24 rounded-sm bg-[#e2e8f0]" />
+                  <div className="h-4 w-48 rounded-sm bg-[#e2e8f0]" />
+                </div>
+                <div className="h-5 w-16 rounded-sm bg-[#edf0f4]" />
+              </div>
+              <div className="mt-4 h-[210px] w-full rounded-sm bg-[#f7f8fa]" />
+              <div className="mt-3 h-3 w-44 rounded-sm bg-[#edf0f4]" />
+            </div>
+          ))}
+        </section>
       </div>
     );
   }

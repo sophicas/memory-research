@@ -25,7 +25,7 @@ function KpiCard({
       <div className="text-[10px] uppercase tracking-[0.09em] text-[#64748b] font-semibold">
         {label}
       </div>
-      <div className={`mt-1.5 font-editorial text-2xl leading-none tabular-nums ${accent}`}>
+      <div className={`mt-1.5 font-editorial text-xl sm:text-2xl leading-none tabular-nums ${accent}`}>
         {value}
       </div>
       {sub && <div className="mt-2 text-[11px] text-[#486581] tabular-nums">{sub}</div>}
@@ -33,8 +33,33 @@ function KpiCard({
   );
 }
 
+const MAJOR_PARTNER_LABELS: Record<string, { en: string; zh: string }> = {
+  USA: { en: "US", zh: "美" },
+  CHN: { en: "China", zh: "中" },
+  KOR: { en: "Korea", zh: "韩" },
+  JPN: { en: "Japan", zh: "日" },
+  TWN: { en: "Taiwan", zh: "台" },
+  HKG: { en: "Hong Kong", zh: "港" },
+};
+
+const ISO3_TO_ISO2: Record<string, string> = {
+  DEU: "DE", NLD: "NL", IRL: "IE", FRA: "FR", ITA: "IT", AUT: "AT",
+  BEL: "BE", BGR: "BG", HRV: "HR", CYP: "CY", CZE: "CZ", DNK: "DK",
+  EST: "EE", FIN: "FI", GRC: "GR", HUN: "HU", LVA: "LV", LTU: "LT",
+  LUX: "LU", MLT: "MT", POL: "PL", PRT: "PT", ROU: "RO", SVK: "SK",
+  SVN: "SI", ESP: "ES", SWE: "SE", SGP: "SG", HKG: "HK", TWN: "TW",
+  JPN: "JP", KOR: "KR", CHN: "CN", USA: "US", GBR: "GB",
+};
+
+const EU27_ISO3 = new Set([
+  "DEU", "NLD", "IRL", "FRA", "ITA", "AUT", "BEL", "BGR", "HRV", "CYP",
+  "CZE", "DNK", "EST", "FIN", "GRC", "HUN", "LVA", "LTU", "LUX", "MLT",
+  "POL", "PRT", "ROU", "SVK", "SVN", "ESP", "SWE",
+]);
+
 export function OverviewPage() {
   const { chinese } = useI18n();
+  const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [hs6, setHs6] = useState("");
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,12 +68,16 @@ export function OverviewPage() {
     let current = true;
     api.overview(hs6)
       .then(result => { if (current) setData(result); })
-      .catch(err => { if (current) setError(err instanceof Error ? err.message : "Failed to load overview"); });
+      .catch(err => { if (current) setError(err instanceof Error ? err.message : tr("Failed to load overview", "总览数据加载失败")); });
     return () => { current = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hs6]);
 
   const trendOption = useMemo<echarts.EChartsOption>(() => {
     const pts = data?.monthly_trend ?? [];
+    const expLabel = chinese ? "出口（美元）" : "Exports (USD)";
+    const impLabel = chinese ? "进口（美元）" : "Imports (USD)";
+    const totLabel = chinese ? "合计（美元）" : "Total (USD)";
     return {
       backgroundColor: "transparent",
       tooltip: {
@@ -59,7 +88,7 @@ export function OverviewPage() {
         textStyle: { color: "#051c2c", fontSize: 12 },
       },
       legend: {
-        data: ["Exports (USD)", "Imports (USD)", "Total (USD)"],
+        data: [expLabel, impLabel, totLabel],
         textStyle: { color: "#486581", fontSize: 11 },
         top: 0,
         right: 0,
@@ -86,21 +115,21 @@ export function OverviewPage() {
       },
       series: [
         {
-          name: "Exports (USD)",
+          name: expLabel,
           type: "bar",
           data: pts.map((p) => p.export_usd),
           itemStyle: { color: "#0f766e", borderRadius: [1, 1, 0, 0] },
           barMaxWidth: 28,
         },
         {
-          name: "Imports (USD)",
+          name: impLabel,
           type: "bar",
           data: pts.map((p) => p.import_usd),
           itemStyle: { color: "#334e68", borderRadius: [1, 1, 0, 0] },
           barMaxWidth: 28,
         },
         {
-          name: "Total (USD)",
+          name: totLabel,
           type: "line",
           data: pts.map((p) => p.total_usd),
           smooth: false,
@@ -110,18 +139,18 @@ export function OverviewPage() {
         },
       ],
     };
-  }, [data]);
+  }, [data, chinese]);
 
   if (error) {
     return (
       <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-6 text-[#b42318] text-sm">
-        Failed to load Executive Overview: {error}
+        {tr(`Failed to load Executive Overview: ${error}`, `无法加载高管总览：${error}`)}
       </div>
     );
   }
 
   if (!data) {
-    return <div className="py-12 text-center text-[#64748b] text-sm">Loading overview…</div>;
+    return <div className="py-12 text-center text-[#64748b] text-sm">{tr("Loading overview…", "正在加载总览…")}</div>;
   }
 
   const { kpis } = data;
@@ -130,34 +159,83 @@ export function OverviewPage() {
   const prior = data.monthly_trend.at(-2);
   const change = latest && prior && prior.total_usd > 0 ? (latest.total_usd / prior.total_usd - 1) * 100 : null;
 
+  // Data-driven reporter coverage summary computed strictly from active snapshot payload
+  const allCorridors = data.all_corridors ?? data.top_corridors;
+  const directReporterSet = new Set<string>();
+  for (const c of allCorridors) {
+    if (c.reporter) directReporterSet.add(c.reporter.toUpperCase());
+  }
+  const directReporterCodes = Array.from(directReporterSet).sort();
+  const directEuCount = directReporterCodes.filter((c) => EU27_ISO3.has(c)).length;
+  const allDirectAreEu = directReporterCodes.length > 0 && directEuCount === directReporterCodes.length;
+  const directDisplayCodes = directReporterCodes.map((c) => ISO3_TO_ISO2[c] ?? c);
+  const hasSgpWorldOnly =
+    (data.country_map_values.some((v) => v.adm0_a3.toUpperCase() === "SGP") ||
+      data.non_mappable_rail.some((r) => r.reporter.toUpperCase() === "SGP")) &&
+    !directReporterSet.has("SGP");
+  const partnerAdm0Set = new Set(
+    (data.partner_map_values ?? []).map((p) => p.adm0_a3.toUpperCase())
+  );
+  const notablePartnerKeys = ["USA", "CHN", "KOR", "JPN", "TWN", "HKG"].filter(
+    (k) => partnerAdm0Set.has(k) && !directReporterSet.has(k)
+  );
+  const partnerListEn =
+    notablePartnerKeys.length > 1
+      ? notablePartnerKeys
+          .slice(0, -1)
+          .map((k) => MAJOR_PARTNER_LABELS[k].en)
+          .join(", ") +
+        " & " +
+        MAJOR_PARTNER_LABELS[notablePartnerKeys[notablePartnerKeys.length - 1]].en
+      : notablePartnerKeys.map((k) => MAJOR_PARTNER_LABELS[k].en).join(", ");
+  const partnerListZh = notablePartnerKeys.map((k) => MAJOR_PARTNER_LABELS[k].zh).join("、");
+  const coverageTextEn =
+    directReporterCodes.length > 0
+      ? `Coverage: ${directReporterCodes.length} ${allDirectAreEu ? "EU " : ""}direct bilateral reporter${directReporterCodes.length === 1 ? "" : "s"} (${directDisplayCodes.join(", ")})${hasSgpWorldOnly ? " + Singapore World totals (no bilateral partner breakdown)" : ""}. ${notablePartnerKeys.length > 0 ? `${partnerListEn} appear as partner flows reported by active reporters — ` : ""}absent direct arcs (e.g. US↔CN) reflect unconnected reporter APIs/keys, not zero trade.`
+      : "";
+  const coverageTextZh =
+    directReporterCodes.length > 0
+      ? `覆盖范围：${directReporterCodes.length} 个${allDirectAreEu ? "欧盟" : ""}直报经济体（${directDisplayCodes.join("、")}）${hasSgpWorldOnly ? " + 新加坡全球汇总（无双边伙伴明细）" : ""}。${notablePartnerKeys.length > 0 ? `${partnerListZh}以直报经济体对手方流向呈现；` : ""}缺失直连弧线（如美↔中）系尚未接入直报接口/密钥，并非无贸易。`
+      : "";
+
   return (
     <div className="space-y-6">
       {/* Editorial Title Row */}
       <div className="pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
-            Executive Briefing Dashboard
+            {tr("Executive Briefing Dashboard", "高管简报总览")}
           </div>
-          <h1 className="font-editorial text-2xl sm:text-[28px] text-[#051c2c] tracking-tight leading-tight">{chinese ? "全球存储贸易情报" : <>
-            Global Memory Trade Intelligence
-          </>}</h1>
+          <h1 className="font-editorial text-2xl sm:text-[28px] text-[#051c2c] tracking-tight leading-tight">
+            {tr("Global Memory Trade Intelligence", "全球存储贸易情报")}
+          </h1>
           <p className="text-xs text-[#486581] mt-1">
-            HS 2022 baseline (<span className="code-mono text-[#051c2c]">854232</span> Memory ICs;{" "}
-            <span className="code-mono text-[#051c2c]">852351</span> SSD separate) · 847330 includes non-memory computer parts · Direct flows exclude re-exports by default · Latest period:{" "}
-            <span className="code-mono font-semibold text-[#051c2c]">{kpis.latest_period ?? "N/A"}</span>
+            {chinese ? (
+              <>
+                HS 2022 基准（<span className="code-mono text-[#051c2c]">854232</span> 存储芯片；
+                <span className="code-mono text-[#051c2c]">852351</span> 固态硬盘单列）· 847330 含非存储计算机零件 · 默认不含转口 · 最新月份：{" "}
+                <span className="code-mono font-semibold text-[#051c2c]">{kpis.latest_period ?? "N/A"}</span>
+              </>
+            ) : (
+              <>
+                HS 2022 baseline (<span className="code-mono text-[#051c2c]">854232</span> Memory ICs;{" "}
+                <span className="code-mono text-[#051c2c]">852351</span> SSD separate) · 847330 includes non-memory computer parts · Direct flows exclude re-exports by default · Latest period:{" "}
+                <span className="code-mono font-semibold text-[#051c2c]">{kpis.latest_period ?? "N/A"}</span>
+              </>
+            )}
           </p>
         </div>
         <Link
           to="/trade"
           className="inline-flex items-center gap-1.5 rounded-sm bg-[#051c2c] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#132a42] transition-colors"
         >
-          Open Trade Explorer
+          {tr("Open Trade Explorer", "打开贸易浏览器")}
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       </div>
 
       <div className="flex flex-wrap gap-2 items-center text-xs">
-        <strong>{chinese ? "产品范围" : "Product scope"}</strong>
+        <strong>{tr("Product scope", "产品范围")}</strong>
         {[["", "All HS6", "全部"], ["core","ICs + storage","芯片与存储"],
           ["854232","854232 · Memory ICs","854232 · 存储芯片"], ["852351","852351 · Storage","852351 · 存储设备"],
           ["847330","847330 · Computer parts","847330 · 计算机零件"]].map(([code,en,zh]) =>
@@ -197,13 +275,17 @@ export function OverviewPage() {
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#5c3d00]">
                   {failedSources.length > 0 && (
                     <span>
-                      <strong className="uppercase tracking-wider text-[10px]">Failed / Missing:</strong>{" "}
+                      <strong className="uppercase tracking-wider text-[10px]">
+                        {tr("Failed / Missing:", "失败 / 缺失：")}
+                      </strong>{" "}
                       <span className="code-mono">{failedSources.join(", ")}</span>
                     </span>
                   )}
                   {meta.stale_sources.length > 0 && (
                     <span>
-                      <strong className="uppercase tracking-wider text-[10px]">Stale:</strong>{" "}
+                      <strong className="uppercase tracking-wider text-[10px]">
+                        {tr("Stale:", "过期数据源：")}
+                      </strong>{" "}
                       <span className="code-mono">{meta.stale_sources.join(", ")}</span>
                     </span>
                   )}
@@ -218,7 +300,7 @@ export function OverviewPage() {
             {vintageEntries.length > 0 && (
               <div className="min-w-0 max-w-full flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] uppercase tracking-wider text-[#64748b] font-semibold mr-1">
-                  Vintages
+                  {tr("Vintages", "数据版本")}
                 </span>
                 {vintageEntries.map(([src, vint]) => (
                   <span
@@ -234,65 +316,85 @@ export function OverviewPage() {
         );
       })()}
 
+      {/* Data-driven Reporter Coverage-Gap Transparency Strip */}
+      {coverageTextEn && (
+        <div className="rounded-sm border border-[#d6dde6] border-l-4 border-l-[#486581] bg-[#f4f6f9] px-4 py-2 text-[11px] leading-relaxed text-[#334e68]">
+          {chinese ? coverageTextZh : coverageTextEn}
+        </div>
+      )}
+
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <KpiCard
-          label={kpis.gross_total_label ?? "Gross reported values, both sides"}
+          label={
+            chinese
+              ? "双边申报总额（含买卖双侧）"
+              : (kpis.gross_total_label ?? "Gross reported values, both sides")
+          }
           value={fmtUsdMillions(kpis.total_trade_usd)}
           sub={fmtUsd(kpis.total_trade_usd)}
           accent="text-[#051c2c]"
         />
         <KpiCard
-          label="Exports (USD)"
+          label={tr("Exports (USD)", "出口额（美元）")}
           value={fmtUsdMillions(kpis.export_usd)}
           sub={
             kpis.net_balance_usd !== null
-              ? `Net: ${fmtUsdMillions(kpis.net_balance_usd)}`
-              : "Net: Unavailable (mirror ≠ balance)"
+              ? tr(`Net: ${fmtUsdMillions(kpis.net_balance_usd)}`, `净差额：${fmtUsdMillions(kpis.net_balance_usd)}`)
+              : tr("Net: Unavailable (mirror ≠ balance)", "净差额：不可用（镜像≠差额）")
           }
           accent="text-[#0f766e]"
         />
         <KpiCard
-          label="Imports (USD)"
+          label={tr("Imports (USD)", "进口额（美元）")}
           value={fmtUsdMillions(kpis.import_usd)}
           sub={
             kpis.observed_status_count !== undefined && kpis.usd_coverage_count !== undefined
-              ? `Obs ${kpis.observed_status_count}/${kpis.observation_count} · USD ${kpis.usd_coverage_count}/${kpis.observation_count}`
-              : `${kpis.observation_count} total rows`
+              ? tr(
+                  `Obs ${kpis.observed_status_count}/${kpis.observation_count} · USD ${kpis.usd_coverage_count}/${kpis.observation_count}`,
+                  `观测 ${kpis.observed_status_count}/${kpis.observation_count} · 美元 ${kpis.usd_coverage_count}/${kpis.observation_count}`
+                )
+              : tr(`${kpis.observation_count} total rows`, `共 ${kpis.observation_count} 条记录`)
           }
           accent="text-[#334e68]"
         />
         <KpiCard
-          label="Exporter HHI"
+          label={tr("Exporter HHI", "出口集中度 HHI")}
           value={kpis.hhi !== null ? String(kpis.hhi) : "—"}
           sub={
             kpis.hhi_entity_count !== undefined
               ? `n=${kpis.hhi_entity_count} · ${kpis.hhi_classification}`
-              : `Top-3: ${fmtPct(kpis.top3_share_pct)} · ${kpis.hhi_classification}`
+              : tr(
+                  `Top-3: ${fmtPct(kpis.top3_share_pct)} · ${kpis.hhi_classification}`,
+                  `前3占比：${fmtPct(kpis.top3_share_pct)} · ${kpis.hhi_classification}`
+                )
           }
         />
         <KpiCard
-          label="Mirror Triggers"
+          label={tr("Mirror Triggers", "镜像差异触发")}
           value={String(kpis.mirror_triggers_count)}
-          sub={`of ${kpis.mirror_eligible_trigger_count ?? 0} eligible · ${kpis.mirror_valid_count ?? kpis.mirror_pairs_count} valid (${kpis.mirror_unmatched_count ?? 0} unmatched · ≥${kpis.mirror_trigger_threshold_pct ?? 10}%)`}
+          sub={tr(
+            `of ${kpis.mirror_eligible_trigger_count ?? 0} eligible · ${kpis.mirror_valid_count ?? kpis.mirror_pairs_count} valid (${kpis.mirror_unmatched_count ?? 0} unmatched · ≥${kpis.mirror_trigger_threshold_pct ?? 10}%)`,
+            `共 ${kpis.mirror_eligible_trigger_count ?? 0} 项可比 · ${kpis.mirror_valid_count ?? kpis.mirror_pairs_count} 有效对（${kpis.mirror_unmatched_count ?? 0} 未匹配 · ≥${kpis.mirror_trigger_threshold_pct ?? 10}%）`
+          )}
           accent={kpis.mirror_triggers_count > 0 ? "text-[#b42318]" : "text-[#051c2c]"}
         />
         <KpiCard
-          label="Issues / Stale"
+          label={tr("Issues / Stale", "校验问题 / 过期源")}
           value={`${kpis.validation_issues_count} / ${kpis.stale_sources_count}`}
-          sub={`Quarantined: ${kpis.quarantine_count}`}
+          sub={tr(`Quarantined: ${kpis.quarantine_count}`, `已隔离：${kpis.quarantine_count}`)}
           accent={kpis.validation_issues_count > 0 ? "text-[#9a6700]" : "text-[#0f766e]"}
         />
       </div>
 
       {lead && <section className="grid md:grid-cols-2 gap-4 border-l-4 border-teal-600 bg-white p-4 text-sm">
-        <div><div className="text-xs text-slate-500">{chinese ? "最大双边流向" : "Largest reported corridor"} · {lead.periods.length}M</div>
+        <div><div className="text-xs text-slate-500">{tr("Largest reported corridor", "最大双边流向")} · {lead.periods.length}M</div>
           <strong>{lead.flow_code === "import" ? lead.partner : lead.reporter} → {lead.flow_code === "import" ? lead.reporter : lead.partner} · {fmtUsdMillions(lead.value_usd)}</strong>
           <div className="text-xs text-slate-500">{lead.reporter} · {lead.flow_code}</div>
         </div>
         {change !== null && <div><div className="text-xs text-slate-500">{prior?.period_key} → {latest?.period_key}</div>
-          <strong>{change > 0 ? "+" : ""}{change.toFixed(1)}% · {chinese ? "申报总额" : "Gross reported value"}</strong>
-          <div className="text-xs text-slate-500">{chinese ? "部分覆盖，受报告范围和产品结构影响" : "Partial coverage. Reporter and product mix can change."}</div>
+          <strong>{change > 0 ? "+" : ""}{change.toFixed(1)}% · {tr("Gross reported value", "申报总额")}</strong>
+          <div className="text-xs text-slate-500">{tr("Partial coverage. Reporter and product mix can change.", "部分覆盖，受报告范围和产品结构影响")}</div>
         </div>}
       </section>}
       {/* Dominant Natural Earth 1:50m Map + Non-Mappable Side Rail */}
@@ -309,15 +411,18 @@ export function OverviewPage() {
         <div className="lg:col-span-2 rounded-sm border border-[#dde2e8] bg-white p-5">
           <div className="pb-3 mb-3 border-b border-[#edf0f4]">
             <h2 className="font-editorial text-base text-[#051c2c]">
-              Monthly Direct Trade Trajectory (USD)
+              {tr("Monthly Direct Trade Trajectory (USD)", "月度直接贸易走势（美元）")}
             </h2>
             <p className="text-[11px] text-[#64748b] mt-0.5">
-              Exports, imports, and combined direct total — re-exports excluded per Q15
+              {tr(
+                "Exports, imports, and combined direct total — re-exports excluded per Q15",
+                "出口、进口及直接贸易合计 — 按口径 Q15 排除转口"
+              )}
             </p>
           </div>
           <EChartBox option={trendOption} height={260} />
           <div className="pt-2 mt-2 border-t border-[#edf0f4] text-[10px] text-[#64748b]">
-            Source: Active snapshot (<span className="code-mono">{data.snapshot_meta.snapshot_id}</span>) · Label: {data.snapshot_meta.data_label}
+            {tr("Source: Active snapshot", "来源：当前快照")} (<span className="code-mono">{data.snapshot_meta.snapshot_id}</span>) · {tr("Label:", "标签：")} {data.snapshot_meta.data_label}
           </div>
         </div>
 
@@ -325,10 +430,10 @@ export function OverviewPage() {
           {/* Top Corridors */}
           <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
             <h2 className="font-editorial text-base text-[#051c2c] pb-2.5 mb-3 border-b border-[#edf0f4]">
-              Top Bilateral Corridors
+              {tr("Top Bilateral Corridors", "主要双边流向")}
             </h2>
             {data.top_corridors.length === 0 ? (
-              <div className="text-xs text-[#64748b]">No corridors available.</div>
+              <div className="text-xs text-[#64748b]">{tr("No corridors available.", "暂无双边流向数据。")}</div>
             ) : (
               <ul className="divide-y divide-[#edf0f4] text-xs">
                 {data.top_corridors.slice(0, 5).map((c, idx) => (
@@ -341,7 +446,7 @@ export function OverviewPage() {
                         {c.flow_code === "import" ? c.partner : c.reporter} → {c.flow_code === "import" ? c.reporter : c.partner}
                       </div>
                       <div className="code-mono text-[10px] text-[#64748b] uppercase">
-                        {c.flow_code} · {c.obs_count} row(s)
+                        {c.flow_code} · {tr(`${c.obs_count} row(s)`, `${c.obs_count} 条`)}
                       </div>
                     </div>
                     <span className="tabular-nums font-semibold text-[#132a42] shrink-0">
@@ -356,10 +461,10 @@ export function OverviewPage() {
           {/* Alerts / Validation Notes */}
           <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
             <h2 className="font-editorial text-base text-[#051c2c] pb-2.5 mb-3 border-b border-[#edf0f4]">
-              Validation &amp; Stale Alerts
+              {tr("Validation & Stale Alerts", "校验与过期告警")}
             </h2>
             {data.alerts.length === 0 && kpis.stale_sources_count === 0 ? (
-              <div className="text-xs text-[#0f766e]">No active alerts in current snapshot.</div>
+              <div className="text-xs text-[#0f766e]">{tr("No active alerts in current snapshot.", "当前快照无活跃告警。")}</div>
             ) : (
               <div className="space-y-2">
                 {data.alerts.slice(0, 4).map((a, idx) => (
@@ -380,10 +485,13 @@ export function OverviewPage() {
                     <div className="min-w-0 text-[#5c3d00]">
                       <span className="code-mono font-semibold mr-1.5">STALE</span>
                       <span>
-                        {kpis.stale_sources_count} stale source(s)
+                        {tr(
+                          `${kpis.stale_sources_count} stale source(s)`,
+                          `${kpis.stale_sources_count} 个过期数据源`
+                        )}
                         {data.snapshot_meta.stale_sources.length > 0
                           ? `: ${data.snapshot_meta.stale_sources.join(", ")}`
-                          : " retained from prior snapshot."}
+                          : tr(" retained from prior snapshot.", "（沿用上一快照）。")}
                       </span>
                     </div>
                   </div>
@@ -395,9 +503,11 @@ export function OverviewPage() {
       </div>
 
       {!!data.mass_values?.length && <section className="border bg-white p-4">
-        <h2 className="font-editorial text-lg">{chinese ? "贸易单位价值 · 美元/公斤" : "Trade unit values · USD/kg"}</h2>
-        <p className="text-xs text-slate-600">{chinese ? "仅含有效重量的双边记录，受产品组合影响。" :
-          "Bilateral value divided by reported weight, using only rows with valid mass. Changes can reflect product mix."}</p>
+        <h2 className="font-editorial text-lg">{tr("Trade unit values · USD/kg", "贸易单位价值 · 美元/公斤")}</h2>
+        <p className="text-xs text-slate-600">{tr(
+          "Bilateral value divided by reported weight, using only rows with valid mass. Changes can reflect product mix.",
+          "仅含有效重量的双边记录，受产品组合影响。"
+        )}</p>
         <EChartBox height={290} option={{
           legend:{type:"scroll"}, tooltip:{trigger:"axis",confine:true}, grid:{left:70,right:22,bottom:35,top:54},
           xAxis:{type:"category", data:data.monthly_trend.map(m=>m.period_key)}, yAxis:{type:"value",scale:true},
@@ -413,18 +523,21 @@ export function OverviewPage() {
           <div className="pb-2.5 mb-3 border-b border-[#edf0f4] flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h2 className="font-editorial text-base text-[#051c2c]">
-                Memory Product Breakdown (Readable HS6 Categories)
+                {tr("Memory Product Breakdown (Readable HS6 Categories)", "存储产品结构（HS6 分类）")}
               </h2>
               <p className="text-[11px] text-[#64748b] mt-0.5">
-                Disjoint reported trade split across Memory ICs (DRAM / NAND / HBM), Solid-State / Flash Storage (SSD), and computer parts including modules
+                {tr(
+                  "Disjoint reported trade split across Memory ICs (DRAM / NAND / HBM), Solid-State / Flash Storage (SSD), and computer parts including modules",
+                  "按互斥 HS6 税目拆分：存储芯片（DRAM / NAND / HBM）、固态/闪存设备（SSD）以及含模组在内的计算机零件"
+                )}
               </p>
             </div>
-            <a
-              href="/trade"
+            <Link
+              to="/trade"
               className="text-xs font-medium text-[#2251ff] hover:underline"
             >
-              Explore full dataset →
-            </a>
+              {tr("Explore full dataset →", "浏览完整数据集 →")}
+            </Link>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {data.product_breakdown.map((p) => {
@@ -437,7 +550,7 @@ export function OverviewPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="code-mono text-[10px] text-[#486581] uppercase">
-                        HS {p.hs6} · {p.obs_count} rows
+                        HS {p.hs6} · {tr(`${p.obs_count} rows`, `${p.obs_count} 条`)}
                       </div>
                       <div className="font-semibold text-sm text-[#051c2c] mt-0.5 leading-snug">
                         {p.label}
@@ -454,20 +567,20 @@ export function OverviewPage() {
                     <div
                       className="h-full bg-[#0f766e]"
                       style={{ width: `${expPct}%` }}
-                      title={`Exports: ${expPct}%`}
+                      title={tr(`Exports: ${expPct}%`, `出口：${expPct}%`)}
                     />
                     <div
                       className="h-full bg-[#2251ff]"
                       style={{ width: `${100 - expPct}%` }}
-                      title={`Imports: ${100 - expPct}%`}
+                      title={tr(`Imports: ${100 - expPct}%`, `进口：${100 - expPct}%`)}
                     />
                   </div>
                   <div className="flex items-center justify-between text-[11px] tabular-nums">
                     <span className="text-[#0f766e] font-medium">
-                      Out: {fmtUsdMillions(p.export_usd)}
+                      {tr("Out:", "出口：")} {fmtUsdMillions(p.export_usd)}
                     </span>
                     <span className="text-[#2251ff] font-medium">
-                      In: {fmtUsdMillions(p.import_usd)}
+                      {tr("In:", "进口：")} {fmtUsdMillions(p.import_usd)}
                     </span>
                   </div>
                 </div>
@@ -478,7 +591,7 @@ export function OverviewPage() {
       )}
 
       <Link to="/industry" className="block rounded-sm border p-5 bg-white text-blue-800">
-        {chinese ? "查看产业周期、企业财务与产能 →" : "Explore price, demand, capacity and company financials →"}
+        {tr("Explore price, demand, capacity and company financials →", "查看产业周期、企业财务与产能 →")}
       </Link>
     </div>
   );

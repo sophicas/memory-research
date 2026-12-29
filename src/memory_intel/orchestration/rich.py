@@ -4,11 +4,49 @@ from pathlib import Path
 import pyarrow.parquet as pq
 
 from . import wave1 as w
+from .history import REPORTERS as EU27_REPORTERS
+
+DEFAULT_EU_REPORTERS: tuple[str, ...] = ("DE", "NL", "IE", "FR", "IT", "AT")
 
 
-def refresh_eu(data_dir: Path, *, allow_wave1_keyless: bool, products: list[str]):
+def resolve_eu_reporters(
+    reporters: list[str] | tuple[str, ...] | None = None,
+    *,
+    eu_all: bool = False,
+) -> list[str]:
+    """Resolve and validate Eurostat EU member-state reporter codes.
+
+    Defaults to the 6-country Wave 1 subset (``DEFAULT_EU_REPORTERS``) for
+    backward compatibility. Pass ``eu_all=True`` for all 27 EU member states
+    imported from ``history.REPORTERS``.
+    """
+    if eu_all and reporters is not None:
+        raise ValueError("Specify either reporters or eu_all=True, not both")
+    if eu_all:
+        return list(EU27_REPORTERS)
+    if reporters is None:
+        return list(DEFAULT_EU_REPORTERS)
+    normalized = list(dict.fromkeys(str(r).strip().upper() for r in reporters if str(r).strip()))
+    if not normalized:
+        raise ValueError("reporters must not be empty")
+    allowed = set(EU27_REPORTERS)
+    invalid = [r for r in normalized if r not in allowed]
+    if invalid:
+        raise ValueError(f"Unsupported EU member-state reporter code(s): {invalid}")
+    return normalized
+
+
+def refresh_eu(
+    data_dir: Path,
+    *,
+    allow_wave1_keyless: bool,
+    products: list[str],
+    reporters: list[str] | tuple[str, ...] | None = None,
+    eu_all: bool = False,
+):
     if not allow_wave1_keyless:
         raise ValueError("Explicit --allow-wave1-keyless required")
+    selected_reporters = resolve_eu_reporters(reporters, eu_all=eu_all)
     audit = w.AuditLog(data_dir / "audit/audit_log.jsonl")
     builder = w.SnapshotBuilder(data_dir / "snapshots", audit_log=audit,
         deletion_log=w.DeletionLog(data_dir / "audit/deletions.jsonl", audit_log=audit))
@@ -20,7 +58,7 @@ def refresh_eu(data_dir: Path, *, allow_wave1_keyless: bool, products: list[str]
     rates = pq.read_table(root / "fx_rates.parquet").to_pylist()
     rows = [r for r in old if r["source_id"] == "trade_sg_singstat"]
     periods = sorted({r["period_key"] for r in old})
-    reporters = ["DE", "NL", "IE", "FR", "IT", "AT"]
+    reporters = selected_reporters
     if len(periods) > 24 or not products or not set(products) <= {"854232", "852351", "847330"}:
         raise ValueError("Outside bounded refresh scope")
     sid = "trade_eurostat_comext"

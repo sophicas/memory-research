@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "../i18n";
 import { fmtUsd, fmtUsdMillions } from "../lib/format";
 
 export interface GlobeCountryValue {
@@ -42,6 +43,7 @@ interface GlobeFeature {
   name: string;
   rings: Array<Array<[number, number]>>; // [lon, lat] degrees
   centroid: [number, number];
+  bbox: [number, number, number, number]; // [minLon, maxLon, minLat, maxLat]
 }
 
 interface Globe3DProps {
@@ -55,38 +57,29 @@ interface Globe3DProps {
   showFlowLines: boolean;
   perspective: "reporter" | "partner";
   resetToken: number;
+  directReporterCodes?: ReadonlySet<string>;
 }
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 const MIN_ZOOM = 1.0;
 const MAX_ZOOM = 4.0;
+const HORIZON_CULL = -0.02;
 const DEFAULT_ROT: [number, number] = [-62, 18]; // [lonDeg, latDeg] balanced global view across Eurasia & Pacific
+const ARC_STEPS = 24;
 
 type Vec3 = [number, number, number];
+
+// Module-level scratch outputs for zero-allocation rotation inside hot loops
+let _px = 0;
+let _py = 0;
+let _pz = 0;
 
 function lonLatToVec3(lonDeg: number, latDeg: number): Vec3 {
   const lon = lonDeg * DEG2RAD;
   const lat = latDeg * DEG2RAD;
   const cosLat = Math.cos(lat);
   return [cosLat * Math.sin(lon), Math.sin(lat), cosLat * Math.cos(lon)];
-}
-
-function rotateVec3(v: Vec3, rotLonDeg: number, rotLatDeg: number): Vec3 {
-  const lon = rotLonDeg * DEG2RAD;
-  const lat = rotLatDeg * DEG2RAD;
-  // Rotate around Y axis (longitude spin 360°)
-  const cosY = Math.cos(lon);
-  const sinY = Math.sin(lon);
-  const x1 = v[0] * cosY + v[2] * sinY;
-  const z1 = -v[0] * sinY + v[2] * cosY;
-  const y1 = v[1];
-  // Rotate around X axis (tilt)
-  const cosX = Math.cos(lat);
-  const sinX = Math.sin(lat);
-  const y2 = y1 * cosX - z1 * sinX;
-  const z2 = y1 * sinX + z1 * cosX;
-  return [x1, y2, z2];
 }
 
 function slerpVec3(a: Vec3, b: Vec3, t: number): Vec3 {
@@ -100,6 +93,28 @@ function slerpVec3(a: Vec3, b: Vec3, t: number): Vec3 {
   const wB = Math.sin(t * omega) / sinO;
   return [a[0] * wA + b[0] * wB, a[1] * wA + b[1] * wB, a[2] * wA + b[2] * wB];
 }
+
+// Precomputed flat Float32Array graticule lines (zero per-frame trig)
+const GRATICULE_LINES: Float32Array[] = (() => {
+  const lines: Float32Array[] = [];
+  for (let lon = -180; lon < 180; lon += 30) {
+    const arr: number[] = [];
+    for (let lat = -84; lat <= 84; lat += 6) {
+      const v = lonLatToVec3(lon, lat);
+      arr.push(v[0], v[1], v[2]);
+    }
+    lines.push(new Float32Array(arr));
+  }
+  for (let lat = -60; lat <= 60; lat += 30) {
+    const arr: number[] = [];
+    for (let lon = -180; lon <= 180; lon += 6) {
+      const v = lonLatToVec3(lon, lat);
+      arr.push(v[0], v[1], v[2]);
+    }
+    lines.push(new Float32Array(arr));
+  }
+  return lines;
+})();
 
 function parseGeoFeatures(raw: Record<string, unknown> | null): GlobeFeature[] {
   if (!raw || !Array.isArray(raw.features)) return [];
@@ -118,17 +133,27 @@ function parseGeoFeatures(raw: Record<string, unknown> | null): GlobeFeature[] {
         : String(props.NAME ?? "UNKNOWN").toUpperCase();
     const name = String(props.NAME_EN ?? props.NAME ?? code);
 
+    let minLon = Infinity;
+    let maxLon = -Infinity;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+
     const rings: Array<Array<[number, number]>> = [];
     const gtype = String(geom.type ?? "");
     const pushRing = (rawRing: unknown) => {
       if (!Array.isArray(rawRing) || rawRing.length < 3) return;
-      // Downsample very dense rings slightly for 60fps software/canvas rendering
       const step = rawRing.length > 220 ? Math.ceil(rawRing.length / 180) : 1;
       const pts: Array<[number, number]> = [];
       for (let i = 0; i < rawRing.length; i += step) {
         const pt = rawRing[i];
         if (Array.isArray(pt) && pt.length >= 2) {
-          pts.push([Number(pt[0]), Number(pt[1])]);
+          const lon = Number(pt[0]);
+          const lat = Number(pt[1]);
+          if (lon < minLon) minLon = lon;
+          if (lon > maxLon) maxLon = lon;
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+          pts.push([lon, lat]);
         }
       }
       if (pts.length >= 3) rings.push(pts);
@@ -155,7 +180,7 @@ function parseGeoFeatures(raw: Record<string, unknown> | null): GlobeFeature[] {
         [0, 0]
       );
     }
-    out.push({ code, name, rings, centroid });
+    out.push({ code, name, rings, centroid, bbox: [minLon, maxLon, minLat, maxLat] });
   }
   return out;
 }
@@ -181,6 +206,21 @@ function lerpColor(a: [number, number, number], b: [number, number, number], t: 
   return `rgb(${r},${g},${bl})`;
 }
 
+interface ArcCacheEntry {
+  fl: GlobeFlowArc;
+  pts: Float32Array; // (ARC_STEPS + 1) * 3 lifted unit-sphere coords
+  steps: number;
+  ratio: number;
+  rel: "export" | "import" | "internal";
+}
+
+interface HubCacheEntry {
+  code: string;
+  vec: Vec3; // scaled by 1.004
+  maxRatio: number;
+  isAggregate: boolean;
+}
+
 export function Globe3D({
   geoJson,
   activeValues,
@@ -192,10 +232,22 @@ export function Globe3D({
   showFlowLines,
   perspective,
   resetToken,
+  directReporterCodes,
 }: Globe3DProps) {
+  const { chinese } = useI18n();
+  const tr = (en: string, zh: string) => (chinese ? zh : en);
   const selectedCode = selected.length === 1 ? selected[0] : null;
   const selectedKey = selected.join(",");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const baseLayerRef = useRef<HTMLCanvasElement | null>(null);
+  const dirtyBaseRef = useRef(true);
+  const gradCacheRef = useRef<{
+    cx: number;
+    cy: number;
+    radius: number;
+    halo: CanvasGradient;
+    ocean: CanvasGradient;
+  } | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const rotRef = useRef<[number, number]>([...DEFAULT_ROT]);
   const zoomRef = useRef(1.0);
@@ -216,36 +268,26 @@ export function Globe3D({
 
   const features = useMemo(() => parseGeoFeatures(geoJson), [geoJson]);
 
+  // Precompute flat Float32Array rings once per geoJson load
   const featureCache = useMemo(
     () =>
       features.map((f) => ({
         code: f.code,
         name: f.name,
         centroidVec: lonLatToVec3(f.centroid[0], f.centroid[1]),
-        vecRings: f.rings.map((ring) => ring.map(([lon, lat]) => lonLatToVec3(lon, lat))),
+        vecRings: f.rings.map((ring) => {
+          const buf = new Float32Array(ring.length * 3);
+          for (let i = 0; i < ring.length; i++) {
+            const v = lonLatToVec3(ring[i][0], ring[i][1]);
+            buf[i * 3] = v[0];
+            buf[i * 3 + 1] = v[1];
+            buf[i * 3 + 2] = v[2];
+          }
+          return buf;
+        }),
       })),
     [features]
   );
-
-  const arcCache = useMemo(() => {
-    const steps = 24;
-    return flows.map((fl) => {
-      const a = lonLatToVec3(fl.fromCoord[0], fl.fromCoord[1]);
-      const b = lonLatToVec3(fl.toCoord[0], fl.toCoord[1]);
-      const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
-      const dist = Math.acos(dot);
-      const peakAlt = 1.0 + Math.min(0.42, dist * 0.24);
-      const pts: Vec3[] = [];
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const sv = slerpVec3(a, b, t);
-        const len = Math.hypot(sv[0], sv[1], sv[2]) || 1;
-        const lift = 1.0 + Math.sin(Math.PI * t) * (peakAlt - 1.0);
-        pts.push([(sv[0] / len) * lift, (sv[1] / len) * lift, (sv[2] / len) * lift]);
-      }
-      return { fl, pts, steps };
-    });
-  }, [flows]);
 
   const valueByCode = useMemo(() => {
     const m = new Map<string, GlobeCountryValue>();
@@ -258,10 +300,81 @@ export function Globe3D({
     [activeValues]
   );
 
+  // Precompute country fill color strings outside the draw loop
+  const fillByCode = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const v of activeValues) {
+      if (v.total_usd > 0) {
+        const t = Math.pow(v.total_usd / maxVal, 0.45);
+        m.set(v.adm0_a3.toUpperCase(), lerpColor([72, 118, 152], [116, 224, 210], t));
+      }
+    }
+    return m;
+  }, [activeValues, maxVal]);
+
   const maxFlow = useMemo(
     () => flows.reduce((m, f) => Math.max(m, f.valueUsd), 0) || 1,
     [flows]
   );
+
+  // Flat Float32Array arc cache (zero per-frame tuple allocations)
+  const arcCache = useMemo<ArcCacheEntry[]>(() => {
+    return flows.map((fl) => {
+      const a = lonLatToVec3(fl.fromCoord[0], fl.fromCoord[1]);
+      const b = lonLatToVec3(fl.toCoord[0], fl.toCoord[1]);
+      const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+      const dist = Math.acos(dot);
+      const peakAlt = 1.0 + Math.min(0.42, dist * 0.24);
+      const pts = new Float32Array((ARC_STEPS + 1) * 3);
+      for (let i = 0; i <= ARC_STEPS; i++) {
+        const t = i / ARC_STEPS;
+        const sv = slerpVec3(a, b, t);
+        const len = Math.hypot(sv[0], sv[1], sv[2]) || 1;
+        const lift = 1.0 + Math.sin(Math.PI * t) * (peakAlt - 1.0);
+        pts[i * 3] = (sv[0] / len) * lift;
+        pts[i * 3 + 1] = (sv[1] / len) * lift;
+        pts[i * 3 + 2] = (sv[2] / len) * lift;
+      }
+      return {
+        fl,
+        pts,
+        steps: ARC_STEPS,
+        ratio: fl.valueUsd / maxFlow,
+        rel: relativeFlow(fl, selected),
+      };
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flows, maxFlow, selectedKey]);
+
+  // Precompute hub endpoints once per flows change (no per-frame Set or projectPoint trig)
+  const hubCache = useMemo<HubCacheEntry[]>(() => {
+    const map = new Map<string, HubCacheEntry>();
+    const add = (code: string, coord: [number, number], ratio: number) => {
+      const existing = map.get(code);
+      if (existing) {
+        if (ratio > existing.maxRatio) existing.maxRatio = ratio;
+        return;
+      }
+      const v = lonLatToVec3(coord[0], coord[1]);
+      map.set(code, {
+        code,
+        vec: [v[0] * 1.004, v[1] * 1.004, v[2] * 1.004],
+        maxRatio: ratio,
+        isAggregate: code.startsWith("EU"),
+      });
+    };
+    for (let i = 0; i < arcCache.length; i++) {
+      const { fl, ratio } = arcCache[i];
+      add(fl.fromCode, fl.fromCoord, ratio);
+      add(fl.toCode, fl.toCoord, ratio);
+    }
+    return Array.from(map.values());
+  }, [arcCache]);
+
+  // Mark base layer dirty when any visual dependency changes
+  useEffect(() => {
+    dirtyBaseRef.current = true;
+  }, [featureCache, arcCache, fillByCode, hubCache, selectedKey, focus?.id, showFlowLines, chinese]);
 
   // Reset camera on Reset View trigger
   useEffect(() => {
@@ -269,6 +382,7 @@ export function Globe3D({
     rotRef.current = [...DEFAULT_ROT];
     zoomRef.current = 1.0;
     velRef.current = [0, 0];
+    dirtyBaseRef.current = true;
   }, [resetToken]);
 
   // Smoothly focus camera on selected country when user clicks it
@@ -278,24 +392,11 @@ export function Globe3D({
     if (hit) {
       rotRef.current = [-hit.centroid[0], Math.max(-60, Math.min(60, hit.centroid[1]))];
       velRef.current = [0, 0];
+      dirtyBaseRef.current = true;
     }
   }, [selectedCode, features]);
 
-  // Screen projection helper used for rendering & click hit-testing
-  const projectPoint = (
-    lon: number,
-    lat: number,
-    cx: number,
-    cy: number,
-    radius: number,
-    altitude = 1.0
-  ): [number, number, number] => {
-    const v = lonLatToVec3(lon, lat);
-    const rv = rotateVec3(v, rotRef.current[0], rotRef.current[1]);
-    return [cx + rv[0] * radius * altitude, cy - rv[1] * radius * altitude, rv[2]];
-  };
-
-  // Hit-test country polygons on the visible front hemisphere
+  // Hit-test country polygons on the visible front hemisphere with bbox pre-filter
   const hitTestCountry = (mx: number, my: number, width: number, height: number): GlobeFeature | null => {
     const cx = width / 2;
     const cy = height / 2;
@@ -324,9 +425,14 @@ export function Globe3D({
     const clickLat = Math.asin(Math.max(-1, Math.min(1, y1))) * RAD2DEG;
     const clickLon = Math.atan2(x0, z0) * RAD2DEG;
 
-    for (const feat of features) {
-      for (const ring of feat.rings) {
-        if (pointInRing(clickLon, clickLat, ring)) {
+    for (let fi = 0; fi < features.length; fi++) {
+      const feat = features[fi];
+      const [minLon, maxLon, minLat, maxLat] = feat.bbox;
+      if (clickLon < minLon || clickLon > maxLon || clickLat < minLat || clickLat > maxLat) {
+        continue;
+      }
+      for (let ri = 0; ri < feat.rings.length; ri++) {
+        if (pointInRing(clickLon, clickLat, feat.rings[ri])) {
           return feat;
         }
       }
@@ -334,7 +440,7 @@ export function Globe3D({
     return null;
   };
 
-  // Main 60fps animation loop
+  // Main 2-layer animation loop (offscreen static base + calm idle pulse overlay)
   useEffect(() => {
     const canvas = canvasRef.current;
     const wrapper = wrapperRef.current;
@@ -342,177 +448,164 @@ export function Globe3D({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    if (!baseLayerRef.current) {
+      baseLayerRef.current = document.createElement("canvas");
+    }
+    const baseCanvas = baseLayerRef.current;
+    const baseCtx = baseCanvas.getContext("2d");
+    if (!baseCtx) return;
+
     let rafId = 0;
-    let lastDrawTs = 0;
+    let lastPulseTs = 0;
+    let lastW = 0;
+    let lastH = 0;
+    let lastDpr = 0;
+    dirtyBaseRef.current = true;
 
-    const draw = (now: number) => {
-      const moving =
-        dragRef.current.active ||
-        Math.abs(velRef.current[0]) > 0.005 ||
-        Math.abs(velRef.current[1]) > 0.005;
-      if (!moving && now - lastDrawTs < 33) {
-        rafId = requestAnimationFrame(draw);
-        return;
-      }
-      lastDrawTs = now;
-
-      const rect = wrapper.getBoundingClientRect();
-      const width = Math.max(300, rect.width);
-      const height = Math.max(320, rect.height);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
-        canvas.width = Math.round(width * dpr);
-        canvas.height = Math.round(height * dpr);
+    const renderBaseLayer = (width: number, height: number, dpr: number) => {
+      if (baseCanvas.width !== Math.round(width * dpr) || baseCanvas.height !== Math.round(height * dpr)) {
+        baseCanvas.width = Math.round(width * dpr);
+        baseCanvas.height = Math.round(height * dpr);
       }
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, width, height);
-
-      // Update rotation (drag momentum or gentle idle auto-spin)
-      if (!dragRef.current.active) {
-        if (Math.abs(velRef.current[0]) > 0.01 || Math.abs(velRef.current[1]) > 0.01) {
-          rotRef.current[0] = ((rotRef.current[0] + velRef.current[0] + 540) % 360) - 180;
-          rotRef.current[1] = Math.max(-75, Math.min(75, rotRef.current[1] + velRef.current[1]));
-          velRef.current[0] *= 0.92;
-          velRef.current[1] *= 0.92;
-        } }
+      baseCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      baseCtx.clearRect(0, 0, width, height);
 
       const cx = width / 2;
       const cy = height / 2;
       const radius = Math.min(width, height) * 0.43 * zoomRef.current;
 
-      // Subtle atmospheric backdrop & glow
-      ctx.fillStyle = "#f7f9fc";
-      ctx.fillRect(0, 0, width, height);
+      // Subtle atmospheric backdrop
+      baseCtx.fillStyle = "#f7f9fc";
+      baseCtx.fillRect(0, 0, width, height);
 
-      const halo = ctx.createRadialGradient(cx, cy, radius * 0.92, cx, cy, radius * 1.18);
-      halo.addColorStop(0, "rgba(34, 81, 255, 0.14)");
-      halo.addColorStop(0.55, "rgba(51, 78, 104, 0.06)");
-      halo.addColorStop(1, "rgba(247, 249, 252, 0)");
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.18, 0, Math.PI * 2);
-      ctx.fillStyle = halo;
-      ctx.fill();
+      // Cached halo & ocean radial gradients
+      let gc = gradCacheRef.current;
+      if (!gc || gc.cx !== cx || gc.cy !== cy || gc.radius !== radius) {
+        const halo = baseCtx.createRadialGradient(cx, cy, radius * 0.92, cx, cy, radius * 1.18);
+        halo.addColorStop(0, "rgba(34, 81, 255, 0.14)");
+        halo.addColorStop(0.55, "rgba(51, 78, 104, 0.06)");
+        halo.addColorStop(1, "rgba(247, 249, 252, 0)");
+
+        const ocean = baseCtx.createRadialGradient(
+          cx - radius * 0.32,
+          cy - radius * 0.3,
+          radius * 0.1,
+          cx,
+          cy,
+          radius
+        );
+        ocean.addColorStop(0, "#193a5a");
+        ocean.addColorStop(0.65, "#0d2640");
+        ocean.addColorStop(1, "#051c2c");
+
+        gc = { cx, cy, radius, halo, ocean };
+        gradCacheRef.current = gc;
+      }
+
+      baseCtx.beginPath();
+      baseCtx.arc(cx, cy, radius * 1.18, 0, Math.PI * 2);
+      baseCtx.fillStyle = gc.halo;
+      baseCtx.fill();
 
       // Deep editorial ocean sphere
-      const ocean = ctx.createRadialGradient(
-        cx - radius * 0.32,
-        cy - radius * 0.3,
-        radius * 0.1,
-        cx,
-        cy,
-        radius
-      );
-      ocean.addColorStop(0, "#193a5a");
-      ocean.addColorStop(0.65, "#0d2640");
-      ocean.addColorStop(1, "#051c2c");
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.fillStyle = ocean;
-      ctx.fill();
+      baseCtx.beginPath();
+      baseCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+      baseCtx.fillStyle = gc.ocean;
+      baseCtx.fill();
 
-      // Subtle lat/lon graticule lines
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.clip();
-
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
-      ctx.lineWidth = 0.6;
-      for (let lon = -180; lon < 180; lon += 30) {
-        ctx.beginPath();
-        let started = false;
-        for (let lat = -84; lat <= 84; lat += 6) {
-          const [px, py, pz] = projectPoint(lon, lat, cx, cy, radius);
-          if (pz >= 0) {
-            if (!started) {
-              ctx.moveTo(px, py);
-              started = true;
-            } else ctx.lineTo(px, py);
-          } else started = false;
-        }
-        ctx.stroke();
-      }
-      for (let lat = -60; lat <= 60; lat += 30) {
-        ctx.beginPath();
-        let started = false;
-        for (let lon = -180; lon <= 180; lon += 6) {
-          const [px, py, pz] = projectPoint(lon, lat, cx, cy, radius);
-          if (pz >= 0) {
-            if (!started) {
-              ctx.moveTo(px, py);
-              started = true;
-            } else ctx.lineTo(px, py);
-          } else started = false;
-        }
-        ctx.stroke();
-      }
-
-      // Precompute rotation trig ONCE per frame
+      // Precompute rotation trig ONCE per base-layer rebuild
       const rLon = rotRef.current[0] * DEG2RAD;
       const rLat = rotRef.current[1] * DEG2RAD;
       const cosY = Math.cos(rLon);
       const sinY = Math.sin(rLon);
       const cosX = Math.cos(rLat);
       const sinX = Math.sin(rLat);
-      const rotFast = (v: Vec3): [number, number, number] => {
-        const x1 = v[0] * cosY + v[2] * sinY;
-        const z1 = -v[0] * sinY + v[2] * cosY;
-        const y2 = v[1] * cosX - z1 * sinX;
-        const z2 = v[1] * sinX + z1 * cosX;
-        return [cx + x1 * radius, cy - y2 * radius, z2];
+
+      // Zero-alloc projection writing to module-level scratch _px, _py, _pz
+      const rotScratch = (vx: number, vy: number, vz: number) => {
+        const x1 = vx * cosY + vz * sinY;
+        const z1 = -vx * sinY + vz * cosY;
+        const y2 = vy * cosX - z1 * sinX;
+        _pz = vy * sinX + z1 * cosX;
+        _px = cx + x1 * radius;
+        _py = cy - y2 * radius;
       };
 
-      // Draw countries using cached unit-sphere vectors + sub-pixel vertex decimation
+      // Subtle lat/lon graticule lines (precomputed Vec3s, clipped to sphere)
+      baseCtx.save();
+      baseCtx.beginPath();
+      baseCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+      baseCtx.clip();
+
+      baseCtx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+      baseCtx.lineWidth = 0.6;
+      baseCtx.beginPath();
+      for (let gi = 0; gi < GRATICULE_LINES.length; gi++) {
+        const buf = GRATICULE_LINES[gi];
+        let started = false;
+        for (let i = 0; i < buf.length; i += 3) {
+          rotScratch(buf[i], buf[i + 1], buf[i + 2]);
+          if (_pz >= 0) {
+            if (!started) {
+              baseCtx.moveTo(_px, _py);
+              started = true;
+            } else {
+              baseCtx.lineTo(_px, _py);
+            }
+          } else {
+            started = false;
+          }
+        }
+      }
+      baseCtx.stroke();
+
+      // Draw countries using flat Float32Array rings + precomputed fill colors + sub-pixel decimation
+      const hoveredCode = hoverRef.current?.code;
       for (let ci = 0; ci < featureCache.length; ci++) {
         const feat = featureCache[ci];
         const cZ1 = -feat.centroidVec[0] * sinY + feat.centroidVec[2] * cosY;
         const cZ2 = feat.centroidVec[1] * sinX + cZ1 * cosX;
         if (cZ2 < -0.55) continue;
 
-        const val = valueByCode.get(feat.code);
         const isSelected = selected.includes(feat.code);
-        const isHovered = hoverRef.current?.code === feat.code;
-
-        let fill = "#23405d";
-        if (val && val.total_usd > 0) {
-          const t = Math.pow(val.total_usd / maxVal, 0.45);
-          fill = lerpColor([72, 118, 152], [116, 224, 210], t);
-        }
+        const isHovered = hoveredCode === feat.code;
+        let fill = fillByCode.get(feat.code) ?? "#23405d";
         if (isHovered) fill = "#60a5fa";
         if (isSelected) fill = "#2251ff";
 
-        ctx.fillStyle = fill;
-        ctx.strokeStyle = isSelected
+        baseCtx.fillStyle = fill;
+        baseCtx.strokeStyle = isSelected
           ? "#ffffff"
           : isHovered
           ? "#dbeafe"
           : "rgba(5, 28, 44, 0.55)";
-        ctx.lineWidth = isSelected ? 1.4 : 0.55;
+        baseCtx.lineWidth = isSelected ? 1.4 : 0.55;
 
         for (let ri = 0; ri < feat.vecRings.length; ri++) {
           const ring = feat.vecRings[ri];
-          ctx.beginPath();
+          baseCtx.beginPath();
           let anyFront = false;
           let started = false;
           let lastPx = 0;
           let lastPy = 0;
-          for (let i = 0; i < ring.length; i++) {
-            const [px, py, pz] = rotFast(ring[i]);
-            if (pz >= -0.05) {
+          const lastIdx = ring.length - 3;
+          for (let i = 0; i < ring.length; i += 3) {
+            rotScratch(ring[i], ring[i + 1], ring[i + 2]);
+            if (_pz >= -0.05) {
               anyFront = true;
               if (!started) {
-                ctx.moveTo(px, py);
-                lastPx = px;
-                lastPy = py;
+                baseCtx.moveTo(_px, _py);
+                lastPx = _px;
+                lastPy = _py;
                 started = true;
               } else {
-                const ddx = px - lastPx;
-                const ddy = py - lastPy;
-                if (ddx * ddx + ddy * ddy >= 0.9 || i === ring.length - 1) {
-                  ctx.lineTo(px, py);
-                  lastPx = px;
-                  lastPy = py;
+                const ddx = _px - lastPx;
+                const ddy = _py - lastPy;
+                if (ddx * ddx + ddy * ddy >= 0.9 || i === lastIdx) {
+                  baseCtx.lineTo(_px, _py);
+                  lastPx = _px;
+                  lastPy = _py;
                 }
               }
             } else {
@@ -520,120 +613,276 @@ export function Globe3D({
             }
           }
           if (anyFront) {
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
+            baseCtx.closePath();
+            baseCtx.fill();
+            baseCtx.stroke();
           }
         }
       }
-      ctx.restore();
+      baseCtx.restore();
 
       // Subtle rim ring around globe
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(148, 197, 255, 0.35)";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
+      baseCtx.beginPath();
+      baseCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+      baseCtx.strokeStyle = "rgba(148, 197, 255, 0.35)";
+      baseCtx.lineWidth = 1.2;
+      baseCtx.stroke();
 
-      // Elevated 3D great-circle flow arcs (precomputed Vec3 + calm slow pulse)
+      // Batched static 3D great-circle flow arcs (<= 6 style buckets + optional focused/internal)
       if (showFlowLines && arcCache.length > 0) {
-        const selUpper = selected.length > 0 ? selected[0] : null;
-        // ~11 seconds per arc traversal (calm, dignified pace)
-        const tPulseBase = (now / 1000) * 0.09;
-        ctx.lineCap = "round";
+        baseCtx.lineCap = "round";
+        const selActive = selected.length > 0;
 
-        for (let fi = 0; fi < arcCache.length; fi++) {
-          const { fl, pts: rawPts, steps } = arcCache[fi];
-          const rel = relativeFlow(fl, selected);
-          const isExp = rel === "export";
-          const isInt = rel === "internal";
-          const isFocused = focus ? fl.id === focus.id : false;
-          const ratio = fl.valueUsd / maxFlow;
-          const lineW = (isFocused ? 2.6 : selUpper ? 1.55 : 0.95) + ratio * (isFocused ? 2.4 : 2.0);
-          const rgb = isInt ? "251, 191, 36" : isExp ? "45, 212, 191" : "96, 165, 250";
-          const baseAlpha = focus ? (isFocused ? 0.92 : 0.14) : 0.22 + ratio * 0.56;
-
-          const pts: Array<[number, number, number]> = new Array(steps + 1);
-          for (let i = 0; i <= steps; i++) {
-            pts[i] = rotFast(rawPts[i]);
-          }
-
-          ctx.beginPath();
+        const strokeArcPath = (targetCtx: CanvasRenderingContext2D, pts: Float32Array) => {
           let started = false;
-          for (let i = 0; i <= steps; i++) {
-            const pt = pts[i];
-            if (pt[2] >= -0.12) {
+          for (let i = 0; i < pts.length; i += 3) {
+            rotScratch(pts[i], pts[i + 1], pts[i + 2]);
+            if (_pz >= HORIZON_CULL) {
               if (!started) {
-                ctx.moveTo(pt[0], pt[1]);
+                targetCtx.moveTo(_px, _py);
                 started = true;
               } else {
-                ctx.lineTo(pt[0], pt[1]);
+                targetCtx.lineTo(_px, _py);
               }
             } else {
               started = false;
             }
           }
-          ctx.strokeStyle = `rgba(${rgb}, ${baseAlpha.toFixed(3)})`;
-          ctx.lineWidth = lineW;
-          ctx.stroke();
+        };
 
-          // Smoothly interpolated slow trade pulse traveling along the arc
-          const phase = (tPulseBase + fi * 0.17) % 1;
-          const fIdx = phase * steps;
-          const i0 = Math.floor(fIdx);
-          const i1 = Math.min(steps, i0 + 1);
-          const frac = fIdx - i0;
-          const p0 = pts[i0];
-          const p1 = pts[i1];
-          const pz = p0[2] + (p1[2] - p0[2]) * frac;
-          if (pz > -0.05) {
-            const px = p0[0] + (p1[0] - p0[0]) * frac;
-            const py = p0[1] + (p1[1] - p0[1]) * frac;
-            ctx.beginPath();
-            ctx.arc(px, py, 2.4 + ratio * 1.2, 0, Math.PI * 2);
-            ctx.fillStyle = isInt ? "#fde68a" : isExp ? "#99f6e4" : "#bfdbfe";
-            ctx.fill();
-            ctx.beginPath();
-            ctx.arc(px, py, 4.8 + ratio * 1.5, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(${rgb}, 0.25)`;
-            ctx.fill();
+        if (focus) {
+          // 1 muted batch for all unfocused arcs
+          baseCtx.beginPath();
+          let focusedEntry: ArcCacheEntry | null = null;
+          for (let fi = 0; fi < arcCache.length; fi++) {
+            const entry = arcCache[fi];
+            if (entry.fl.id === focus.id) {
+              focusedEntry = entry;
+              continue;
+            }
+            strokeArcPath(baseCtx, entry.pts);
           }
-        }
+          baseCtx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+          baseCtx.lineWidth = 0.85;
+          baseCtx.stroke();
 
-        // Hub endpoint dots
-        const hubSeen = new Set<string>();
-        for (let fi = 0; fi < arcCache.length; fi++) {
-          const { fl } = arcCache[fi];
-          for (const [code, coord] of [
-            [fl.fromCode, fl.fromCoord] as const,
-            [fl.toCode, fl.toCoord] as const,
-          ]) {
-            if (hubSeen.has(code)) continue;
-            hubSeen.add(code);
-            const [px, py, pz] = projectPoint(coord[0], coord[1], cx, cy, radius, 1.004);
-            if (pz < 0) continue;
-            const isSel = selected.includes(code);
-            ctx.beginPath();
-            ctx.arc(px, py, isSel ? 5.2 : 3.0, 0, Math.PI * 2);
-            ctx.fillStyle = isSel ? "#ffffff" : "#e2e8f0";
-            ctx.fill();
-            ctx.strokeStyle = isSel ? "#2251ff" : "#051c2c";
-            ctx.lineWidth = isSel ? 2 : 1;
-            ctx.stroke();
-
-            if (code.startsWith("EU")) {
-              ctx.font = "600 10px Inter, system-ui, sans-serif";
-              const label = "EU27 Hub";
-              const tw = ctx.measureText(label).width;
-              const lx = px - tw / 2;
-              const ly = py - 14;
-              ctx.fillStyle = "rgba(5, 28, 44, 0.86)";
-              ctx.fillRect(lx - 4, ly - 9, tw + 8, 13);
-              ctx.fillStyle = "#f8fafc";
-              ctx.fillText(label, lx, ly + 1);
+          // 1 highlighted stroke for focused arc
+          if (focusedEntry) {
+            const rgb =
+              focusedEntry.rel === "internal"
+                ? "251, 191, 36"
+                : focusedEntry.rel === "export"
+                ? "45, 212, 191"
+                : "96, 165, 250";
+            baseCtx.beginPath();
+            strokeArcPath(baseCtx, focusedEntry.pts);
+            baseCtx.strokeStyle = `rgba(${rgb}, 0.94)`;
+            baseCtx.lineWidth = 2.6 + focusedEntry.ratio * 2.2;
+            baseCtx.stroke();
+          }
+        } else {
+          // Batch ALL arcs into 6 export/import buckets (+ optional internal) => <= 7 stroke() calls
+          const buckets: Array<{
+            items: ArcCacheEntry[];
+            stroke: string;
+            width: number;
+          }> = [
+            { items: [], stroke: "rgba(45, 212, 191, 0.22)", width: selActive ? 1.15 : 0.85 },
+            { items: [], stroke: "rgba(45, 212, 191, 0.44)", width: selActive ? 1.8 : 1.45 },
+            { items: [], stroke: "rgba(45, 212, 191, 0.76)", width: selActive ? 2.6 : 2.3 },
+            { items: [], stroke: "rgba(96, 165, 250, 0.22)", width: selActive ? 1.15 : 0.85 },
+            { items: [], stroke: "rgba(96, 165, 250, 0.44)", width: selActive ? 1.8 : 1.45 },
+            { items: [], stroke: "rgba(96, 165, 250, 0.76)", width: selActive ? 2.6 : 2.3 },
+            { items: [], stroke: "rgba(251, 191, 36, 0.62)", width: 1.9 },
+          ];
+          for (let fi = 0; fi < arcCache.length; fi++) {
+            const entry = arcCache[fi];
+            if (entry.rel === "internal") {
+              buckets[6].items.push(entry);
+            } else {
+              const tier = entry.ratio >= 0.28 ? 2 : entry.ratio >= 0.06 ? 1 : 0;
+              const offset = entry.rel === "export" ? 0 : 3;
+              buckets[offset + tier].items.push(entry);
             }
           }
+          for (let bi = 0; bi < buckets.length; bi++) {
+            const b = buckets[bi];
+            if (b.items.length === 0) continue;
+            baseCtx.beginPath();
+            for (let i = 0; i < b.items.length; i++) {
+              strokeArcPath(baseCtx, b.items[i].pts);
+            }
+            baseCtx.strokeStyle = b.stroke;
+            baseCtx.lineWidth = b.width;
+            baseCtx.stroke();
+          }
         }
+
+        // Hub endpoint dots (from precomputed hubCache; aligned horizon cull & focus/weight opacity)
+        for (let hi = 0; hi < hubCache.length; hi++) {
+          const hub = hubCache[hi];
+          rotScratch(hub.vec[0], hub.vec[1], hub.vec[2]);
+          if (_pz < HORIZON_CULL) continue;
+
+          const isSel = selected.includes(hub.code);
+          const isFocusEnd = focus ? focus.fromCode === hub.code || focus.toCode === hub.code : false;
+
+          // When focus is active, hide/dim unfocused dots so zero orphan dots remain
+          if (focus && !isFocusEnd && !isSel) continue;
+
+          // Without focus, avoid bright opaque dots on tiny near-invisible corridors
+          const isSignificant = hub.maxRatio >= 0.008 || isSel || isFocusEnd || hub.isAggregate;
+          if (!isSignificant && hub.maxRatio < 0.001) continue;
+
+          const dotR = isSel || isFocusEnd ? 4.8 : hub.maxRatio >= 0.05 ? 3.2 : hub.maxRatio >= 0.008 ? 2.4 : 1.7;
+          const alpha = isSel || isFocusEnd ? 1.0 : hub.maxRatio >= 0.008 ? 0.9 : 0.38;
+
+          baseCtx.save();
+          baseCtx.globalAlpha = alpha;
+          baseCtx.beginPath();
+          baseCtx.arc(_px, _py, dotR, 0, Math.PI * 2);
+          baseCtx.fillStyle = isSel || isFocusEnd ? "#ffffff" : "#e2e8f0";
+          baseCtx.fill();
+          baseCtx.strokeStyle = isSel || isFocusEnd ? "#2251ff" : "#051c2c";
+          baseCtx.lineWidth = isSel || isFocusEnd ? 2 : 0.9;
+          baseCtx.stroke();
+
+          if (hub.isAggregate) {
+            baseCtx.font = "600 10px Inter, system-ui, sans-serif";
+            const label = chinese ? "EU27 枢纽" : "EU27 Hub";
+            const tw = baseCtx.measureText(label).width;
+            const lx = _px - tw / 2;
+            const ly = _py - 14;
+            baseCtx.fillStyle = "rgba(5, 28, 44, 0.86)";
+            baseCtx.fillRect(lx - 4, ly - 9, tw + 8, 13);
+            baseCtx.fillStyle = "#f8fafc";
+            baseCtx.fillText(label, lx, ly + 1);
+          }
+          baseCtx.restore();
+        }
+      }
+    };
+
+    const drawPulseOverlay = (now: number, width: number, height: number) => {
+      if (!showFlowLines || arcCache.length === 0) return;
+
+      const cx = width / 2;
+      const cy = height / 2;
+      const radius = Math.min(width, height) * 0.43 * zoomRef.current;
+
+      const rLon = rotRef.current[0] * DEG2RAD;
+      const rLat = rotRef.current[1] * DEG2RAD;
+      const cosY = Math.cos(rLon);
+      const sinY = Math.sin(rLon);
+      const cosX = Math.cos(rLat);
+      const sinX = Math.sin(rLat);
+
+      const tPulseBase = (now / 1000) * 0.09; // ~11s calm traversal
+      const selActive = selected.length > 0;
+
+      for (let fi = 0; fi < arcCache.length; fi++) {
+        const entry = arcCache[fi];
+        const isFocused = focus ? entry.fl.id === focus.id : false;
+
+        // When focus is active, render pulse ONLY on the focused arc (zero orphan pulses)
+        if (focus) {
+          if (!isFocused) continue;
+        } else {
+          // Calm pulse dots attached only to visible arcs above a sensible weight floor or top corridors
+          const eligible = selActive
+            ? entry.ratio >= 0.003 || fi < 40
+            : entry.ratio >= 0.005 || fi < 60;
+          if (!eligible) continue;
+        }
+
+        const { pts, steps, ratio, rel } = entry;
+        const phase = (tPulseBase + fi * 0.17) % 1;
+        const fIdx = phase * steps;
+        const i0 = Math.floor(fIdx);
+        const i1 = Math.min(steps, i0 + 1);
+        const frac = fIdx - i0;
+
+        const o0 = i0 * 3;
+        const o1 = i1 * 3;
+        const vx = pts[o0] + (pts[o1] - pts[o0]) * frac;
+        const vy = pts[o0 + 1] + (pts[o1 + 1] - pts[o0 + 1]) * frac;
+        const vz = pts[o0 + 2] + (pts[o1 + 2] - pts[o0 + 2]) * frac;
+
+        const x1 = vx * cosY + vz * sinY;
+        const z1 = -vx * sinY + vz * cosY;
+        const y2 = vy * cosX - z1 * sinX;
+        const z2 = vy * sinX + z1 * cosX;
+
+        if (z2 < HORIZON_CULL) continue;
+
+        const px = cx + x1 * radius;
+        const py = cy - y2 * radius;
+        const isInt = rel === "internal";
+        const isExp = rel === "export";
+        const rgb = isInt ? "251, 191, 36" : isExp ? "45, 212, 191" : "96, 165, 250";
+
+        ctx.beginPath();
+        ctx.arc(px, py, 2.3 + ratio * 1.2, 0, Math.PI * 2);
+        ctx.fillStyle = isInt ? "#fde68a" : isExp ? "#99f6e4" : "#bfdbfe";
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(px, py, 4.6 + ratio * 1.4, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${rgb}, 0.24)`;
+        ctx.fill();
+      }
+    };
+
+    const draw = (now: number) => {
+      const rect = wrapper.getBoundingClientRect();
+      const width = Math.max(300, rect.width);
+      const height = Math.max(320, rect.height);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+      if (width !== lastW || height !== lastH || dpr !== lastDpr) {
+        lastW = width;
+        lastH = height;
+        lastDpr = dpr;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        dirtyBaseRef.current = true;
+      }
+
+      // Momentum coasting after drag release
+      let coasting = false;
+      if (!dragRef.current.active) {
+        if (Math.abs(velRef.current[0]) > 0.01 || Math.abs(velRef.current[1]) > 0.01) {
+          rotRef.current[0] = ((rotRef.current[0] + velRef.current[0] + 540) % 360) - 180;
+          rotRef.current[1] = Math.max(-75, Math.min(75, rotRef.current[1] + velRef.current[1]));
+          velRef.current[0] *= 0.92;
+          velRef.current[1] *= 0.92;
+          dirtyBaseRef.current = true;
+          coasting = true;
+        }
+      }
+
+      const moving = dragRef.current.active || coasting;
+
+      // Stationary idle loop: blit cached base layer and update calm pulse overlay at ~30fps
+      if (!moving && !dirtyBaseRef.current && now - lastPulseTs < 33) {
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
+      lastPulseTs = now;
+
+      if (dirtyBaseRef.current) {
+        renderBaseLayer(width, height, dpr);
+        dirtyBaseRef.current = false;
+      }
+
+      // Single fast blit of cached offscreen base layer
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(baseCanvas, 0, 0, width, height);
+
+      // Pause pulse overlay during active drag/coast for instant 60fps rotation
+      if (!moving) {
+        drawPulseOverlay(now, width, height);
       }
 
       rafId = requestAnimationFrame(draw);
@@ -641,7 +890,8 @@ export function Globe3D({
 
     rafId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(rafId);
-  }, [featureCache, arcCache, valueByCode, maxVal, maxFlow, selectedKey, focus?.id, showFlowLines]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [featureCache, arcCache, fillByCode, hubCache, selectedKey, focus?.id, showFlowLines, chinese]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -664,15 +914,25 @@ export function Globe3D({
       velRef.current = [dx * sensitivity * 0.65, dy * sensitivity * 0.65];
       dragRef.current.x = e.clientX;
       dragRef.current.y = e.clientY;
+      dirtyBaseRef.current = true;
       return;
     }
 
     const hit = hitTestCountry(mx, my, rect.width, rect.height);
+    const prev = hoverRef.current;
     if (hit) {
-      const info = { code: hit.code, name: hit.name, x: mx, y: my };
-      hoverRef.current = info;
-      setTooltip(info);
-    } else {
+      if (!prev || prev.code !== hit.code) {
+        dirtyBaseRef.current = true;
+        const info = { code: hit.code, name: hit.name, x: mx, y: my };
+        hoverRef.current = info;
+        setTooltip(info);
+      } else if (Math.abs(mx - prev.x) > 4 || Math.abs(my - prev.y) > 4) {
+        const info = { code: hit.code, name: hit.name, x: mx, y: my };
+        hoverRef.current = info;
+        setTooltip(info);
+      }
+    } else if (prev !== null) {
+      dirtyBaseRef.current = true;
       hoverRef.current = null;
       setTooltip(null);
     }
@@ -700,12 +960,17 @@ export function Globe3D({
       e.preventDefault();
       const factor = e.deltaY > 0 ? 0.9 : 1.11;
       zoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current * factor));
+      dirtyBaseRef.current = true;
     };
     canvas.addEventListener("wheel", onNativeWheel, { passive: false });
     return () => canvas.removeEventListener("wheel", onNativeWheel);
   }, []);
 
   const hoveredVal = tooltip ? valueByCode.get(tooltip.code) : undefined;
+  const isHoveredPartnerOnly =
+    Boolean(tooltip) &&
+    Boolean(directReporterCodes && directReporterCodes.size > 0) &&
+    !directReporterCodes!.has(tooltip!.code.toUpperCase());
 
   return (
     <div ref={wrapperRef} className="relative h-[420px] sm:h-[460px] bg-[#f7f9fc] select-none overflow-hidden">
@@ -716,18 +981,23 @@ export function Globe3D({
         onPointerUp={handlePointerUp}
         onPointerLeave={() => {
           dragRef.current.active = false;
-          hoverRef.current = null;
+          if (hoverRef.current !== null) {
+            hoverRef.current = null;
+            dirtyBaseRef.current = true;
+          }
           setTooltip(null);
         }}
         className="w-full h-full cursor-grab active:cursor-grabbing block touch-none"
-        aria-label="Interactive 3D rotatable global trade flow globe"
+        aria-label={tr("Interactive 3D rotatable global trade flow globe", "可旋转交互式三维全球贸易流向地球仪")}
       />
 
       {/* Scale legend */}
       {activeValues.length > 0 && (
         <div className="pointer-events-none absolute left-4 bottom-4 rounded-sm bg-white/90 backdrop-blur border border-[#dde2e8] px-3 py-2 text-[10px] text-[#334e68] shadow-xs">
           <div className="font-semibold mb-1 text-[#051c2c]">
-            {perspective === "partner" ? "Partner Trade (USD)" : "Reporter Trade (USD)"}
+            {perspective === "partner"
+              ? tr("Partner Trade (USD)", "伙伴贸易额（美元）")
+              : tr("Reporter Trade (USD)", "报告方贸易额（美元）")}
           </div>
           <div className="flex items-center gap-2">
             <span>$0</span>
@@ -742,17 +1012,20 @@ export function Globe3D({
         </div>
       )}
 
-      {/* Subtle hint */}
-      <div className="pointer-events-none absolute right-4 bottom-4 rounded-sm bg-white/85 backdrop-blur border border-[#dde2e8] px-2.5 py-1 text-[10px] text-[#486581]">
-        Drag to spin 360° • Scroll to zoom (1x–4x) • Click any country to isolate flows
+      {/* Subtle hint — hidden below sm so it never collides with scale legend at 390px */}
+      <div className="hidden sm:block pointer-events-none absolute right-4 bottom-4 rounded-sm bg-white/85 backdrop-blur border border-[#dde2e8] px-2.5 py-1 text-[10px] text-[#486581]">
+        {tr(
+          "Drag to spin 360° • Scroll to zoom (1x–4x) • Click any country to isolate flows",
+          "拖拽 360° 旋转 • 滚轮缩放（1x–4x）• 点击国家/地区筛选流向"
+        )}
       </div>
 
       {/* Hover tooltip */}
       {tooltip && (
         <div
-          className="pointer-events-none absolute z-20 rounded-sm border border-[#c2cbd6] bg-white px-3 py-2 text-xs shadow-md"
+          className="pointer-events-none absolute z-20 rounded-sm border border-[#c2cbd6] bg-white px-3 py-2 text-xs shadow-md max-w-[260px]"
           style={{
-            left: Math.min(tooltip.x + 14, (wrapperRef.current?.clientWidth ?? 600) - 210),
+            left: Math.min(tooltip.x + 14, (wrapperRef.current?.clientWidth ?? 600) - 240),
             top: Math.max(8, tooltip.y - 12),
           }}
         >
@@ -763,21 +1036,47 @@ export function Globe3D({
           {hoveredVal ? (
             <div className="mt-1 pt-1 border-t border-[#edf0f4] space-y-0.5 tabular-nums">
               <div>
-                Total: <strong>{fmtUsd(hoveredVal.total_usd)}</strong>
+                {tr("Total:", "合计：")} <strong>{fmtUsd(hoveredVal.total_usd)}</strong>
               </div>
               <div className="text-[#0f766e]">
-                {perspective === "partner" ? "Exports to partner" : "Exports"}:{" "}
-                {fmtUsd(hoveredVal.export_usd)}
+                {perspective === "partner"
+                  ? tr("Exports to partner", "对伙伴出口")
+                  : tr("Exports", "出口")}
+                : {fmtUsd(hoveredVal.export_usd)}
               </div>
               <div className="text-[#2251ff]">
-                {perspective === "partner" ? "Imports from partner" : "Imports"}:{" "}
-                {fmtUsd(hoveredVal.import_usd)}
+                {perspective === "partner"
+                  ? tr("Imports from partner", "自伙伴进口")
+                  : tr("Imports", "进口")}
+                : {fmtUsd(hoveredVal.import_usd)}
               </div>
-              <div className="text-[10px] text-[#64748b] pt-0.5">Click to isolate all trade</div>
+              {isHoveredPartnerOnly && (
+                <div className="text-[10px] text-[#64748b] pt-0.5 leading-snug">
+                  {tr(
+                    "Partner-reported only (no direct reporter feed active in this snapshot).",
+                    "仅限对手方上报（当前快照未接入该经济体直报数据）。"
+                  )}
+                </div>
+              )}
+              <div className="text-[10px] text-[#64748b] pt-0.5">
+                {tr("Click to isolate all trade", "点击筛选该经济体全部流向")}
+              </div>
             </div>
           ) : (
-            <div className="text-[#64748b] text-[11px] mt-0.5">
-              No observed {perspective} rows • Click to clear
+            <div className="text-[#64748b] text-[11px] mt-0.5 space-y-0.5">
+              <div>
+                {perspective === "partner"
+                  ? tr("No observed partner rows • Click to clear", "无观测伙伴记录 • 点击清除")
+                  : tr("No observed reporter rows • Click to clear", "无观测报告方记录 • 点击清除")}
+              </div>
+              {isHoveredPartnerOnly && (
+                <div className="text-[10px] leading-snug">
+                  {tr(
+                    "Partner-reported only (no direct reporter feed active in this snapshot).",
+                    "仅限对手方上报（当前快照未接入该经济体直报数据）。"
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

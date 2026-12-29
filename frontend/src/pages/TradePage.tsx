@@ -10,7 +10,7 @@ import {
   createColumnHelper,
 } from "@tanstack/react-table";
 import type * as echarts from "echarts";
-import { ArrowUpDown, Filter, RotateCcw, Search, X } from "lucide-react";
+import { ArrowUpDown, Filter, Info, RotateCcw, Search, X } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtNumber, fmtPct, fmtUsd, fmtUsdMillions } from "../lib/format";
 import { EChartBox } from "../components/EChartBox";
@@ -33,24 +33,25 @@ const FILTER_KEYS = [
 
 type FilterKey = (typeof FILTER_KEYS)[number];
 
-const FILTER_LABELS: Record<FilterKey, string> = {
-  date_from: "Date From",
-  date_to: "Date To",
-  reporter: "Reporter",
-  partner: "Partner",
-  flow: "Flow",
-  hs_code: "HS Code",
-  product_group: "Product Group",
-  source_id: "Source ID",
-  valuation_basis: "Valuation",
-  status: "Status",
-  search: "Search",
+const FILTER_LABELS: Record<FilterKey, { en: string; zh: string }> = {
+  date_from: { en: "Date From", zh: "起始月份" },
+  date_to: { en: "Date To", zh: "结束月份" },
+  reporter: { en: "Reporter", zh: "报告经济体" },
+  partner: { en: "Partner", zh: "贸易伙伴" },
+  flow: { en: "Flow", zh: "贸易流向" },
+  hs_code: { en: "HS Code", zh: "HS 编码" },
+  product_group: { en: "Product Group", zh: "产品组" },
+  source_id: { en: "Source ID", zh: "数据源 ID" },
+  valuation_basis: { en: "Valuation", zh: "估价口径" },
+  status: { en: "Status", zh: "状态" },
+  search: { en: "Search", zh: "搜索" },
 };
 
 const columnHelper = createColumnHelper<TradeObservation>();
 
 export function TradePage() {
   const { chinese } = useI18n();
+  const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<TradeResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -67,7 +68,7 @@ export function TradePage() {
     api
       .trade(searchParams)
       .then((res) => setData(res))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to query trade data"))
+      .catch((err) => setError(err instanceof Error ? err.message : tr("Failed to query trade data", "贸易数据查询失败")))
       .finally(() => setLoading(false));
   }, [searchParams]);
 
@@ -111,7 +112,7 @@ export function TradePage() {
             onClick={() => toggleSort("period_key")}
             className="inline-flex items-center gap-1 hover:text-sky-700"
           >
-            Period <ArrowUpDown className="h-3 w-3" />
+            {tr("Period", "期间")} <ArrowUpDown className="h-3 w-3" />
           </button>
         ),
         cell: (info) => <span className="code-mono text-slate-700">{info.getValue()}</span>,
@@ -123,7 +124,7 @@ export function TradePage() {
             onClick={() => toggleSort("reporter_name_native")}
             className="inline-flex items-center gap-1 hover:text-sky-700"
           >
-            Reporter <ArrowUpDown className="h-3 w-3" />
+            {tr("Reporter", "报告经济体")} <ArrowUpDown className="h-3 w-3" />
           </button>
         ),
         cell: (info) => (
@@ -142,7 +143,7 @@ export function TradePage() {
             onClick={() => toggleSort("partner_name_native")}
             className="inline-flex items-center gap-1 hover:text-sky-700"
           >
-            Partner <ArrowUpDown className="h-3 w-3" />
+            {tr("Partner", "贸易伙伴")} <ArrowUpDown className="h-3 w-3" />
           </button>
         ),
         cell: (info) => (
@@ -155,7 +156,7 @@ export function TradePage() {
         ),
       }),
       columnHelper.accessor("flow_code", {
-        header: "Flow",
+        header: tr("Flow", "流向"),
         cell: (info) => (
           <span className="code-mono text-[11px] uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
             {info.getValue()}
@@ -163,7 +164,7 @@ export function TradePage() {
         ),
       }),
       columnHelper.accessor("product_code_native", {
-        header: "HS Code",
+        header: tr("HS Code", "HS 编码"),
         cell: (info) => (
           <span className="code-mono text-sky-800 font-medium">{info.getValue()}</span>
         ),
@@ -175,7 +176,7 @@ export function TradePage() {
             onClick={() => toggleSort("canonical_usd_value")}
             className="inline-flex items-center gap-1 hover:text-sky-700 ml-auto"
           >
-            Value (USD) <ArrowUpDown className="h-3 w-3" />
+            {tr("Value (USD)", "金额 (USD)")} <ArrowUpDown className="h-3 w-3" />
           </button>
         ),
         cell: (info) => (
@@ -185,17 +186,17 @@ export function TradePage() {
         ),
       }),
       columnHelper.accessor("implied_unit_value_usd", {
-        header: () => <div className="text-right">Unit Value</div>,
+        header: () => <div className="text-right">{tr("Unit Value", "单位价值")}</div>,
         cell: (info) => (
           <div className="text-right tabular-nums text-slate-700">
             {info.row.original.unit_value_valid
               ? `$${fmtNumber(info.getValue(), 2)}`
-              : "Suppressed"}
+              : tr("Suppressed", "已抑制")}
           </div>
         ),
       }),
       columnHelper.accessor("valuation_basis", {
-        header: "Basis",
+        header: tr("Basis", "口径"),
         cell: (info) => (
           <span className="code-mono uppercase text-[11px] text-slate-600">
             {info.getValue() ?? info.row.original.incoterm_basis ?? "—"}
@@ -203,16 +204,16 @@ export function TradePage() {
         ),
       }),
       columnHelper.accessor("source_id", {
-        header: "Source",
+        header: tr("Source", "来源"),
         cell: (info) => <span className="code-mono text-[11px] text-slate-600">{info.getValue()}</span>,
       }),
       columnHelper.accessor("quality_status", {
-        header: "Status",
+        header: tr("Status", "状态"),
         cell: (info) => <StatusBadge status={info.getValue()} />,
       }),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sortBy, sortDir, searchParams]
+    [sortBy, sortDir, searchParams, chinese]
   );
 
   const table = useReactTable({
@@ -324,17 +325,24 @@ export function TradePage() {
   const facets = data?.facets;
   const hhi = data?.aggregations.hhi;
   const totalPages = data ? Math.max(1, Math.ceil(data.total_count / data.page_size)) : 1;
+  const quarantinedCount = data?.snapshot_meta?.validation_summary?.quarantined_count;
+  const hasSgpReporter = (facets?.reporters ?? []).some(
+    (r) => r.toUpperCase() === "SGP" || r.toUpperCase() === "SG"
+  );
 
   return (
     <div className="space-y-5">
       <div className="pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
-            Analytical Data Explorer
+            {tr("Analytical Data Explorer", "分析型数据浏览器")}
           </div>
-          <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "贸易明细" : <>Trade Explorer</>}</h1>
+          <h1 className="font-editorial text-2xl text-[#051c2c]">{tr("Trade Explorer", "贸易明细")}</h1>
           <p className="text-xs text-[#486581] mt-1">
-            11 composable filters · URL bookmark sync · Frozen-header TanStack Table · Apache ECharts views
+            {tr(
+              "11 composable filters · URL bookmark sync · Frozen-header TanStack Table · Apache ECharts views",
+              "11 项可组合筛选 · URL 书签同步 · 冻结表头 TanStack 表格 · Apache ECharts 可视化"
+            )}
           </p>
         </div>
         {hhi && (
@@ -344,7 +352,7 @@ export function TradePage() {
               {hhi.hhi ?? "—"}
             </span>
             <span className="text-[#c2cbd6]">|</span>
-            <span className="text-[#64748b]">Top-3 Share:</span>
+            <span className="text-[#64748b]">{tr("Top-3 Share:", "前三占比：")}</span>
             <span className="tabular-nums font-semibold text-[#132a42]">
               {fmtPct(hhi.top3_share_pct)}
             </span>
@@ -360,7 +368,7 @@ export function TradePage() {
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#edf0f4]">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#051c2c]">
             <Filter className="h-3.5 w-3.5 text-[#334e68]" aria-hidden="true" />
-            <span>Composable Filters (11)</span>
+            <span>{tr("Composable Filters (11)", "可组合筛选 (11)")}</span>
           </div>
           <div className="flex items-center gap-3">
             <label className="inline-flex items-center gap-1.5 text-xs text-[#334e68] cursor-pointer select-none">
@@ -372,7 +380,7 @@ export function TradePage() {
                 }
                 className="h-3.5 w-3.5 rounded-sm border-[#c2cbd6] accent-[#051c2c]"
               />
-              <span>Include re-exports</span>
+              <span>{tr("Include re-exports", "包含转口（复出口）")}</span>
             </label>
             <button
               type="button"
@@ -380,14 +388,14 @@ export function TradePage() {
               className="inline-flex items-center gap-1 rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 text-xs text-[#334e68] hover:bg-[#f7f8fa]"
             >
               <RotateCcw className="h-3 w-3" aria-hidden="true" />
-              Reset All
+              {tr("Reset All", "全部重置")}
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5 text-xs">
           <label className="space-y-1">
-            <span className="text-[11px] font-medium text-[#486581]">Date From</span>
+            <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.date_from.en, FILTER_LABELS.date_from.zh)}</span>
             <input
               type="text"
               placeholder="2025-01"
@@ -397,7 +405,7 @@ export function TradePage() {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] font-medium text-[#486581]">Date To</span>
+            <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.date_to.en, FILTER_LABELS.date_to.zh)}</span>
             <input
               type="text"
               placeholder="2025-12"
@@ -407,117 +415,120 @@ export function TradePage() {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] font-medium text-[#486581]">Reporter</span>
+            <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.reporter.en, FILTER_LABELS.reporter.zh)}</span>
             <select
               value={searchParams.get("reporter") ?? ""}
               onChange={(e) => updateFilter("reporter", e.target.value)}
               className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42]"
             >
-              <option value="">All Reporters</option>
+              <option value="">{tr("All Reporters", "全部报告经济体")}</option>
               {(facets?.reporters ?? []).map((r) => (
                 <option key={r} value={r}>{r}</option>
               ))}
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] font-medium text-[#486581]">Partner</span>
+            <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.partner.en, FILTER_LABELS.partner.zh)}</span>
             <select
               value={searchParams.get("partner") ?? ""}
               onChange={(e) => updateFilter("partner", e.target.value)}
               className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42]"
             >
-              <option value="">All Partners</option>
+              <option value="">{tr("All Partners", "全部贸易伙伴")}</option>
               {(facets?.partners ?? []).map((p) => (
                 <option key={p} value={p}>{p}</option>
               ))}
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] font-medium text-[#486581]">Flow</span>
+            <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.flow.en, FILTER_LABELS.flow.zh)}</span>
             <select
               value={searchParams.get("flow") ?? ""}
               onChange={(e) => updateFilter("flow", e.target.value)}
               className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42]"
             >
-              <option value="">All Flows</option>
+              <option value="">{tr("All Flows", "全部流向")}</option>
               {(facets?.flows ?? []).map((f) => (
                 <option key={f} value={f}>{f}</option>
               ))}
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] font-medium text-[#486581]">HS Code</span>
+            <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.hs_code.en, FILTER_LABELS.hs_code.zh)}</span>
             <select
               value={searchParams.get("hs_code") ?? ""}
               onChange={(e) => updateFilter("hs_code", e.target.value)}
               className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             >
-              <option value="">All HS Codes</option>
+              <option value="">{tr("All HS Codes", "全部 HS 编码")}</option>
               {(facets?.hs_codes ?? []).map((h) => (
                 <option key={h} value={h}>{h}</option>
               ))}
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] font-medium text-[#486581]">Product Group</span>
+            <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.product_group.en, FILTER_LABELS.product_group.zh)}</span>
             <select
               value={searchParams.get("product_group") ?? ""}
               onChange={(e) => updateFilter("product_group", e.target.value)}
               className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42]"
             >
-              <option value="">All Groups</option>
-              <option value="memory">Memory ICs (HS 854232)</option>
-              <option value="ssd">SSD (HS 852351)</option>
+              <option value="">{tr("All Groups", "全部产品组")}</option>
+              <option value="memory">{tr("Memory ICs (HS 854232)", "存储器集成电路 (HS 854232)")}</option>
+              <option value="ssd">{tr("SSD (HS 852351)", "固态硬盘 / SSD (HS 852351)")}</option>
               <option value="dram">DRAM</option>
-              <option value="nand">NAND / Flash</option>
+              <option value="nand">{tr("NAND / Flash", "NAND / 闪存")}</option>
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] font-medium text-[#486581]">Source ID</span>
+            <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.source_id.en, FILTER_LABELS.source_id.zh)}</span>
             <select
               value={searchParams.get("source_id") ?? ""}
               onChange={(e) => updateFilter("source_id", e.target.value)}
               className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             >
-              <option value="">All Sources</option>
+              <option value="">{tr("All Sources", "全部数据源")}</option>
               {(facets?.source_ids ?? []).map((s) => (
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] font-medium text-[#486581]">Valuation Basis</span>
+            <span className="text-[11px] font-medium text-[#486581]">{tr("Valuation Basis", "估价口径")}</span>
             <select
               value={searchParams.get("valuation_basis") ?? ""}
               onChange={(e) => updateFilter("valuation_basis", e.target.value)}
               className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             >
-              <option value="">All Bases</option>
+              <option value="">{tr("All Bases", "全部估价口径")}</option>
               {(facets?.valuation_bases ?? []).map((v) => (
                 <option key={v} value={v}>{v.toUpperCase()}</option>
               ))}
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] font-medium text-[#486581]">Status</span>
+            <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.status.en, FILTER_LABELS.status.zh)}</span>
             <select
               value={searchParams.get("status") ?? ""}
               onChange={(e) => updateFilter("status", e.target.value)}
               className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             >
-              <option value="">All Statuses</option>
+              <option value="">{tr("All Statuses", "全部状态")}</option>
               {(facets?.statuses ?? []).map((s) => (
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
           </label>
           <label className="space-y-1 col-span-2">
-            <span className="text-[11px] font-medium text-[#486581]">Search</span>
+            <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.search.en, FILTER_LABELS.search.zh)}</span>
             <div className="relative">
               <Search className="h-3.5 w-3.5 text-[#64748b] absolute left-2.5 top-2" aria-hidden="true" />
               <input
                 type="text"
-                placeholder="Search economy, HS code, notes, observation ID…"
+                placeholder={tr(
+                  "Search economy, HS code, notes, observation ID…",
+                  "搜索经济体、HS 编码、备注、观测 ID…"
+                )}
                 value={searchParams.get("search") ?? ""}
                 onChange={(e) => updateFilter("search", e.target.value)}
                 className="w-full rounded-sm border border-[#c2cbd6] bg-white pl-8 pr-2.5 py-1.5 text-[#132a42]"
@@ -529,7 +540,7 @@ export function TradePage() {
         {/* Removable Active Filter Chips */}
         {activeChips.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-[#edf0f4]">
-            <span className="text-[11px] text-[#64748b] mr-1">Active:</span>
+            <span className="text-[11px] text-[#64748b] mr-1">{tr("Active:", "当前筛选：")}</span>
             {activeChips.map((chip) => (
               <button
                 key={chip.key}
@@ -537,7 +548,7 @@ export function TradePage() {
                 onClick={() => updateFilter(chip.key, "")}
                 className="inline-flex items-center gap-1 rounded-sm bg-[#eef2f6] border border-[#c2cbd6] px-2 py-0.5 text-[11px] text-[#051c2c] hover:bg-[#dde2e8]"
               >
-                <span>{FILTER_LABELS[chip.key]}:</span>
+                <span>{tr(FILTER_LABELS[chip.key].en, FILTER_LABELS[chip.key].zh)}:</span>
                 <span className="code-mono font-semibold">{chip.value}</span>
                 <X className="h-3 w-3" aria-hidden="true" />
               </button>
@@ -545,6 +556,29 @@ export function TradePage() {
           </div>
         )}
       </div>
+
+      {/* Dynamic Reporter Coverage Note Chip */}
+      {data && (
+        <div className="inline-flex flex-wrap items-center gap-1.5 rounded-sm border border-[#dde2e8] bg-[#f7f8fa] px-3 py-1.5 text-[11px] text-[#486581]">
+          <Info className="h-3.5 w-3.5 text-[#64748b] shrink-0" aria-hidden="true" />
+          <span>
+            {[
+              tr("Reporter-anchored view", "直报视角"),
+              ...(hasSgpReporter
+                ? [tr("SGP = World total only", "新加坡仅为全球汇总")]
+                : []),
+              ...(typeof quarantinedCount === "number" && quarantinedCount > 0
+                ? [
+                    tr(
+                      `${quarantinedCount} row(s) quarantined pending concordance review`,
+                      `${quarantinedCount} 条记录因编码对照待复核而隔离`
+                    ),
+                  ]
+                : []),
+            ].join(" · ")}
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-[#b42318] text-xs">
@@ -556,11 +590,11 @@ export function TradePage() {
       <Tabs.Root defaultValue="table" className="space-y-4">
         <Tabs.List className="flex flex-wrap gap-1 border-b border-[#dde2e8]">
           {[
-            { value: "table", label: `Data Table (${data?.total_count ?? 0})` },
-            { value: "rankings", label: "Rankings" },
-            { value: "multiples", label: "Small Multiples" },
-            { value: "matrix", label: "Corridor Matrix" },
-            { value: "composition", label: "Composition & HHI" },
+            { value: "table", label: tr(`Data Table (${data?.total_count ?? 0})`, `数据明细 (${data?.total_count ?? 0})`) },
+            { value: "rankings", label: tr("Rankings", "排名") },
+            { value: "multiples", label: tr("Small Multiples", "小多图") },
+            { value: "matrix", label: tr("Corridor Matrix", "走廊矩阵") },
+            { value: "composition", label: tr("Composition & HHI", "构成与集中度 (HHI)") },
           ].map((tab) => (
             <Tabs.Trigger
               key={tab.value}
@@ -594,13 +628,13 @@ export function TradePage() {
                   {loading ? (
                     <tr>
                       <td colSpan={columns.length} className="px-4 py-8 text-center text-[#64748b]">
-                        Querying snapshot…
+                        {tr("Querying snapshot…", "正在查询快照…")}
                       </td>
                     </tr>
                   ) : table.getRowModel().rows.length === 0 ? (
                     <tr>
                       <td colSpan={columns.length} className="px-4 py-8 text-center text-[#64748b]">
-                        No observations match the active filters.
+                        {tr("No observations match the active filters.", "当前筛选条件下无匹配观测记录。")}
                       </td>
                     </tr>
                   ) : (
@@ -623,7 +657,10 @@ export function TradePage() {
             </div>
             <div className="px-4 py-2.5 bg-[#f7f8fa] border-t border-[#dde2e8] flex items-center justify-between text-xs text-[#486581]">
               <span>
-                Showing {data?.rows.length ?? 0} of {data?.total_count ?? 0} row(s) · Click any row for source-record drawer
+                {tr(
+                  `Showing ${data?.rows.length ?? 0} of ${data?.total_count ?? 0} row(s) · Click any row for source-record drawer`,
+                  `显示 ${data?.rows.length ?? 0} / ${data?.total_count ?? 0} 条记录 · 点击任意行查看溯源详情`
+                )}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -632,10 +669,10 @@ export function TradePage() {
                   onClick={() => updateFilter("page", String(page - 1))}
                   className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 disabled:opacity-40"
                 >
-                  Prev
+                  {tr("Prev", "上一页")}
                 </button>
                 <span className="tabular-nums">
-                  Page {page} / {totalPages}
+                  {tr(`Page ${page} / ${totalPages}`, `第 ${page} / ${totalPages} 页`)}
                 </span>
                 <button
                   type="button"
@@ -643,7 +680,7 @@ export function TradePage() {
                   onClick={() => updateFilter("page", String(page + 1))}
                   className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 disabled:opacity-40"
                 >
-                  Next
+                  {tr("Next", "下一页")}
                 </button>
               </div>
             </div>
@@ -653,7 +690,7 @@ export function TradePage() {
         <Tabs.Content value="rankings">
           <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
             <h2 className="font-editorial text-base text-[#051c2c] pb-2 mb-3 border-b border-[#edf0f4]">
-              Reporter Rankings (USD)
+              {tr("Reporter Rankings (USD)", "报告经济体排名 (USD)")}
             </h2>
             <EChartBox option={rankingsOption} height={320} />
           </div>
@@ -663,7 +700,7 @@ export function TradePage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {(data?.aggregations.small_multiples ?? []).length === 0 ? (
               <div className="col-span-full rounded-sm border border-[#dde2e8] bg-white p-6 text-center text-xs text-[#64748b]">
-                No time-series data available for active filters.
+                {tr("No time-series data available for active filters.", "当前筛选条件下暂无时间序列数据。")}
               </div>
             ) : (
               (data?.aggregations.small_multiples ?? []).map((sm) => (
@@ -686,7 +723,7 @@ export function TradePage() {
                           const pt = sm.series[first?.dataIndex ?? 0];
                           if (!pt) return "";
                           if (pt.value_usd === null) {
-                            return `${pt.period_key}<br/><strong>Unavailable</strong> (${pt.status ?? "missing"})`;
+                            return `${pt.period_key}<br/><strong>${tr("Unavailable", "不可用")}</strong> (${pt.status ?? "missing"})`;
                           }
                           return `${pt.period_key}<br/><strong>${fmtUsdMillions(pt.value_usd)}</strong> (${pt.status ?? "observed"})`;
                         },
@@ -727,7 +764,7 @@ export function TradePage() {
         <Tabs.Content value="matrix">
           <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
             <h2 className="font-editorial text-base text-[#051c2c] pb-2 mb-3 border-b border-[#edf0f4]">
-              Corridor Matrix Heatmap
+              {tr("Corridor Matrix Heatmap", "走廊矩阵热力图")}
             </h2>
             <EChartBox option={heatmapOption} height={360} />
           </div>
@@ -737,30 +774,34 @@ export function TradePage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
               <h2 className="font-editorial text-base text-[#051c2c] pb-2 mb-3 border-b border-[#edf0f4]">
-                Product Group Composition (USD)
+                {tr("Product Group Composition (USD)", "产品组构成 (USD)")}
               </h2>
               <EChartBox option={compositionOption} height={300} />
             </div>
             <div className="rounded-sm border border-[#dde2e8] bg-white p-6 flex flex-col justify-center space-y-3">
               <div className="text-[10px] uppercase tracking-[0.12em] font-semibold text-[#64748b]">
-                Concentration Indicator (HHI)
+                {tr("Concentration Indicator (HHI)", "集中度指标 (HHI)")}
               </div>
               <div className="font-editorial text-5xl tabular-nums text-[#051c2c]">
                 {hhi?.hhi ?? "—"}
               </div>
               <div className="text-sm text-[#334e68]">
-                Classification:{" "}
+                {tr("Classification:", "分类：")}{" "}
                 <span className="code-mono font-semibold text-[#051c2c]">
                   {hhi?.classification ?? "—"}
                 </span>
               </div>
               <div className="text-xs text-[#486581] tabular-nums">
-                Top-3 Share: {fmtPct(hhi?.top3_share_pct)} · Entities: {hhi?.entity_count ?? 0} ·
-                Total Valid USD: {fmtUsd(hhi?.total_usd)}
+                {tr(
+                  `Top-3 Share: ${fmtPct(hhi?.top3_share_pct)} · Entities: ${hhi?.entity_count ?? 0} · Total Valid USD: ${fmtUsd(hhi?.total_usd)}`,
+                  `前三占比：${fmtPct(hhi?.top3_share_pct)} · 经济体数：${hhi?.entity_count ?? 0} · 有效总额 (USD)：${fmtUsd(hhi?.total_usd)}`
+                )}
               </div>
               <div className="text-[11px] text-[#64748b] border-t border-[#edf0f4] pt-2.5">
-                Thresholds: &lt;1,500 unconcentrated · 1,500–2,500 moderately concentrated ·
-                &gt;2,500 highly concentrated. Excludes aggregates (World) &amp; non-positive rows.
+                {tr(
+                  "Thresholds: <1,500 unconcentrated · 1,500–2,500 moderately concentrated · >2,500 highly concentrated. Excludes aggregates (World) & non-positive rows.",
+                  "阈值：<1,500 非集中 · 1,500–2,500 中度集中 · >2,500 高度集中。排除汇总项（全球）及非正值记录。"
+                )}
               </div>
             </div>
           </div>
@@ -777,13 +818,16 @@ export function TradePage() {
                 <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3">
                   <div>
                     <Dialog.Title className="text-base font-bold text-slate-900">
-                      Observation Provenance Detail
+                      {tr("Observation Provenance Detail", "观测溯源详情")}
                     </Dialog.Title>
                     <div className="code-mono text-[11px] text-slate-500 mt-0.5">
                       {selectedRow.observation_id}
                     </div>
                   </div>
-                  <Dialog.Close className="p-1 rounded hover:bg-slate-100 text-slate-600">
+                  <Dialog.Close
+                    aria-label={tr("Close drawer", "关闭抽屉")}
+                    className="p-1 rounded hover:bg-slate-100 text-slate-600"
+                  >
                     <X className="h-4 w-4" />
                   </Dialog.Close>
                 </div>
@@ -795,62 +839,65 @@ export function TradePage() {
 
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
                   <div>
-                    <dt className="text-slate-500">Reporter</dt>
+                    <dt className="text-slate-500">{tr("Reporter", "报告经济体")}</dt>
                     <dd className="font-semibold">{selectedRow.reporter_name_native} ({selectedRow.reporter_code_native})</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Partner</dt>
+                    <dt className="text-slate-500">{tr("Partner", "贸易伙伴")}</dt>
                     <dd className="font-semibold">{selectedRow.partner_name_native} ({selectedRow.partner_code_native})</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Period / Frequency</dt>
+                    <dt className="text-slate-500">{tr("Period / Frequency", "期间 / 频率")}</dt>
                     <dd className="code-mono">{selectedRow.period_key} ({selectedRow.frequency})</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Flow / Regime</dt>
+                    <dt className="text-slate-500">{tr("Flow / Regime", "流向 / 贸易制度")}</dt>
                     <dd className="code-mono">{selectedRow.flow_code} / {selectedRow.customs_regime ?? "—"}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Product Code</dt>
+                    <dt className="text-slate-500">{tr("Product Code", "产品编码")}</dt>
                     <dd className="code-mono">{selectedRow.product_code_native} ({selectedRow.classification_revision})</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Valuation / Incoterm</dt>
+                    <dt className="text-slate-500">{tr("Valuation / Incoterm", "估价口径 / 贸易术语")}</dt>
                     <dd className="code-mono uppercase">{selectedRow.valuation_basis ?? "—"} / {selectedRow.incoterm_basis ?? "—"}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Canonical USD</dt>
+                    <dt className="text-slate-500">{tr("Canonical USD", "标准金额 (USD)")}</dt>
                     <dd className="tabular-nums font-bold">{fmtUsd(selectedRow.canonical_usd_value)}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Native Value</dt>
+                    <dt className="text-slate-500">{tr("Native Value", "原始金额")}</dt>
                     <dd className="tabular-nums">{selectedRow.native_value !== null ? `${fmtNumber(selectedRow.native_value, 0)} ${selectedRow.native_currency ?? ""}` : "—"}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Quantity</dt>
+                    <dt className="text-slate-500">{tr("Quantity", "数量")}</dt>
                     <dd className="tabular-nums">{selectedRow.quantity_1 !== null ? `${fmtNumber(selectedRow.quantity_1, 2)} ${selectedRow.quantity_1_unit ?? ""}` : "—"}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Unit Value (USD)</dt>
+                    <dt className="text-slate-500">{tr("Unit Value (USD)", "单位价值 (USD)")}</dt>
                     <dd className="tabular-nums">
                       {selectedRow.unit_value_valid
                         ? `$${fmtNumber(selectedRow.implied_unit_value_usd, 2)}`
-                        : `Suppressed (${selectedRow.unit_value_suppress_reason ?? "invalid"})`}
+                        : tr(
+                            `Suppressed (${selectedRow.unit_value_suppress_reason ?? "invalid"})`,
+                            `已抑制 (${selectedRow.unit_value_suppress_reason ?? "invalid"})`
+                          )}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Source ID / Vintage</dt>
+                    <dt className="text-slate-500">{tr("Source ID / Vintage", "数据源 ID / 版本")}</dt>
                     <dd className="code-mono text-[11px]">{selectedRow.source_id} / {selectedRow.vintage_id ?? "—"}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Licence Status</dt>
+                    <dt className="text-slate-500">{tr("Licence Status", "许可状态")}</dt>
                     <dd className="code-mono">{selectedRow.licence_status ?? "—"}</dd>
                   </div>
                 </dl>
 
                 {selectedRow.notes_caveats && (
                   <div className="rounded border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-                    <div className="font-semibold mb-1">Notes &amp; Caveats</div>
+                    <div className="font-semibold mb-1">{tr("Notes & Caveats", "备注与限制说明")}</div>
                     <p>{selectedRow.notes_caveats}</p>
                   </div>
                 )}

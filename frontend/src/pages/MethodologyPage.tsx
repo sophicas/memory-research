@@ -7,6 +7,7 @@ import type { MethodologyResponse } from "../types";
 
 export function MethodologyPage() {
   const { chinese } = useI18n();
+  const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [data, setData] = useState<MethodologyResponse | null>(null);
   const [glossarySearch, setGlossarySearch] = useState("");
   const [domainFilter, setDomainFilter] = useState("");
@@ -16,7 +17,9 @@ export function MethodologyPage() {
     api
       .methodology()
       .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load methodology"));
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : tr("Failed to load methodology", "方法学数据加载失败"))
+      );
   }, []);
 
   const filteredTerms = useMemo(() => {
@@ -42,7 +45,11 @@ export function MethodologyPage() {
     );
   }
   if (!data) {
-    return <div className="py-12 text-center text-[#64748b] text-sm">Loading methodology…</div>;
+    return (
+      <div className="py-12 text-center text-[#64748b] text-sm">
+        {tr("Loading methodology…", "正在加载方法学参考…")}
+      </div>
+    );
   }
 
   const domains = Object.keys(data.glossary.domain_counts ?? {});
@@ -51,16 +58,16 @@ export function MethodologyPage() {
     <div className="space-y-6">
       <div className="pb-4 border-b border-[#dde2e8]">
         <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
-          Analytical Reference &amp; Standards
+          {tr("Analytical Reference & Standards", "分析参考与标准")}
         </div>
-        <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "数据方法" : <>
-          Methodology, Definitions &amp; Glossary
-        </>}</h1>
+        <h1 className="font-editorial text-2xl text-[#051c2c]">
+          {tr("Methodology, Definitions & Glossary", "数据方法")}
+        </h1>
         <p className="text-xs text-[#486581] mt-1">
-          {data.data_dictionary_summary.native_fields_count} native fields ·{" "}
-          {data.data_dictionary_summary.observation_status_states} observation status states ·{" "}
-          {data.data_dictionary_summary.mirror_join_keys} mirror join keys ·{" "}
-          {data.validation_rules.length} validation rules
+          {tr(
+            `${data.data_dictionary_summary.native_fields_count} native fields · ${data.data_dictionary_summary.observation_status_states} observation status states · ${data.data_dictionary_summary.mirror_join_keys} mirror join keys · ${data.validation_rules.length} validation rules`,
+            `${data.data_dictionary_summary.native_fields_count} 个原生字段 · ${data.data_dictionary_summary.observation_status_states} 种观测状态 · ${data.data_dictionary_summary.mirror_join_keys} 个镜像匹配键 · ${data.validation_rules.length} 条校验规则`
+          )}
         </p>
       </div>
 
@@ -68,7 +75,7 @@ export function MethodologyPage() {
       <section className="space-y-3">
         <h2 className="font-editorial text-base text-[#051c2c] flex items-center gap-2">
           <Calculator className="h-4 w-4 text-[#334e68]" aria-hidden="true" />
-          Key Analytical Formulas &amp; Integrity Guards
+          {tr("Key Analytical Formulas & Integrity Guards", "核心分析公式与完整性守卫")}
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {data.formulas.map((f) => (
@@ -82,7 +89,7 @@ export function MethodologyPage() {
               </div>
               <p className="text-xs text-[#486581]">{f.guard}</p>
               <div className="text-[11px] text-[#64748b]">
-                Invalid state:{" "}
+                {tr("Invalid state:", "无效状态：")}{" "}
                 <span className="code-mono text-[#9a6700]">{f.status_when_invalid}</span>
               </div>
             </div>
@@ -93,18 +100,21 @@ export function MethodologyPage() {
       {/* Geography Join Policy */}
       <section className="rounded-sm border border-[#dde2e8] border-l-2 border-l-[#051c2c] bg-white p-4 text-xs space-y-1">
         <div className="font-semibold text-[#051c2c]">
-          Natural Earth 1:50m Map Join Rule (v{data.geography.geo_map_version})
+          {tr(
+            `Natural Earth 1:50m Map Join Rule (v${data.geography.geo_map_version})`,
+            `Natural Earth 1:50m 地图关联规则（v${data.geography.geo_map_version}）`
+          )}
         </div>
         <p className="text-[#334e68]">
-          Primary key:{" "}
+          {tr("Primary key:", "主键：")}{" "}
           <span className="code-mono text-[#0f766e] font-semibold">
             {data.geography.map_join_config.primary_geojson_property ?? "ADM0_A3"}
           </span>{" "}
-          · Fallback:{" "}
+          · {tr("Fallback:", "备用键：")}{" "}
           <span className="code-mono text-[#0f766e] font-semibold">
             {data.geography.map_join_config.fallback_geojson_property ?? "ISO_A3_EH"}
           </span>{" "}
-          · Forbidden:{" "}
+          · {tr("Forbidden:", "禁用键：")}{" "}
           <span className="code-mono text-[#b42318] font-semibold">
             {(data.geography.map_join_config.forbidden_join_properties ?? ["ISO_A2"]).join(", ")}
           </span>
@@ -117,19 +127,24 @@ export function MethodologyPage() {
         <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8] flex items-center justify-between gap-2">
           <h2 className="font-editorial text-base text-[#051c2c] flex items-center gap-2">
             <CheckSquare className="h-4 w-4 text-[#334e68]" aria-hidden="true" />
-            All {data.validation_rules.length} Validation Rules (VR-01..VR-{String(data.validation_rules.length).padStart(2, "0")})
+            {tr(
+              `All ${data.validation_rules.length} Validation Rules (VR-01..VR-${String(data.validation_rules.length).padStart(2, "0")})`,
+              `全部 ${data.validation_rules.length} 条校验规则（VR-01..VR-${String(data.validation_rules.length).padStart(2, "0")}）`
+            )}
           </h2>
-          <span className="code-mono text-xs text-[#64748b]">{data.validation_rules.length} rules</span>
+          <span className="code-mono text-xs text-[#64748b]">
+            {tr(`${data.validation_rules.length} rules`, `${data.validation_rules.length} 条规则`)}
+          </span>
         </div>
         <div className="overflow-x-auto max-h-[420px]">
           <table className="w-full text-xs border-collapse">
             <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
               <tr>
-                <th className="px-3 py-2 text-left font-semibold">Rule</th>
-                <th className="px-3 py-2 text-left font-semibold">Name</th>
-                <th className="px-3 py-2 text-left font-semibold">Definition</th>
-                <th className="px-3 py-2 text-left font-semibold">Severity</th>
-                <th className="px-3 py-2 text-left font-semibold">Automated Action</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Rule", "规则编号")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Name", "名称")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Definition", "定义")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Severity", "严重级别")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Automated Action", "自动处置")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#edf0f4]">
@@ -157,7 +172,10 @@ export function MethodologyPage() {
           <div>
             <h2 className="font-editorial text-base text-[#051c2c] flex items-center gap-2">
               <BookOpen className="h-4 w-4 text-[#334e68]" aria-hidden="true" />
-              EN ↔ ZH-CN Industry Glossary ({data.glossary.total_terms} terms)
+              {tr(
+                `EN ↔ ZH-CN Industry Glossary (${data.glossary.total_terms} terms)`,
+                `EN ↔ ZH-CN 行业术语表（${data.glossary.total_terms} 条）`
+              )}
               <StatusBadge status={data.glossary.status} />
             </h2>
             <p className="text-[11px] text-[#64748b] mt-0.5">{data.glossary.note}</p>
@@ -168,7 +186,7 @@ export function MethodologyPage() {
               onChange={(e) => setDomainFilter(e.target.value)}
               className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42]"
             >
-              <option value="">All Domains</option>
+              <option value="">{tr("All Domains", "全部领域")}</option>
               {domains.map((d) => (
                 <option key={d} value={d}>
                   {d} ({data.glossary.domain_counts[d]})
@@ -179,7 +197,7 @@ export function MethodologyPage() {
               <Search className="h-3.5 w-3.5 text-[#64748b] absolute left-2.5 top-2" aria-hidden="true" />
               <input
                 type="text"
-                placeholder="Search EN / 中文…"
+                placeholder={tr("Search EN / 中文…", "搜索英文 / 中文…")}
                 value={glossarySearch}
                 onChange={(e) => setGlossarySearch(e.target.value)}
                 className="rounded-sm border border-[#c2cbd6] bg-white pl-8 pr-2.5 py-1.5 text-[#132a42]"
@@ -191,11 +209,11 @@ export function MethodologyPage() {
           <table className="w-full text-xs border-collapse">
             <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
               <tr>
-                <th className="px-3 py-2 text-left font-semibold">English</th>
-                <th className="px-3 py-2 text-left font-semibold">中文 (ZH-CN)</th>
-                <th className="px-3 py-2 text-left font-semibold">Domain</th>
-                <th className="px-3 py-2 text-left font-semibold">Definition</th>
-                <th className="px-3 py-2 text-left font-semibold">Status</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("English", "英文")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("中文 (ZH-CN)", "中文（简体）")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Domain", "领域")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Definition", "定义")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Status", "状态")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#edf0f4]">
@@ -212,7 +230,10 @@ export function MethodologyPage() {
           </table>
           {filteredTerms.length > 120 && (
             <div className="px-4 py-2 text-[11px] text-[#64748b] bg-[#f7f8fa] border-t border-[#dde2e8]">
-              Showing first 120 of {filteredTerms.length} matching terms. Narrow your search to view more.
+              {tr(
+                `Showing first 120 of ${filteredTerms.length} matching terms. Narrow your search to view more.`,
+                `当前显示前 120 条（共匹配 ${filteredTerms.length} 条术语），请缩小搜索范围以查看更多。`
+              )}
             </div>
           )}
         </div>

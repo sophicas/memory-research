@@ -8,6 +8,7 @@ import type { RefreshJob } from "../types";
 
 export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => void }) {
   const { chinese } = useI18n();
+  const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [snapshots, setSnapshots] = useState<{
     last_good_snapshot_id: string | null;
     snapshots: Array<Record<string, unknown>>;
@@ -71,7 +72,7 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
             onSnapshotUpdated?.();
           }
         })
-        .catch((err) => setRefreshError(err instanceof Error ? err.message : "Poll error"));
+        .catch((err) => setRefreshError(err instanceof Error ? err.message : tr("Poll error", "轮询错误")));
     }, 350);
     return () => window.clearInterval(timer);
   }, [activeJob, loadAll, onSnapshotUpdated]);
@@ -83,7 +84,7 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
       const initial = await api.pollRefresh(started.job_id);
       setActiveJob(initial);
     } catch (err) {
-      setRefreshError(err instanceof Error ? err.message : "Failed to start refresh");
+      setRefreshError(err instanceof Error ? err.message : tr("Failed to start refresh", "启动刷新失败"));
     }
   };
 
@@ -92,13 +93,14 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
       <div className="pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
-            {chinese ? "流水线运维与审计" : "Pipeline Operations & Audit"}
+            {tr("Pipeline Operations & Audit", "流水线运维与审计")}
           </div>
-          <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "操作台" : <>Operator Console</>}</h1>
+          <h1 className="font-editorial text-2xl text-[#051c2c]">{tr("Operator Console", "操作台")}</h1>
           <p className="text-xs text-[#486581] mt-1">
-            {chinese
-              ? "快照管理、13 步异步刷新、隔离队列、哈希链审计日志与数据源状态矩阵"
-              : "Snapshots, 13-step async refresh, quarantine queue, hash-chained audit log & source status matrix"}
+            {tr(
+              "Snapshots, 13-step async refresh, quarantine queue, hash-chained audit log & source status matrix",
+              "快照管理、13 步异步刷新、隔离队列、哈希链审计日志与数据源状态矩阵"
+            )}
           </p>
         </div>
         <button
@@ -107,7 +109,7 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
           className="inline-flex items-center gap-1.5 rounded-sm border border-[#c2cbd6] bg-white px-3 py-1.5 text-xs text-[#132a42] hover:bg-[#f7f8fa]"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          {chinese ? "重新加载状态" : "Reload Status"}
+          {tr("Reload Status", "重新加载状态")}
         </button>
       </div>
 
@@ -116,10 +118,13 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-editorial text-base text-[#051c2c]">
-              13-Step Async Refresh Orchestrator
+              {tr("13-Step Async Refresh Orchestrator", "13 步异步刷新编排器")}
             </h2>
             <p className="text-xs text-[#64748b] mt-0.5">
-              Safe offline demo refresh uses SYNTHETIC fixtures. Live API ingestion is gated by Gate 1.
+              {tr(
+                "Safe offline demo refresh uses SYNTHETIC fixtures. Live API ingestion is gated by Gate 1.",
+                "安全离线演示刷新使用合成（SYNTHETIC）测试夹具。实时 API 采集受 Gate 1 门禁管控。"
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -130,16 +135,19 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
               className="inline-flex items-center gap-1.5 rounded-sm bg-[#051c2c] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#132a42] disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" aria-hidden="true" />
-              Run Synthetic Demo Refresh
+              {tr("Run Synthetic Demo Refresh", "运行合成演示刷新")}
             </button>
             <button
               type="button"
               disabled
-              title="Blocked by Gate 1: set gate_1_approved=true and live_ingestion_enabled=true in config/app.yaml after maintainer sign-off."
+              title={tr(
+                "Blocked by Gate 1: set gate_1_approved=true and live_ingestion_enabled=true in config/app.yaml after maintainer sign-off.",
+                "受 Gate 1 拦截：需维护者签核后在 config/app.yaml 中设置 gate_1_approved=true 且 live_ingestion_enabled=true。"
+              )}
               className="inline-flex items-center gap-1.5 rounded-sm border border-[#dde2e8] bg-[#f4f6f8] px-3.5 py-2 text-xs font-medium text-[#64748b] cursor-not-allowed"
             >
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              Live Refresh (Gate 1 Closed)
+              {tr("Live Refresh (Gate 1 Closed)", "实时刷新（Gate 1 已关闭）")}
             </button>
           </div>
         </div>
@@ -196,19 +204,22 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
           <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8] flex items-center justify-between gap-2">
             <h2 className="font-editorial text-sm text-[#051c2c] flex items-center gap-2">
               <Database className="h-4 w-4 text-[#334e68]" aria-hidden="true" />
-              Retained Snapshots ({snapshots?.snapshots.length ?? 0})
+              {tr(
+                `Retained Snapshots (${snapshots?.snapshots.length ?? 0})`,
+                `保留快照（${snapshots?.snapshots.length ?? 0}）`
+              )}
             </h2>
             <span className="code-mono text-[10px] text-[#64748b] tabular-nums">
-              Disk: {fmtBytes(snapshots?.disk_usage_bytes ?? 0)} / {snapshots?.disk_warning_cap_gb ?? 10} GB
+              {tr("Disk:", "磁盘占用：")} {fmtBytes(snapshots?.disk_usage_bytes ?? 0)} / {snapshots?.disk_warning_cap_gb ?? 10} GB
             </span>
           </div>
           <div className="overflow-x-auto max-h-[280px]">
             <table className="w-full text-[11px] border-collapse">
               <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
                 <tr>
-                  <th className="px-2.5 py-1.5 text-left font-semibold">Snapshot ID</th>
-                  <th className="px-2.5 py-1.5 text-left font-semibold">Label</th>
-                  <th className="px-2.5 py-1.5 text-left font-semibold whitespace-nowrap">Created</th>
+                  <th className="px-2.5 py-1.5 text-left font-semibold">{tr("Snapshot ID", "快照 ID")}</th>
+                  <th className="px-2.5 py-1.5 text-left font-semibold">{tr("Label", "标签")}</th>
+                  <th className="px-2.5 py-1.5 text-left font-semibold whitespace-nowrap">{tr("Created", "创建时间")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#edf0f4]">
@@ -243,7 +254,10 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
           <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8] flex items-center justify-between gap-2">
             <h2 className="font-editorial text-sm text-[#051c2c] flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-[#0f766e]" aria-hidden="true" />
-              Hash-Chained Audit Log ({audit?.total_entries ?? 0})
+              {tr(
+                `Hash-Chained Audit Log (${audit?.total_entries ?? 0})`,
+                `哈希链审计日志（${audit?.total_entries ?? 0}）`
+              )}
             </h2>
             {audit && (
               <StatusBadge status={audit.integrity.valid ? "approved" : "error"} />
@@ -253,10 +267,10 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
             <table className="w-full text-[11px] border-collapse">
               <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
                 <tr>
-                  <th className="px-2 py-1.5 text-left font-semibold">Event</th>
-                  <th className="px-2 py-1.5 text-left font-semibold">Actor</th>
-                  <th className="px-2 py-1.5 text-left font-semibold">Entity</th>
-                  <th className="px-2 py-1.5 text-left font-semibold whitespace-nowrap">Timestamp</th>
+                  <th className="px-2 py-1.5 text-left font-semibold">{tr("Event", "事件")}</th>
+                  <th className="px-2 py-1.5 text-left font-semibold">{tr("Actor", "操作者")}</th>
+                  <th className="px-2 py-1.5 text-left font-semibold">{tr("Entity", "实体")}</th>
+                  <th className="px-2 py-1.5 text-left font-semibold whitespace-nowrap">{tr("Timestamp", "时间戳")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#edf0f4]">
@@ -284,24 +298,26 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
       <section className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
         <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8] flex items-center justify-between">
           <h2 className="font-editorial text-base text-[#051c2c]">
-            Quarantine Queue ({quarantine?.quarantine_count ?? 0}) &amp; Validation Issues (
-            {quarantine?.issues_count ?? 0})
+            {tr(
+              `Quarantine Queue (${quarantine?.quarantine_count ?? 0}) & Validation Issues (${quarantine?.issues_count ?? 0})`,
+              `隔离队列（${quarantine?.quarantine_count ?? 0}）与校验问题（${quarantine?.issues_count ?? 0}）`
+            )}
           </h2>
         </div>
         <div className="overflow-x-auto max-h-[260px]">
           {(quarantine?.quarantine_queue.length ?? 0) === 0 &&
           (quarantine?.validation_issues.length ?? 0) === 0 ? (
             <div className="px-4 py-6 text-center text-xs text-[#64748b]">
-              Quarantine queue and validation issues are empty.
+              {tr("Quarantine queue and validation issues are empty.", "隔离队列与校验问题为空。")}
             </div>
           ) : (
             <table className="w-full text-xs border-collapse">
               <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
                 <tr>
-                  <th className="px-3 py-2 text-left font-semibold">Rule</th>
-                  <th className="px-3 py-2 text-left font-semibold">Severity</th>
-                  <th className="px-3 py-2 text-left font-semibold">Source</th>
-                  <th className="px-3 py-2 text-left font-semibold">Message</th>
+                  <th className="px-3 py-2 text-left font-semibold">{tr("Rule", "规则")}</th>
+                  <th className="px-3 py-2 text-left font-semibold">{tr("Severity", "严重级别")}</th>
+                  <th className="px-3 py-2 text-left font-semibold">{tr("Source", "数据源")}</th>
+                  <th className="px-3 py-2 text-left font-semibold">{tr("Message", "说明")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#edf0f4]">
@@ -331,21 +347,24 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
       <section className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
         <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8] flex items-center justify-between gap-2">
           <h2 className="font-editorial text-base text-[#051c2c]">
-            Source Status Matrix ({sources?.total_count ?? 0} total · {sources?.blocked_count ?? 0} blocked)
+            {tr(
+              `Source Status Matrix (${sources?.total_count ?? 0} total · ${sources?.blocked_count ?? 0} blocked)`,
+              `数据源状态矩阵（共 ${sources?.total_count ?? 0} 个 · 已屏蔽 ${sources?.blocked_count ?? 0} 个）`
+            )}
           </h2>
           <span className="code-mono text-[11px] text-[#9a6700]">
-            Gate 1: {sources?.gate_1_approved ? "OPEN" : "CLOSED"}
+            Gate 1: {sources?.gate_1_approved ? tr("OPEN", "已开启") : tr("CLOSED", "已关闭")}
           </span>
         </div>
         <div className="overflow-x-auto max-h-[340px]">
           <table className="w-full text-xs border-collapse">
             <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
               <tr>
-                <th className="px-3 py-2 text-left font-semibold">Source ID</th>
-                <th className="px-3 py-2 text-left font-semibold">Module</th>
-                <th className="px-3 py-2 text-left font-semibold">Status</th>
-                <th className="px-3 py-2 text-left font-semibold">Rights</th>
-                <th className="px-3 py-2 text-left font-semibold">Stale</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Source ID", "数据源 ID")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Module", "模块")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Status", "状态")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Rights", "权利")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Stale", "过期状态")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#edf0f4]">
@@ -356,7 +375,7 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
                   <td className="px-3 py-2"><StatusBadge status={s.status} /></td>
                   <td className="px-3 py-2"><StatusBadge status={s.rights_decision} /></td>
                   <td className="px-3 py-2 code-mono text-[#486581]">
-                    {s.is_stale ? <StatusBadge status="stale" /> : "Fresh / N/A"}
+                    {s.is_stale ? <StatusBadge status="stale" /> : tr("Fresh / N/A", "正常 / 不适用")}
                   </td>
                 </tr>
               ))}

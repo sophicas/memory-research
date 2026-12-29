@@ -27,6 +27,7 @@ function EvidenceLabel({ label }: { label: string }) {
 
 export function BriefingPage() {
   const { chinese } = useI18n();
+  const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [data, setData] = useState<BriefingResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,14 +35,18 @@ export function BriefingPage() {
     api
       .briefing()
       .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load briefing"));
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : tr("Failed to load briefing", "简报预览加载失败"))
+      );
   }, []);
 
   const trendChart = useMemo<echarts.EChartsOption>(() => {
     const pts = data?.charts.monthly_trend ?? [];
+    const exportsLabel = tr("Exports", "出口");
+    const importsLabel = tr("Imports", "进口");
     return {
       tooltip: { trigger: "axis" },
-      legend: { data: ["Exports", "Imports"], textStyle: { color: "#486581", fontSize: 11 } },
+      legend: { data: [exportsLabel, importsLabel], textStyle: { color: "#486581", fontSize: 11 } },
       grid: { left: 56, right: 16, top: 30, bottom: 26 },
       xAxis: { type: "category", data: pts.map((p) => p.period_key), axisLabel: { color: "#486581" } },
       yAxis: {
@@ -50,11 +55,11 @@ export function BriefingPage() {
         splitLine: { lineStyle: { color: "#edf0f4" } },
       },
       series: [
-        { name: "Exports", type: "bar", data: pts.map((p) => p.export_usd), itemStyle: { color: "#0f766e" } },
-        { name: "Imports", type: "bar", data: pts.map((p) => p.import_usd), itemStyle: { color: "#334e68" } },
+        { name: exportsLabel, type: "bar", data: pts.map((p) => p.export_usd), itemStyle: { color: "#0f766e" } },
+        { name: importsLabel, type: "bar", data: pts.map((p) => p.import_usd), itemStyle: { color: "#334e68" } },
       ],
     };
-  }, [data]);
+  }, [data, chinese]);
 
   const reportersChart = useMemo<echarts.EChartsOption>(() => {
     const items = (data?.charts.top_reporters ?? []).slice(0, 8).reverse();
@@ -106,7 +111,11 @@ export function BriefingPage() {
     );
   }
   if (!data) {
-    return <div className="py-12 text-center text-[#64748b] text-sm">Loading briefing preview…</div>;
+    return (
+      <div className="py-12 text-center text-[#64748b] text-sm">
+        {tr("Loading briefing preview…", "正在加载简报预览…")}
+      </div>
+    );
   }
 
   return (
@@ -114,11 +123,21 @@ export function BriefingPage() {
       <div className="no-print pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
-            Publication Preview
+            {tr("Publication Preview", "出版物预览")}
           </div>
-          <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "简报预览" : <>Executive Briefing Preview</>}</h1>
+          <h1 className="font-editorial text-2xl text-[#051c2c]">
+            {tr("Executive Briefing Preview", "简报预览")}
+          </h1>
           <p className="text-xs text-[#486581] mt-1">
-            Warm-paper layout (<span className="code-mono">#fcfbf9</span>) · 14 sections · Print-ready
+            {chinese ? (
+              <>
+                暖纸版式（<span className="code-mono">#fcfbf9</span>）· 14 个章节 · 适合打印
+              </>
+            ) : (
+              <>
+                Warm-paper layout (<span className="code-mono">#fcfbf9</span>) · 14 sections · Print-ready
+              </>
+            )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -128,7 +147,7 @@ export function BriefingPage() {
             className="inline-flex items-center gap-1.5 rounded-sm border border-[#c2cbd6] bg-white px-3 py-2 text-xs font-medium text-[#051c2c] hover:bg-[#f1f4f8]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            HTML Briefing
+            {tr("HTML Briefing", "HTML 简报")}
           </a>
           <a
             href="/api/exports/csv?bom=true&include_caveats_header=true"
@@ -136,7 +155,7 @@ export function BriefingPage() {
             className="inline-flex items-center gap-1.5 rounded-sm border border-[#c2cbd6] bg-white px-3 py-2 text-xs font-medium text-[#051c2c] hover:bg-[#f1f4f8]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            CSV (BOM)
+            {tr("CSV (BOM)", "CSV（带 BOM）")}
           </a>
           <a
             href="/api/exports/json"
@@ -152,7 +171,7 @@ export function BriefingPage() {
             className="inline-flex items-center gap-1.5 rounded-sm bg-[#051c2c] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#132a42]"
           >
             <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-            Print / Save PDF
+            {tr("Print / Save PDF", "打印 / 保存 PDF")}
           </button>
         </div>
       </div>
@@ -162,7 +181,7 @@ export function BriefingPage() {
         <header className="border-b-2 border-[#051c2c] pb-6 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="code-mono text-[10px] uppercase tracking-[0.16em] text-[#486581]">
-              Global Memory Industry Intelligence
+              {tr("Global Memory Industry Intelligence", "全球存储产业情报")}
             </span>
             <EvidenceLabel
               label={data.snapshot_meta.is_synthetic ? "SYNTHETIC DEMO" : data.snapshot_meta.data_label}
@@ -172,19 +191,20 @@ export function BriefingPage() {
             {data.title}
           </h2>
           <p className="text-xs text-[#52606d] code-mono">
-            Snapshot: {data.snapshot_meta.snapshot_id ?? "none"} · Generated:{" "}
-            {data.snapshot_meta.created_ts ?? "N/A"} · Sections: {data.section_count}
+            {tr("Snapshot:", "快照：")} {data.snapshot_meta.snapshot_id ?? "none"} ·{" "}
+            {tr("Generated:", "生成时间：")} {data.snapshot_meta.created_ts ?? "N/A"} ·{" "}
+            {tr("Sections:", "章节数：")} {data.section_count}
           </p>
           {data.snapshot_meta.is_synthetic && (
             <div className="mt-3 rounded-sm border border-[#e5cfa0] border-l-4 border-l-[#9a6700] bg-[#fdf6e7] px-3 py-2 text-xs font-medium text-[#5c3d00]">
-              WARNING: {data.snapshot_meta.banner_text}
+              {tr("WARNING:", "警告：")} {data.snapshot_meta.banner_text}
             </div>
           )}
           {!data.snapshot_meta.is_synthetic &&
             data.snapshot_meta.data_label.toUpperCase() === "REAL_PARTIAL" && (
               <div className="mt-3 rounded-sm border border-[#b8c4d0] border-l-4 border-l-[#1d4ed8] bg-[#eef3f8] px-3 py-2 text-xs text-[#132a42] space-y-1">
                 <div className="font-semibold text-[#051c2c]">
-                  PARTIAL COVERAGE NOTICE (REAL_PARTIAL): {data.snapshot_meta.banner_text}
+                  {tr("PARTIAL COVERAGE NOTICE", "部分覆盖提示")} (REAL_PARTIAL): {data.snapshot_meta.banner_text}
                 </div>
                 {data.snapshot_meta.coverage_summary?.scope_note && (
                   <div className="text-[#334e68]">{data.snapshot_meta.coverage_summary.scope_note}</div>
@@ -192,7 +212,7 @@ export function BriefingPage() {
                 {data.snapshot_meta.source_vintages &&
                   Object.keys(data.snapshot_meta.source_vintages).length > 0 && (
                     <div className="code-mono text-[10px] text-[#334e68]">
-                      Vintages:{" "}
+                      {tr("Vintages:", "数据版本：")}{" "}
                       {Object.entries(data.snapshot_meta.source_vintages)
                         .sort(([a], [b]) => a.localeCompare(b))
                         .map(([src, vint]) => `${src}=${vint}`)

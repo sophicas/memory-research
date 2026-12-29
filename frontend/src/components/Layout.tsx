@@ -29,6 +29,7 @@ const NAV_ITEMS = [
 
 export function Layout({ health, healthLoading = false, children }: LayoutProps) {
   const { t, chinese, toggle } = useI18n();
+  const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const labelUpper = (health?.data_label ?? "").toUpperCase();
@@ -104,7 +105,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
             className="xl:hidden p-1.5 rounded-sm border border-white/20 text-slate-200 hover:bg-white/10"
-            aria-label="Toggle navigation menu"
+            aria-label={tr("Toggle navigation menu", "切换导航菜单")}
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
@@ -122,7 +123,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
         </div>
 
         {/* Minimal Underline Desktop Nav */}
-        <nav aria-label="Primary navigation" className="hidden xl:flex items-stretch h-full gap-0.5 xl:gap-1.5 min-w-0">
+        <nav aria-label={tr("Primary navigation", "主导航")} className="hidden xl:flex items-stretch h-full gap-0.5 xl:gap-1.5 min-w-0">
           {NAV_ITEMS.map((item) => (
             <NavLink
               key={item.to}
@@ -144,7 +145,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
         {/* Gate Badge & Gated ZH-CN Toggle */}
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="hidden 2xl:inline-flex items-center rounded-sm border border-white/20 bg-white/5 px-1.5 py-0.5 text-[10px] tracking-wide text-slate-200 code-mono whitespace-nowrap">
-            {health?.gate_1_approved ? "GATE 1: OPEN" : "GATE 1: CLOSED"}
+            {health?.gate_1_approved ? tr("GATE 1: OPEN", "GATE 1：已开启") : tr("GATE 1: CLOSED", "GATE 1：已关闭")}
           </span>
           <button
             type="button"
@@ -162,7 +163,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
       {/* Mobile Drawer Nav */}
       {mobileOpen && (
         <nav
-          aria-label="Mobile navigation"
+          aria-label={tr("Mobile navigation", "移动端导航")}
           className="no-print xl:hidden border-b border-[#dde2e8] bg-white px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-2"
         >
           {NAV_ITEMS.map((item) => (
@@ -191,14 +192,17 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
 
       <footer className="no-print border-t border-[#dde2e8] bg-white px-4 lg:px-8 py-3 text-[11px] text-[#64748b] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 flex-wrap">
-          <span className="code-mono">Snapshot: {health?.snapshot_id ?? "none"}</span>
+          <span className="code-mono">{tr("Snapshot:", "快照：")} {health?.snapshot_id ?? "none"}</span>
           <span className="text-[#c2cbd6]">|</span>
-          <span className="code-mono">Data Label: {health?.data_label ?? "UNKNOWN"}</span>
+          <span className="code-mono">{tr("Data Label:", "数据标签：")} {health?.data_label ?? "UNKNOWN"}</span>
           <span className="text-[#c2cbd6]">|</span>
           <span>Natural Earth 1:50m (ADM0_A3 / ISO_A3_EH)</span>
         </div>
         <div>
-          Read-only localhost application · Personal non-commercial research classification
+          {tr(
+            "Read-only localhost application · Personal non-commercial research classification",
+            "只读本地应用 · 个人非商业研究分类"
+          )}
         </div>
       </footer>
     </div>
