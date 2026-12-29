@@ -37,7 +37,7 @@
 | Direct Japan e-Stat bilateral reporter (`HS9`) | **PARTIAL (KEY RECEIVED)** | `JAPAN_ESTAT_APP_ID` saved in gitignored local `.env` (not yet pulled/integrated). Next agent: pull `2017-01` → latest HS9 bilateral trade. |
 | Direct Taiwan Customs (`CCC11`) | **PARTIAL** | OGDL v1.0 open CSVs exist, but no confirmed REST API for monthly CCC11 bilateral series. |
 | China Customs (`trade_cn_gacc`) | **BLOCKED** | No official public API or bulk CSV download; anti-bot/session controls prohibit scraping. Use UN Comtrade China reporting as official fallback. |
-| DRAM vs NAND vs HBM product breakdown | **PARTIAL** | Active snapshot/history separates HS6 `854232` (all Memory ICs combined), `852351` (SSDs), and `847330` (computer parts incl. modules). **Next:** pull **US Census HS10**, **Japan e-Stat HS9**, and **Eurostat CN8 (`DS-045409`)** to split DRAM vs Flash vs SRAM. Customs codes do **not** isolate HBM separately. |
+| DRAM vs NAND vs HBM product breakdown | **PARTIAL** | Active snapshot/history separates HS6 `854232` (all Memory ICs combined), `852351` (SSDs), and `847330` (computer parts incl. modules). Eurostat CN8 detail is now locally cached at `data/cn8/v20261229_114117_cn` (`313,205` rows, `2022-01`–`2026-10`) and rendered separately in Overview as DRAM / Flash / SRAM / Other Memory. US Census HS10 and Japan e-Stat HS9 remain pending for non-EU coverage. Customs codes do **not** isolate HBM separately. |
 
 ### Data Quality, Validation, Mirror Engine & Storage
 | Item | Status | Evidence / Notes |
@@ -104,7 +104,7 @@ No scraping of protected sites or ToS bypasses is needed for any of these high-i
 
 | Priority | Source | What It Unlocks | Access Method |
 |---|---|---|---|
-| **P0** | **Eurostat Comext CN8 (`DS-045409`, 8-digit)** | Splits EU `854232` into **DRAM (`85423211`, `85423219`)**, **Flash (`85423245`)**, **SRAM (`85423231`)**, **Other memory (`85423255`, `85423261`, `85423269`, `85423275`, `85423290`)** | Official keyless Eurostat SDMX/bulk API (already connected!) |
+| **P0** | **Eurostat Comext CN8 (`DS-045409`, 8-digit)** | Splits EU `854232` into **DRAM (`85423211`, `85423219`)**, **Flash (`85423245`)**, **SRAM (`85423231`)**, **Other memory (`85423255`, `85423261`, `85423269`, `85423275`, `85423290`)** | Official keyless Eurostat SDMX/bulk API. Pulled locally in `v20261229_114117_cn`; excluded from HS6 totals to prevent double counting. |
 | **P0** | **UN Comtrade Public Preview (`2017-01`–`2026-10`)** | Bilateral memory trade for **US, JP, KR, SG, HK, MY, TH, VN** (local research panel; completion already running) | Official keyless public API (`scripts/refresh_asia.py`) |
 | **P1** | **Taiwan OGDL Open Trade CSVs (`data.gov.tw`)** | Taiwan monthly semiconductor exports incl. DRAM/Flash split (`CCC11`) | Official open CSV downloads (license: OGDL v1.0) |
 | **P1** | **World Bank Pink Sheet / IMF / OECD APIs** | Global IP, semiconductor trade indices, FX, macro demand proxies | Official keyless REST/CSV APIs |
