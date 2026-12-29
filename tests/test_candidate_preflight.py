@@ -75,3 +75,12 @@ def test_hong_kong_mocked_request_through_mapping(tmp_path):
         assert row["flow_code"] == expected
         assert row["native_value"] == 12000
         assert row["period_key"] == "2025-11"
+
+
+def test_keyed_range_rejects_invalid_bounds(tmp_path):
+    from memory_intel.orchestration.keyed import pull_trade_range
+
+    with pytest.raises(ValueError, match="ordered YYYY-MM"):
+        pull_trade_range("2026-02", "2026-01", "854232", tmp_path / ".env", tmp_path)
+    with pytest.raises(ValueError, match="six-digit"):
+        pull_trade_range("2026-01", "2026-01", "8542", tmp_path / ".env", tmp_path)

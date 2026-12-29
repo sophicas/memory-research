@@ -426,6 +426,20 @@ def build_parser() -> argparse.ArgumentParser:
         return 0
 
     wave2.set_defaults(func=run_wave2)
+    keyed_range = sub.add_parser("pull-wave2-range", help="Pull a bounded keyed trade candidate panel without promotion")
+    keyed_range.add_argument("--start", required=True)
+    keyed_range.add_argument("--end", required=True)
+    keyed_range.add_argument("--product", default="854232")
+    keyed_range.add_argument("--japan-table")
+
+    def run_keyed_range(args):
+        from memory_intel.orchestration.keyed import pull_trade_range
+        from dotenv import load_dotenv
+        load_dotenv(REPO_ROOT / ".env", interpolate=False)
+        print(json.dumps(pull_trade_range(args.start, args.end, args.product, REPO_ROOT / ".env", REPO_ROOT / "data", args.japan_table)))
+        return 0
+
+    keyed_range.set_defaults(func=run_keyed_range)
     history = sub.add_parser("refresh-history")
     history.add_argument("--allow-live", action="store_true")
 
