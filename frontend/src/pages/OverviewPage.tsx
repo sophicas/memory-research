@@ -191,6 +191,26 @@ export function OverviewPage() {
     (data.country_map_values.some((v) => v.adm0_a3.toUpperCase() === "SGP") ||
       data.non_mappable_rail.some((r) => r.reporter.toUpperCase() === "SGP")) &&
     !directReporterSet.has("SGP");
+  const hasHkgWorldOnly =
+    (data.country_map_values.some((v) => v.adm0_a3.toUpperCase() === "HKG") ||
+      data.non_mappable_rail.some((r) => r.reporter.toUpperCase() === "HKG")) &&
+    !directReporterSet.has("HKG");
+  const worldOnlyEn = [
+    hasSgpWorldOnly ? "Singapore" : null,
+    hasHkgWorldOnly ? "Hong Kong C&SD" : null,
+  ].filter(Boolean);
+  const worldOnlyZh = [
+    hasSgpWorldOnly ? "新加坡" : null,
+    hasHkgWorldOnly ? "香港统计处" : null,
+  ].filter(Boolean);
+  const worldOnlySuffixEn =
+    worldOnlyEn.length > 0
+      ? ` + ${worldOnlyEn.join(" & ")} World totals (no bilateral partner breakdown)`
+      : "";
+  const worldOnlySuffixZh =
+    worldOnlyZh.length > 0
+      ? ` + ${worldOnlyZh.join("、")}全球汇总（无双边伙伴明细）`
+      : "";
   const partnerAdm0Set = new Set(
     (data.partner_map_values ?? []).map((p) => p.adm0_a3.toUpperCase())
   );
@@ -209,11 +229,11 @@ export function OverviewPage() {
   const partnerListZh = notablePartnerKeys.map((k) => MAJOR_PARTNER_LABELS[k].zh).join("、");
   const coverageTextEn =
     directReporterCodes.length > 0
-      ? `Coverage: ${directReporterCodes.length} ${allDirectAreEu ? "EU " : ""}direct bilateral reporter${directReporterCodes.length === 1 ? "" : "s"} (${directDisplayCodes.join(", ")})${hasSgpWorldOnly ? " + Singapore World totals (no bilateral partner breakdown)" : ""}. ${notablePartnerKeys.length > 0 ? `${partnerListEn} appear as partner flows reported by active reporters — ` : ""}absent direct arcs (e.g. US↔CN) reflect unconnected reporter APIs/keys, not zero trade.`
+      ? `Coverage: ${directReporterCodes.length} ${allDirectAreEu ? "EU " : ""}direct bilateral reporter${directReporterCodes.length === 1 ? "" : "s"} (${directDisplayCodes.join(", ")})${worldOnlySuffixEn}. ${notablePartnerKeys.length > 0 ? `${partnerListEn} appear as partner flows reported by active reporters — ` : ""}absent direct arcs (e.g. US↔CN) reflect unconnected reporter APIs/keys, not zero trade.`
       : "";
   const coverageTextZh =
     directReporterCodes.length > 0
-      ? `覆盖范围：${directReporterCodes.length} 个${allDirectAreEu ? "欧盟" : ""}直报经济体（${directDisplayCodes.join("、")}）${hasSgpWorldOnly ? " + 新加坡全球汇总（无双边伙伴明细）" : ""}。${notablePartnerKeys.length > 0 ? `${partnerListZh}以直报经济体对手方流向呈现；` : ""}缺失直连弧线（如美↔中）系尚未接入直报接口/密钥，并非无贸易。`
+      ? `覆盖范围：${directReporterCodes.length} 个${allDirectAreEu ? "欧盟" : ""}直报经济体（${directDisplayCodes.join("、")}）${worldOnlySuffixZh}。${notablePartnerKeys.length > 0 ? `${partnerListZh}以直报经济体对手方流向呈现；` : ""}缺失直连弧线（如美↔中）系尚未接入直报接口/密钥，并非无贸易。`
       : "";
 
   return (
