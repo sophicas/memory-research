@@ -51,35 +51,12 @@ function KpiCard({
   );
 }
 
-const MAJOR_PARTNER_LABELS: Record<string, { en: string; zh: string }> = {
-  USA: { en: "US", zh: "美" },
-  CHN: { en: "China", zh: "中" },
-  KOR: { en: "Korea", zh: "韩" },
-  JPN: { en: "Japan", zh: "日" },
-  TWN: { en: "Taiwan", zh: "台" },
-  HKG: { en: "Hong Kong", zh: "港" },
-};
-
-const ISO3_TO_ISO2: Record<string, string> = {
-  DEU: "DE", NLD: "NL", IRL: "IE", FRA: "FR", ITA: "IT", AUT: "AT",
-  BEL: "BE", BGR: "BG", HRV: "HR", CYP: "CY", CZE: "CZ", DNK: "DK",
-  EST: "EE", FIN: "FI", GRC: "GR", HUN: "HU", LVA: "LV", LTU: "LT",
-  LUX: "LU", MLT: "MT", POL: "PL", PRT: "PT", ROU: "RO", SVK: "SK",
-  SVN: "SI", ESP: "ES", SWE: "SE", SGP: "SG", HKG: "HK", TWN: "TW",
-  JPN: "JP", KOR: "KR", CHN: "CN", USA: "US", GBR: "GB",
-};
-
-const EU27_ISO3 = new Set([
-  "DEU", "NLD", "IRL", "FRA", "ITA", "AUT", "BEL", "BGR", "HRV", "CYP",
-  "CZE", "DNK", "EST", "FIN", "GRC", "HUN", "LVA", "LTU", "LUX", "MLT",
-  "POL", "PRT", "ROU", "SVK", "SVN", "ESP", "SWE",
-]);
-
 export function OverviewPage() {
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [hs6, setHs6] = useState("");
   const [period, setPeriod] = useState("");
+  const [chartRange, setChartRange] = useState<number>(0);
   const [availablePeriods, setAvailablePeriods] = useState<string[]>([]);
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,8 +76,16 @@ export function OverviewPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hs6, period]);
 
-  const trendOption = useMemo<echarts.EChartsOption>(() => {
+  const filteredTrend = useMemo(() => {
     const pts = data?.monthly_trend ?? [];
+    if (chartRange > 0 && pts.length > chartRange) {
+      return pts.slice(-chartRange);
+    }
+    return pts;
+  }, [data, chartRange]);
+
+  const trendOption = useMemo<echarts.EChartsOption>(() => {
+    const pts = filteredTrend;
     const expLabel = chinese ? "出口（美元）" : "Exports (USD)";
     const impLabel = chinese ? "进口（美元）" : "Imports (USD)";
     const totLabel = chinese ? "合计（美元）" : "Total (USD)";
@@ -165,7 +150,7 @@ export function OverviewPage() {
         },
       ],
     };
-  }, [data, chinese]);
+  }, [filteredTrend, chinese]);
 
   if (error) {
     return (
@@ -184,65 +169,6 @@ export function OverviewPage() {
   const latest = data.monthly_trend.at(-1);
   const prior = data.monthly_trend.at(-2);
   const change = latest && prior && prior.total_usd > 0 ? (latest.total_usd / prior.total_usd - 1) * 100 : null;
-
-  // Data-driven reporter coverage summary computed strictly from active snapshot payload
-  const allCorridors = data.all_corridors ?? data.top_corridors;
-  const directReporterSet = new Set<string>();
-  for (const c of allCorridors) {
-    if (c.reporter) directReporterSet.add(c.reporter.toUpperCase());
-  }
-  const directReporterCodes = Array.from(directReporterSet).sort();
-  const directEuCount = directReporterCodes.filter((c) => EU27_ISO3.has(c)).length;
-  const allDirectAreEu = directReporterCodes.length > 0 && directEuCount === directReporterCodes.length;
-  const directDisplayCodes = directReporterCodes.map((c) => ISO3_TO_ISO2[c] ?? c);
-  const hasSgpWorldOnly =
-    (data.country_map_values.some((v) => v.adm0_a3.toUpperCase() === "SGP") ||
-      data.non_mappable_rail.some((r) => r.reporter.toUpperCase() === "SGP")) &&
-    !directReporterSet.has("SGP");
-  const hasHkgWorldOnly =
-    (data.country_map_values.some((v) => v.adm0_a3.toUpperCase() === "HKG") ||
-      data.non_mappable_rail.some((r) => r.reporter.toUpperCase() === "HKG")) &&
-    !directReporterSet.has("HKG");
-  const worldOnlyEn = [
-    hasSgpWorldOnly ? "Singapore" : null,
-    hasHkgWorldOnly ? "Hong Kong C&SD" : null,
-  ].filter(Boolean);
-  const worldOnlyZh = [
-    hasSgpWorldOnly ? "新加坡" : null,
-    hasHkgWorldOnly ? "香港统计处" : null,
-  ].filter(Boolean);
-  const worldOnlySuffixEn =
-    worldOnlyEn.length > 0
-      ? ` + ${worldOnlyEn.join(" & ")} World totals (no bilateral partner breakdown)`
-      : "";
-  const worldOnlySuffixZh =
-    worldOnlyZh.length > 0
-      ? ` + ${worldOnlyZh.join("、")}全球汇总（无双边伙伴明细）`
-      : "";
-  const partnerAdm0Set = new Set(
-    (data.partner_map_values ?? []).map((p) => p.adm0_a3.toUpperCase())
-  );
-  const notablePartnerKeys = ["USA", "CHN", "KOR", "JPN", "TWN", "HKG"].filter(
-    (k) => partnerAdm0Set.has(k) && !directReporterSet.has(k)
-  );
-  const partnerListEn =
-    notablePartnerKeys.length > 1
-      ? notablePartnerKeys
-          .slice(0, -1)
-          .map((k) => MAJOR_PARTNER_LABELS[k].en)
-          .join(", ") +
-        " & " +
-        MAJOR_PARTNER_LABELS[notablePartnerKeys[notablePartnerKeys.length - 1]].en
-      : notablePartnerKeys.map((k) => MAJOR_PARTNER_LABELS[k].en).join(", ");
-  const partnerListZh = notablePartnerKeys.map((k) => MAJOR_PARTNER_LABELS[k].zh).join("、");
-  const coverageTextEn =
-    directReporterCodes.length > 0
-      ? `Coverage: ${directReporterCodes.length} ${allDirectAreEu ? "EU " : ""}direct bilateral reporter${directReporterCodes.length === 1 ? "" : "s"} (${directDisplayCodes.join(", ")})${worldOnlySuffixEn}. ${notablePartnerKeys.length > 0 ? `${partnerListEn} appear as partner flows reported by active reporters — ` : ""}absent direct arcs (e.g. US↔CN) reflect unconnected reporter APIs/keys, not zero trade.`
-      : "";
-  const coverageTextZh =
-    directReporterCodes.length > 0
-      ? `覆盖范围：${directReporterCodes.length} 个${allDirectAreEu ? "欧盟" : ""}直报经济体（${directDisplayCodes.join("、")}）${worldOnlySuffixZh}。${notablePartnerKeys.length > 0 ? `${partnerListZh}以直报经济体对手方流向呈现；` : ""}缺失直连弧线（如美↔中）系尚未接入直报接口/密钥，并非无贸易。`
-      : "";
 
   return (
     <div className="space-y-6">
@@ -318,85 +244,6 @@ export function OverviewPage() {
           </div>
         )}
       </div>
-      {/* Restrained Scope, Source Vintages & Warning Strip */}
-      {(() => {
-        const meta = data.snapshot_meta;
-        const vintageEntries = Object.entries(meta.source_vintages ?? {}).sort(([a], [b]) =>
-          a.localeCompare(b),
-        );
-        const failedSources = meta.coverage_summary?.sources_failed ?? [];
-        const isRealPartial = !meta.is_synthetic && meta.data_label.toUpperCase() === "REAL_PARTIAL";
-        const hasDetails =
-          isRealPartial ||
-          vintageEntries.length > 0 ||
-          meta.warnings.length > 0 ||
-          meta.stale_sources.length > 0 ||
-          failedSources.length > 0;
-        if (!hasDetails) return null;
-        return (
-          <div
-            className={`rounded-sm border px-4 py-2.5 text-[11px] flex flex-wrap items-start justify-between gap-x-6 gap-y-2 ${
-              isRealPartial
-                ? "border-[#b8c4d0] border-l-4 border-l-[#1d4ed8] bg-[#eef3f8] text-[#132a42]"
-                : "border-[#dde2e8] bg-white text-[#334e68]"
-            }`}
-          >
-            <div className="space-y-1 min-w-0">
-              <div className="font-medium text-[#051c2c]">{meta.banner_text}</div>
-              {meta.coverage_summary?.scope_note && (
-                <div className="text-[#486581]">{meta.coverage_summary.scope_note}</div>
-              )}
-              {(failedSources.length > 0 || meta.stale_sources.length > 0 || meta.warnings.length > 0) && (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#5c3d00]">
-                  {failedSources.length > 0 && (
-                    <span>
-                      <strong className="uppercase tracking-wider text-[10px]">
-                        {tr("Failed / Missing:", "失败 / 缺失：")}
-                      </strong>{" "}
-                      <span className="code-mono">{failedSources.join(", ")}</span>
-                    </span>
-                  )}
-                  {meta.stale_sources.length > 0 && (
-                    <span>
-                      <strong className="uppercase tracking-wider text-[10px]">
-                        {tr("Stale:", "过期数据源：")}
-                      </strong>{" "}
-                      <span className="code-mono">{meta.stale_sources.join(", ")}</span>
-                    </span>
-                  )}
-                  {meta.warnings.map((w, idx) => (
-                    <span key={idx} className="text-[#6b4a0e]">
-                      {w}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            {vintageEntries.length > 0 && (
-              <div className="min-w-0 max-w-full flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] uppercase tracking-wider text-[#64748b] font-semibold mr-1">
-                  {tr("Vintages", "数据版本")}
-                </span>
-                {vintageEntries.map(([src, vint]) => (
-                  <span
-                    key={src}
-                    className="code-mono text-[10px] rounded-sm bg-white border border-[#cbd5e1] px-1.5 py-0.5 text-[#051c2c]"
-                  >
-                    {src}: {vint}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })()}
-
-      {/* Data-driven Reporter Coverage-Gap Transparency Strip */}
-      {coverageTextEn && (
-        <div className="rounded-sm border border-[#d6dde6] border-l-4 border-l-[#486581] bg-[#f4f6f9] px-4 py-2 text-[11px] leading-relaxed text-[#334e68]">
-          {chinese ? coverageTextZh : coverageTextEn}
-        </div>
-      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -472,7 +319,6 @@ export function OverviewPage() {
         </div>
         {change !== null && <div><div className="text-xs text-slate-500">{prior?.period_key} → {latest?.period_key}</div>
           <strong>{change > 0 ? "+" : ""}{change.toFixed(1)}% · {tr("Gross reported value", "申报总额")}</strong>
-          <div className="text-xs text-slate-500">{tr("Partial coverage. Reporter and product mix can change.", "部分覆盖，受报告范围和产品结构影响")}</div>
         </div>}
       </section>}
       {/* Dominant Natural Earth 1:50m Map + Non-Mappable Side Rail */}
@@ -487,21 +333,37 @@ export function OverviewPage() {
       {/* Monthly Trend + Corridors + Alerts */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 rounded-sm border border-[#dde2e8] bg-white p-5">
-          <div className="pb-3 mb-3 border-b border-[#edf0f4]">
-            <h2 className="font-editorial text-base text-[#051c2c]">
-              {tr("Monthly Direct Trade Trajectory (USD)", "月度直接贸易走势（美元）")}
-            </h2>
-            <p className="text-[11px] text-[#64748b] mt-0.5">
-              {tr(
-                "Exports, imports, and combined direct total — re-exports excluded per Q15",
-                "出口、进口及直接贸易合计 — 按口径 Q15 排除转口"
-              )}
-            </p>
+          <div className="pb-3 mb-3 border-b border-[#edf0f4] flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="font-editorial text-base text-[#051c2c]">
+                {tr("Monthly Direct Trade Trajectory (USD)", "月度直接贸易走势（美元）")}
+              </h2>
+              <p className="text-[11px] text-[#64748b] mt-0.5">
+                {tr(
+                  "Exports, imports, and combined direct total (re-exports excluded)",
+                  "出口、进口及直接贸易合计（不含转口）"
+                )}
+              </p>
+            </div>
+            <div className="flex items-center gap-1 text-[11px]">
+              {([[0, "All", "全部"], [3, "3M", "近3月"], [2, "2M", "近2月"], [1, "1M", "当月"]] as const).map(([n, en, zh]) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={chartRange === n}
+                  onClick={() => setChartRange(n)}
+                  className={`px-2 py-1 rounded-sm border ${
+                    chartRange === n
+                      ? "bg-[#102a43] text-white border-[#102a43]"
+                      : "bg-white text-[#486581] border-[#cbd5e1] hover:bg-[#f1f5f9]"
+                  }`}
+                >
+                  {chinese ? zh : en}
+                </button>
+              ))}
+            </div>
           </div>
           <EChartBox option={trendOption} height={260} />
-          <div className="pt-2 mt-2 border-t border-[#edf0f4] text-[10px] text-[#64748b]">
-            {tr("Source: Active snapshot", "来源：当前快照")} (<span className="code-mono">{data.snapshot_meta.snapshot_id}</span>) · {tr("Label:", "标签：")} {data.snapshot_meta.data_label}
-          </div>
         </div>
 
         <div className="space-y-5">
@@ -580,41 +442,59 @@ export function OverviewPage() {
         </div>
       </div>
 
-      {!!data.mass_values?.length && <section className="border bg-white p-4">
-        <h2 className="font-editorial text-lg">{tr("Trade unit values · USD/kg", "贸易单位价值 · 美元/公斤")}</h2>
-        <p className="text-xs text-slate-600">{tr(
-          "Bilateral value divided by reported weight, using only rows with valid mass. Changes can reflect product mix.",
-          "仅含有效重量的双边记录，受产品组合影响。"
-        )}</p>
+      {!!data.mass_values?.length && <section className="rounded-sm border border-[#dde2e8] bg-white p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 mb-2 border-b border-[#edf0f4]">
+          <div>
+            <h2 className="font-editorial text-base text-[#051c2c]">{tr("Trade unit values · USD/kg", "贸易单位价值 · 美元/公斤")}</h2>
+            <p className="text-[11px] text-[#64748b] mt-0.5">{tr(
+              "Value divided by reported weight (valid mass rows only).",
+              "申报货值除以有效重量。"
+            )}</p>
+          </div>
+          <div className="flex items-center gap-1 text-[11px]">
+            {([[0, "All", "全部"], [3, "3M", "近3月"], [2, "2M", "近2月"], [1, "1M", "当月"]] as const).map(([n, en, zh]) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={chartRange === n}
+                onClick={() => setChartRange(n)}
+                className={`px-2 py-1 rounded-sm border ${
+                  chartRange === n
+                    ? "bg-[#102a43] text-white border-[#102a43]"
+                    : "bg-white text-[#486581] border-[#cbd5e1] hover:bg-[#f1f5f9]"
+                }`}
+              >
+                {chinese ? zh : en}
+              </button>
+            ))}
+          </div>
+        </div>
         <EChartBox height={290} option={{
           legend:{type:"scroll"}, tooltip:{trigger:"axis",confine:true}, grid:{left:70,right:22,bottom:35,top:54},
-          xAxis:{type:"category", data:data.monthly_trend.map(m=>m.period_key)}, yAxis:{type:"value",scale:true},
+          xAxis:{type:"category", data:filteredTrend.map(m=>m.period_key)}, yAxis:{type:"value",scale:true},
           series:[...new Set(data.mass_values.map(v=>v.hs6+" "+v.flow))].map(key=>{
             const [hs6, flow] = key.split(" ");
             return {
               type:"line" as const,
               name:`${hs6} ${formatFlowLabel(flow, chinese)}`,
-              data:data.monthly_trend.map(m=>data.mass_values?.find(v=>
+              data:filteredTrend.map(m=>data.mass_values?.find(v=>
                 v.hs6+" "+v.flow===key && v.period===m.period_key)?.usd_per_kg ?? null)
             };
           })
         }}/>
-        <div className="mt-1.5 text-[10px] text-[#64748b] italic text-right">
-          {tr("Note: y-axis does not start at zero.", "注：纵轴不从零开始。")}
-        </div>
       </section>}
-      {/* Readable Product Breakdown: DRAM / NAND / HBM / SSD */}
+      {/* Readable Product Breakdown: HS6 Memory Categories */}
       {data.product_breakdown && data.product_breakdown.length > 0 && (
         <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
           <div className="pb-2.5 mb-3 border-b border-[#edf0f4] flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h2 className="font-editorial text-base text-[#051c2c]">
-                {tr("Memory Product Breakdown (Readable HS6 Categories)", "存储产品结构（HS6 分类）")}
+                {tr("Memory Product Breakdown (HS6 Categories)", "存储产品结构（HS6 分类）")}
               </h2>
               <p className="text-[11px] text-[#64748b] mt-0.5">
                 {tr(
-                  "Disjoint reported trade split across Memory ICs (DRAM / NAND / HBM), Solid-State / Flash Storage (SSD), and computer parts including modules",
-                  "按互斥 HS6 税目拆分：存储芯片（DRAM / NAND / HBM）、固态/闪存设备（SSD）以及含模组在内的计算机零件"
+                  "HS 854232 combines DRAM, NAND/NOR Flash, SRAM, and HBM; splitting DRAM vs. Flash requires 8-/10-digit national codes (CN8/HS10/HSK10). HBM is not separated in customs codes.",
+                  "HS 854232 合并统计 DRAM、NAND/NOR 闪存、SRAM 与 HBM；拆分 DRAM 与闪存需 8/10 位国家税号（CN8/HS10/HSK10），海关口径不单列 HBM。"
                 )}
               </p>
             </div>
@@ -738,49 +618,6 @@ export function OverviewPage() {
               </div>
             );
           })}
-        </section>
-      )}
-
-      {/* Compact Deferred Modules Strip */}
-      {data.deferred_modules && data.deferred_modules.length > 0 && (
-        <section className="rounded-sm border border-[#dde2e8] bg-white p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 mb-3 border-b border-[#edf0f4]">
-            <div>
-              <h2 className="font-editorial text-base text-[#051c2c]">
-                {tr("Deferred V1.1 / Post-V1 Modules", "延期模块（V1.1 / 后续阶段）")}
-              </h2>
-              <p className="text-[11px] text-[#64748b] mt-0.5">
-                {tr(
-                  "Explicitly tracked outside V1 trade totals until licensing, data keys, or Gate approval are cleared.",
-                  "在获得授权、API 密钥或门控审批前，明确记录并排除于 V1 贸易合计之外。"
-                )}
-              </p>
-            </div>
-            <div className="flex items-center gap-3 text-[11px]">
-              <Link to="/evidence" className="text-[#2251ff] hover:underline">
-                {tr("Source Evidence →", "信源证据 →")}
-              </Link>
-              <Link to="/methodology" className="text-[#2251ff] hover:underline">
-                {tr("Methodology →", "方法论 →")}
-              </Link>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {data.deferred_modules.map((m) => (
-              <div
-                key={m.id}
-                className="rounded-sm border border-[#edf0f4] bg-[#fafbfc] p-3 text-xs space-y-1"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-[#051c2c] truncate">{m.name}</span>
-                  <span className="code-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-[#eef2f6] text-[#486581] shrink-0">
-                    {m.target_phase}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#52606d] line-clamp-2">{m.missing_data_rationale}</p>
-              </div>
-            ))}
-          </div>
         </section>
       )}
 

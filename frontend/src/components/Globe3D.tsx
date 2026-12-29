@@ -831,8 +831,8 @@ export function Globe3D({
         if (focus && !isFocused) continue;
 
         const { pts, steps, ratio, rel } = entry;
-        // Gentle, readable moving directional arrow with per-arc phase offset
-        // so bidirectional pairs clearly show arrows moving in both directions.
+        // Continuous moving directional dart with per-arc phase offset
+        // so bidirectional pairs clearly show 3D arrows traveling both ways.
         const t = (phase + (fi * 0.173) % 1) % 1;
         const exact = t * steps;
         const i0 = Math.min(steps - 1, Math.max(0, Math.floor(exact)));
@@ -856,7 +856,8 @@ export function Globe3D({
         rotScratch(vx, vy, vz);
         const ax = _px;
         const ay = _py;
-        if (_pz < HORIZON_CULL || pz0 < HORIZON_CULL || pz1 < HORIZON_CULL) continue;
+        const az = _pz;
+        if (az < HORIZON_CULL || pz0 < HORIZON_CULL || pz1 < HORIZON_CULL) continue;
 
         const dx = px1 - px0;
         const dy = py1 - py0;
@@ -864,28 +865,82 @@ export function Globe3D({
         if (segLen < 0.35) continue;
         const ux = dx / segLen;
         const uy = dy / segLen;
+        // Perpendicular unit vector
+        const nx = -uy;
+        const ny = ux;
 
+        // Perspective depth factor based on z-depth on front hemisphere
+        const depth = Math.max(0, Math.min(1.15, (az + 0.1) / 1.1));
+        const persp = 0.72 + depth * 0.42;
         const sizeScale = Math.pow(ratio, 0.55);
-        const arrowLen = (isFocused ? 8.2 : 5.0) + sizeScale * (isFocused ? 5.6 : 5.4);
-        const arrowHalfW = arrowLen * 0.48;
+        const arrowLen = ((isFocused ? 10.5 : 6.8) + sizeScale * (isFocused ? 6.5 : 6.2)) * persp;
+        const arrowHalfW = arrowLen * 0.52;
+        const notchDepth = arrowLen * 0.18;
+
+        const tipX = ax + ux * arrowLen * 0.55;
+        const tipY = ay + uy * arrowLen * 0.55;
+        const tailX = ax - ux * arrowLen * 0.45;
+        const tailY = ay - uy * arrowLen * 0.45;
+        const leftX = tailX + nx * arrowHalfW;
+        const leftY = tailY + ny * arrowHalfW;
+        const rightX = tailX - nx * arrowHalfW;
+        const rightY = tailY - ny * arrowHalfW;
+        const notchX = tailX + ux * notchDepth;
+        const notchY = tailY + uy * notchDepth;
+
         const isInt = rel === "internal";
         const isExp = rel === "export";
-        const alpha = focus ? 0.98 : 0.72 + sizeScale * 0.26;
-        const rgb = isInt ? "251, 191, 36" : isExp ? "45, 212, 191" : "96, 165, 250";
+        const alpha = (focus ? 0.98 : 0.74 + sizeScale * 0.24) * (0.65 + depth * 0.35);
 
+        // Two-tone 3D faceted palette (bright sunlit facet + deep shaded facet + crisp ridge)
+        const lightRgb = isInt ? "254, 240, 138" : isExp ? "153, 246, 228" : "191, 219, 254";
+        const darkRgb = isInt ? "180, 83, 9" : isExp ? "13, 148, 136" : "29, 78, 216";
+        const rimRgb = isInt ? "255, 251, 235" : isExp ? "240, 253, 250" : "239, 246, 255";
+
+        // Soft floating shadow cast slightly toward the globe surface below the arc
+        const shX = (ax - cx) * -0.015;
+        const shY = Math.max(1.8, (ay - cy) * -0.012 + 2.2) * persp;
         ctx.beginPath();
-        ctx.moveTo(ax + ux * arrowLen * 0.5, ay + uy * arrowLen * 0.5);
-        ctx.lineTo(ax - ux * arrowLen * 0.55 - uy * arrowHalfW, ay - uy * arrowLen * 0.55 + ux * arrowHalfW);
-        ctx.lineTo(ax - ux * arrowLen * 0.55 + uy * arrowHalfW, ay - uy * arrowLen * 0.55 - ux * arrowHalfW);
+        ctx.moveTo(tipX + shX, tipY + shY);
+        ctx.lineTo(leftX + shX, leftY + shY);
+        ctx.lineTo(notchX + shX, notchY + shY);
+        ctx.lineTo(rightX + shX, rightY + shY);
         ctx.closePath();
-        ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        ctx.fillStyle = `rgba(2, 12, 24, ${(0.34 * depth).toFixed(3)})`;
         ctx.fill();
+
+        // Sunlit left facet
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(leftX, leftY);
+        ctx.lineTo(notchX, notchY);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(${lightRgb}, ${alpha.toFixed(3)})`;
+        ctx.fill();
+
+        // Shaded right facet
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(notchX, notchY);
+        ctx.lineTo(rightX, rightY);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(${darkRgb}, ${alpha.toFixed(3)})`;
+        ctx.fill();
+
+        // Subtle center spine specular highlight for 3D chisel relief
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(notchX, notchY);
+        ctx.strokeStyle = `rgba(${rimRgb}, ${(alpha * 0.85).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.6, 0.9 * persp);
+        ctx.stroke();
       }
     };
 
     const draw = (ts: number) => {
       if (typeof document !== "undefined" && document.hidden) {
         lastFrameTs = ts;
+        lastOverlayTs = ts;
         rafId = requestAnimationFrame(draw);
         return;
       }
@@ -897,6 +952,12 @@ export function Globe3D({
       const height = lastH || 320;
       const dpr = lastDpr || 1;
       let cameraMoved = false;
+
+      // Always advance arrowPhase continuously — never pause while dragging/zooming!
+      const animatingArrows = showFlowLines && arcCache.length > 0 && !prefersReduced;
+      if (animatingArrows) {
+        arrowPhase = (arrowPhase + dt * 0.22) % 1;
+      }
 
       // Smooth damped transitions for Zoom In / Zoom Out / Reset / Country Focus
       if (!dragRef.current.active) {
@@ -941,8 +1002,7 @@ export function Globe3D({
         dirtyBaseRef.current = true;
       }
 
-      const animatingArrows = showFlowLines && arcCache.length > 0 && !prefersReduced;
-      const overlayDue = animatingArrows && ts - lastOverlayTs >= 33; // smooth ~30fps overlay
+      const overlayDue = animatingArrows && ts - lastOverlayTs >= 24; // fluid ~40fps continuous overlay
 
       if (dirtyBaseRef.current) {
         renderBaseLayer(width, height, dpr);
@@ -953,7 +1013,6 @@ export function Globe3D({
         drawMovingArrowsOverlay(width, height, dpr, prefersReduced ? 0.62 : arrowPhase);
         lastOverlayTs = ts;
       } else if (overlayDue) {
-        arrowPhase = (arrowPhase + ((ts - lastOverlayTs) / 1000) * 0.22) % 1;
         lastOverlayTs = ts;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
