@@ -1744,8 +1744,16 @@ def create_app(
             generated_ts=generated_ts,
         )
         filename = f"memory_intel_trade_{bundle.snapshot_id or 'none'}.json"
-        return Response(
-            content=payload,
+        from fastapi.responses import StreamingResponse
+
+        chunk_size = 65536
+
+        def _iter_chunks():
+            for i in range(0, len(payload), chunk_size):
+                yield payload[i : i + chunk_size]
+
+        return StreamingResponse(
+            _iter_chunks(),
             media_type="application/json; charset=utf-8",
             headers={
                 "Content-Disposition": f'attachment; filename="{filename}"',
