@@ -36,6 +36,9 @@ export function HistoryPage() {
   const [hs6, setHs6] = useState("854232");
   const [flow, setFlow] = useState("import");
   const [partner, setPartner] = useState("");
+  const [rangePreset, setRangePreset] = useState<string>("all");
+  const [fromMonth, setFromMonth] = useState<string>("");
+  const [toMonth, setToMonth] = useState<string>("");
   const [data, setData] = useState<HistoryResponse | null>(null);
   const [error, setError] = useState("");
 
@@ -52,8 +55,24 @@ export function HistoryPage() {
       .catch((e) => setError(String(e)));
   }, [reporter, hs6, flow, partner]);
 
-  const latest = data?.series?.[data.series.length - 1];
-  const prior = data?.series?.[data.series.length - 13];
+  const rawSeries = data?.series ?? [];
+  const minMonth = rawSeries[0]?.[0] ?? "2017-01";
+  const maxMonth = rawSeries[rawSeries.length - 1]?.[0] ?? "2026-10";
+  const filteredSeries = useMemo(() => {
+    if (rangePreset === "custom") {
+      return rawSeries.filter((x) => {
+        if (fromMonth && x[0] < fromMonth) return false;
+        if (toMonth && x[0] > toMonth) return false;
+        return true;
+      });
+    }
+    if (rangePreset === "all") return rawSeries;
+    const n = Number(rangePreset);
+    return Number.isFinite(n) && n > 0 ? rawSeries.slice(-n) : rawSeries;
+  }, [rawSeries, rangePreset, fromMonth, toMonth]);
+
+  const latest = filteredSeries[filteredSeries.length - 1];
+  const prior = filteredSeries[filteredSeries.length - 13];
   const latestValue = latest?.[2] ?? null;
   const yoy = latestValue != null && prior?.[2] != null && prior[2] !== 0
     ? (latestValue / prior[2] - 1) * 100
@@ -67,10 +86,10 @@ export function HistoryPage() {
         borderColor: "#c2cbd6",
         textStyle: { color: "#051c2c", fontSize: 12 },
       },
-      grid: { left: 60, right: 20, top: 20, bottom: 38 },
+      grid: { left: 68, right: 20, top: 20, bottom: 38 },
       xAxis: {
         type: "category" as const,
-        data: (data?.series ?? []).map((x) => x[0]),
+        data: filteredSeries.map((x) => x[0]),
         axisLine: { lineStyle: { color: "#cbd5e1" } },
         axisLabel: { color: "#486581", fontSize: 11, hideOverlap: true },
       },
@@ -89,7 +108,7 @@ export function HistoryPage() {
           type: "line" as const,
           smooth: true,
           showSymbol: false,
-          data: (data?.series ?? []).map((x) => x[2]),
+          data: filteredSeries.map((x) => x[2]),
           lineStyle: { color: flow === "export" ? "#0f766e" : "#2251ff", width: 2 },
           areaStyle: {
             color: flow === "export" ? "rgba(15, 118, 110, 0.08)" : "rgba(34, 81, 255, 0.08)",
@@ -97,7 +116,7 @@ export function HistoryPage() {
         },
       ],
     }),
-    [data, flow, chinese]
+    [filteredSeries, flow, chinese]
   );
 
   const partnerRows = (data?.partners ?? []).slice(0, 15);
@@ -114,14 +133,67 @@ export function HistoryPage() {
           </h1>
           <p className="mt-1 text-xs text-[#52606d]">
             {tr(
-              "Monthly official Eurostat Comext (DS-045409) observations across 27 reporting economies. Partner values are never summed into global proxies.",
+              "Monthly official Eurostat Comext (DS-045409) series across 27 reporting economies.",
               "自 2017 年起的官方 Eurostat Comext 月度观测，覆盖 27 个报告经济体。"
             )}
           </p>
         </div>
-        <span className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#334e68] code-mono">
-          {data?.data_label ?? "REAL_PARTIAL"} · {data?.vintage ?? "—"}
-        </span>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex items-center rounded-sm border border-[#c2cbd6] bg-white overflow-hidden">
+            {([
+              ["12", "1Y"],
+              ["24", "2Y"],
+              ["36", "3Y"],
+              ["60", "5Y"],
+              ["all", tr("All", "全部")],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={rangePreset === key}
+                onClick={() => {
+                  setRangePreset(key);
+                  setFromMonth("");
+                  setToMonth("");
+                }}
+                className={`px-2.5 py-1.5 font-medium transition-colors ${
+                  rangePreset === key
+                    ? "bg-[#102a43] text-white"
+                    : "text-[#334e68] hover:bg-[#f1f5f9]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="month"
+              min={minMonth}
+              max={toMonth || maxMonth}
+              value={fromMonth}
+              aria-label={tr("From month", "起始月份")}
+              onChange={(e) => {
+                setFromMonth(e.target.value);
+                setRangePreset("custom");
+              }}
+              className="rounded-sm border border-[#c2cbd6] bg-white px-2 py-1 text-xs text-[#132a42]"
+            />
+            <span className="text-[#64748b]">–</span>
+            <input
+              type="month"
+              min={fromMonth || minMonth}
+              max={maxMonth}
+              value={toMonth}
+              aria-label={tr("To month", "结束月份")}
+              onChange={(e) => {
+                setToMonth(e.target.value);
+                setRangePreset("custom");
+              }}
+              className="rounded-sm border border-[#c2cbd6] bg-white px-2 py-1 text-xs text-[#132a42]"
+            />
+          </div>
+        </div>
       </header>
 
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-sm border border-[#dde2e8] bg-white p-4">

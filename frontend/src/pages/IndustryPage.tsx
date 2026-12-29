@@ -24,7 +24,9 @@ export function IndustryPage() {
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [data, setData] = useState<ContextData | undefined>(() => cachedContext ?? undefined);
   const [failed, setFailed] = useState(false);
-  const [months, setMonths] = useState(36);
+  const [rangePreset, setRangePreset] = useState<string>("36");
+  const [fromMonth, setFromMonth] = useState<string>("");
+  const [toMonth, setToMonth] = useState<string>("");
 
   useEffect(() => {
     let active = true;
@@ -82,6 +84,37 @@ export function IndustryPage() {
     );
   }
 
+  const allMonths = Array.from(
+    new Set(data.series.flatMap((s) => s.points.map((p) => p[0].slice(0, 7))))
+  ).sort();
+  const minMonth = allMonths[0] ?? "2000-01";
+  const maxMonth = allMonths[allMonths.length - 1] ?? "2026-12";
+
+  const applyPreset = (preset: string) => {
+    setRangePreset(preset);
+    setFromMonth("");
+    setToMonth("");
+  };
+
+  const filterSeriesPoints = (points: [string, number | null][]) => {
+    if (rangePreset === "custom") {
+      return points.filter((p) => {
+        const ym = p[0].slice(0, 7);
+        if (fromMonth && ym < fromMonth) return false;
+        if (toMonth && ym > toMonth) return false;
+        return true;
+      });
+    }
+    if (rangePreset === "2017+") {
+      return points.filter((p) => p[0].slice(0, 7) >= "2017-01");
+    }
+    if (rangePreset === "all") {
+      return points;
+    }
+    const n = Number(rangePreset);
+    return Number.isFinite(n) && n > 0 ? points.slice(-n) : points;
+  };
+
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#dde2e8] pb-4">
@@ -94,32 +127,71 @@ export function IndustryPage() {
           </h1>
           <p className="mt-1 text-xs text-[#52606d]">
             {tr(
-              "Official US FRED semiconductor indicators, public company disclosures, and verified EU/NL/KR policy releases. Does not include proprietary DRAM/NAND/HBM spot quotes.",
-              "美国 FRED 半导体指标、公开企业财报与官方出口管制公告。"
+              "US FRED semiconductor indicators, company disclosures (SEC, Open DART, TWSE), and EU/US/NL/KR export-control releases.",
+              "美国 FRED 半导体指标、公开企业财报（SEC、Open DART、TWSE）与 EU/US/NL/KR 出口管制公告。"
             )}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#334e68] code-mono">
-            REAL_PARTIAL · {data.vintage ?? "—"}
-          </span>
-          <select
-            className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 text-xs text-[#132a42]"
-            value={months}
-            aria-label={tr("Period", "时间范围")}
-            onChange={(e) => setMonths(Number(e.target.value))}
-          >
-            <option value={12}>12M</option>
-            <option value={36}>36M</option>
-            <option value={1200}>2017+</option>
-          </select>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex items-center rounded-sm border border-[#c2cbd6] bg-white overflow-hidden">
+            {([
+              ["6", "6M"],
+              ["12", "1Y"],
+              ["24", "2Y"],
+              ["36", "3Y"],
+              ["60", "5Y"],
+              ["2017+", "2017+"],
+              ["all", tr("All", "全部")],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={rangePreset === key}
+                onClick={() => applyPreset(key)}
+                className={`px-2.5 py-1.5 font-medium transition-colors ${
+                  rangePreset === key
+                    ? "bg-[#102a43] text-white"
+                    : "text-[#334e68] hover:bg-[#f1f5f9]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="month"
+              min={minMonth}
+              max={toMonth || maxMonth}
+              value={fromMonth}
+              aria-label={tr("From month", "起始月份")}
+              onChange={(e) => {
+                setFromMonth(e.target.value);
+                setRangePreset("custom");
+              }}
+              className="rounded-sm border border-[#c2cbd6] bg-white px-2 py-1 text-xs text-[#132a42]"
+            />
+            <span className="text-[#64748b]">–</span>
+            <input
+              type="month"
+              min={fromMonth || minMonth}
+              max={maxMonth}
+              value={toMonth}
+              aria-label={tr("To month", "结束月份")}
+              onChange={(e) => {
+                setToMonth(e.target.value);
+                setRangePreset("custom");
+              }}
+              className="rounded-sm border border-[#c2cbd6] bg-white px-2 py-1 text-xs text-[#132a42]"
+            />
+          </div>
         </div>
       </header>
 
       {/* FRED Semiconductor Cycle Series */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {data.series.map((s) => {
-          const pts = s.points.slice(-months);
+          const pts = filterSeriesPoints(s.points);
           const latest = pts[pts.length - 1];
           const category =
             s.code === "A34SNO"
@@ -244,12 +316,6 @@ export function IndustryPage() {
             </tbody>
           </table>
         </div>
-        <div className="border-t border-[#edf0f4] px-5 py-2.5 text-[11px] text-[#52606d]">
-          {tr(
-            "SEC EDGAR, Open DART, and EDINET remain marked key_required; only retrieved primary filings are displayed.",
-            "仅展示已获取的公开财报。"
-          )}
-        </div>
       </section>
 
       {/* Policy Timeline */}
@@ -259,7 +325,7 @@ export function IndustryPage() {
             {tr("Export Controls & Policy Timeline", "出口管制与政策时间线")}
           </h2>
           <span className="text-[11px] text-[#52606d]">
-            {data.policy.length} {tr("verified EU / NL / KR releases", "条官方公告")}
+            {data.policy.length} {tr("EU / US / NL / KR releases", "条官方公告")}
           </span>
         </div>
         <div className="divide-y divide-[#edf0f4] px-5 py-2">
