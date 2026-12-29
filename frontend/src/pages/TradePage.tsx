@@ -281,56 +281,98 @@ export function TradePage() {
     const cm = data?.aggregations.corridor_matrix;
     const reporters = cm?.reporters ?? [];
     const partners = cm?.partners ?? [];
-    const maxVal = Math.max(1, ...(cm?.cells ?? []).map((c) => c.value_usd));
+    const vals = (cm?.cells ?? []).map((c) => c.value_usd).filter((v) => v > 0);
+    const maxVal = Math.max(1, ...vals);
+
+    // 6 log-like stepped USD tiers so small/medium/large corridors are all clearly visible
+    const thresholds = [
+      maxVal * 0.015,
+      maxVal * 0.05,
+      maxVal * 0.14,
+      maxVal * 0.30,
+      maxVal * 0.55,
+    ];
+    const fmtCompact = (v: number) => {
+      if (v >= 1e9) return `$${(v / 1e9).toFixed(v >= 1e10 ? 0 : 1)}B`;
+      if (v >= 1e6) return `$${(v / 1e6).toFixed(v >= 1e8 ? 0 : 1)}M`;
+      if (v >= 1e3) return `$${(v / 1e3).toFixed(0)}K`;
+      return `$${Math.round(v)}`;
+    };
+    const tierColors = ["#e2e8f0", "#bae6fd", "#60a5fa", "#0d9488", "#1d4ed8", "#0f2966"];
+    const pieces = [
+      { max: thresholds[0], label: `< ${fmtCompact(thresholds[0])}`, color: tierColors[0] },
+      { min: thresholds[0], max: thresholds[1], label: `${fmtCompact(thresholds[0])}–${fmtCompact(thresholds[1])}`, color: tierColors[1] },
+      { min: thresholds[1], max: thresholds[2], label: `${fmtCompact(thresholds[1])}–${fmtCompact(thresholds[2])}`, color: tierColors[2] },
+      { min: thresholds[2], max: thresholds[3], label: `${fmtCompact(thresholds[2])}–${fmtCompact(thresholds[3])}`, color: tierColors[3] },
+      { min: thresholds[3], max: thresholds[4], label: `${fmtCompact(thresholds[3])}–${fmtCompact(thresholds[4])}`, color: tierColors[4] },
+      { min: thresholds[4], label: `≥ ${fmtCompact(thresholds[4])}`, color: tierColors[5] },
+    ];
+
     const cellData = (cm?.cells ?? []).map((c) => {
-      const ratio = c.value_usd / maxVal;
+      const v = c.value_usd;
+      const dark = v >= thresholds[2];
       return {
-        value: [partners.indexOf(c.partner), reporters.indexOf(c.reporter), c.value_usd],
-        label: { color: ratio >= 0.45 ? "#ffffff" : "#051c2c" },
+        value: [partners.indexOf(c.partner), reporters.indexOf(c.reporter), v],
+        label: { color: dark ? "#ffffff" : "#051c2c" },
       };
     });
+
     return {
       tooltip: {
         position: "top",
+        backgroundColor: "#ffffff",
+        borderColor: "#c2cbd6",
+        textStyle: { color: "#051c2c", fontSize: 12 },
         formatter: (params: unknown) => {
           const p = params as { value?: [number, number, number]; data?: { value?: [number, number, number] } };
           const v = p.value ?? p.data?.value ?? [0, 0, 0];
-          return `${reporters[v[1]]} → ${partners[v[0]]}: <b>${fmtUsd(v[2])}</b>`;
+          return `${reporters[v[1]]} ↔ ${partners[v[0]]}: <b>${fmtUsd(v[2])}</b>`;
         },
       },
-      grid: { left: 110, right: 20, top: 16, bottom: 72 },
+      grid: { left: 72, right: 20, top: 18, bottom: 92 },
       xAxis: {
         type: "category",
         data: partners,
-        axisLabel: { color: "#334e68", fontSize: 10, rotate: 25 },
+        axisLabel: { color: "#334e68", fontSize: 11, fontWeight: 500, interval: 0 },
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
+        axisTick: { show: false },
+        splitArea: { show: true, areaStyle: { color: ["#f8fafc", "#ffffff"] } },
       },
       yAxis: {
         type: "category",
         data: reporters,
-        axisLabel: { color: "#334e68", fontSize: 10 },
+        axisLabel: { color: "#334e68", fontSize: 11, fontWeight: 500, interval: 0 },
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
+        axisTick: { show: false },
       },
       visualMap: {
-        min: 0,
-        max: maxVal,
-        calculable: false,
+        type: "piecewise",
+        pieces,
         orient: "horizontal",
         left: "center",
-        bottom: 4,
-        textStyle: { color: "#486581", fontSize: 10 },
-        inRange: { color: ["#eef2f6", "#829ab1", "#334e68", "#051c2c"] },
+        bottom: 6,
+        itemWidth: 16,
+        itemHeight: 10,
+        itemGap: 10,
+        textStyle: { color: "#334e68", fontSize: 10 },
       },
       series: [
         {
           type: "heatmap",
           data: cellData,
+          itemStyle: { borderColor: "#ffffff", borderWidth: 2, borderRadius: 2 },
           label: {
             show: true,
             formatter: (p: unknown) => {
               const item = p as { value?: [number, number, number]; data?: { value?: [number, number, number] } };
               const v = item.value ?? item.data?.value ?? [0, 0, 0];
-              return fmtUsdMillions(v[2]);
+              return v[2] > 0 ? fmtCompact(v[2]) : "";
             },
             fontSize: 10,
+            fontWeight: 600,
+          },
+          emphasis: {
+            itemStyle: { borderColor: "#051c2c", borderWidth: 1.5 },
           },
         },
       ],
@@ -861,7 +903,7 @@ export function TradePage() {
             <h2 className="font-editorial text-base text-[#051c2c] pb-2 mb-3 border-b border-[#edf0f4]">
               {tr("Corridor Matrix Heatmap", "走廊矩阵热力图")}
             </h2>
-            <EChartBox option={heatmapOption} height={360} />
+            <EChartBox option={heatmapOption} height={420} />
           </div>
         </Tabs.Content>
 

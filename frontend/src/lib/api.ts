@@ -41,7 +41,7 @@ export const api = {
     const qs = sp.toString();
     return fetchJson<OverviewResponse>(`/api/overview/history${qs ? `?${qs}` : ""}`);
   },
-  trade: (params: URLSearchParams) => fetchJson<TradeResponse>(`/api/trade?${params.toString()}`),
+  trade: (params: URLSearchParams) => fetchJson<TradeResponse>(`/api/trade/history?${params.toString()}`),
   mirror: (params?: { discrepancy_only?: boolean; period?: string; search?: string; page?: number; page_size?: number }) => {
     const sp = new URLSearchParams();
     if (params?.discrepancy_only) sp.set("discrepancy_only", "true");

@@ -642,17 +642,34 @@ export function WorldMap({
           },
         },
         visualMap: {
-          min: 0,
-          max: maxVal,
+          type: "piecewise",
           seriesIndex: 0,
           left: 16,
           bottom: 16,
-          text: [fmtUsdMillions(maxVal), "$0"],
-          textStyle: { color: "#486581", fontSize: 11 },
-          inRange: {
-            color: ["#eef2f6", "#829ab1", "#334e68", "#051c2c"],
-          },
-          calculable: false,
+          itemWidth: 14,
+          itemHeight: 10,
+          itemGap: 4,
+          textStyle: { color: "#334e68", fontSize: 10 },
+          backgroundColor: "rgba(255,255,255,0.92)",
+          borderColor: "#dde2e8",
+          borderWidth: 1,
+          padding: [8, 10],
+          pieces: (() => {
+            const fmt = (v: number) =>
+              v >= 1e9 ? `$${(v / 1e9).toFixed(v >= 1e10 ? 0 : 1)}B`
+              : v >= 1e6 ? `$${(v / 1e6).toFixed(v >= 1e8 ? 0 : 1)}M`
+              : v >= 1e3 ? `$${(v / 1e3).toFixed(0)}K`
+              : `$${Math.round(v)}`;
+            const s = [0.002, 0.01, 0.04, 0.12, 0.35].map((p) => maxVal * p);
+            return [
+              { max: s[0], label: `< ${fmt(s[0])}`, color: "#dbeafe" },
+              { min: s[0], max: s[1], label: `${fmt(s[0])}–${fmt(s[1])}`, color: "#93c5fd" },
+              { min: s[1], max: s[2], label: `${fmt(s[1])}–${fmt(s[2])}`, color: "#3b82a6" },
+              { min: s[2], max: s[3], label: `${fmt(s[2])}–${fmt(s[3])}`, color: "#0d9488" },
+              { min: s[3], max: s[4], label: `${fmt(s[3])}–${fmt(s[4])}`, color: "#1d4ed8" },
+              { min: s[4], label: `≥ ${fmt(s[4])}`, color: "#0f2966" },
+            ];
+          })(),
           show: activeValues.length > 0,
         },
         geo: {

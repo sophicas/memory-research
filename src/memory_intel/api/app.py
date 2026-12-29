@@ -1596,6 +1596,280 @@ def create_app(
         _overview_history_cache[cache_key] = result
         return result
 
+    _trade_history_facets_cache: dict[str, dict[str, list[str]]] = {}
+    _trade_history_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
+
+    @app.get("/api/trade/history")
+    def api_trade_history(
+        date_from: str | None = Query(default=None),
+        date_to: str | None = Query(default=None),
+        reporter: str | None = Query(default=None),
+        partner: str | None = Query(default=None),
+        flow: str | None = Query(default=None),
+        hs_code: str | None = Query(default=None),
+        search: str | None = Query(default=None),
+        sort_by: str = Query(default="period_key"),
+        sort_dir: str = Query(default="desc"),
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=50, ge=1, le=500),
+    ) -> dict[str, Any]:
+        import duckdb
+
+        hist_dir = resolved_data / "history"
+        pointer = hist_dir / "active.txt"
+        if not pointer.is_file():
+            raise HTTPException(status_code=404, detail="No active history panel found.")
+        vintage = pointer.read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", vintage):
+            raise HTTPException(status_code=404, detail="Invalid active history pointer.")
+        panel_dir = hist_dir / vintage
+        files = sorted(str(p) for p in panel_dir.glob("panel_*.parquet"))
+        if not files:
+            raise HTTPException(status_code=404, detail="No history parquet files found.")
+
+        cache_key = (
+            vintage,
+            date_from or "",
+            date_to or "",
+            reporter or "",
+            partner or "",
+            flow or "",
+            hs_code or "",
+            search or "",
+            sort_by,
+            sort_dir,
+            page,
+            page_size,
+        )
+        cached = _trade_history_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        con = duckdb.connect()
+        try:
+            facets = _trade_history_facets_cache.get(vintage)
+            if facets is None:
+                periods = [str(r[0]) for r in con.execute("SELECT DISTINCT month FROM read_parquet(?) ORDER BY month", [files]).fetchall() if r[0]]
+                reporters_f = [str(r[0]) for r in con.execute("SELECT DISTINCT reporter FROM read_parquet(?) ORDER BY reporter", [files]).fetchall() if r[0]]
+                partners_f = [str(r[0]) for r in con.execute("SELECT DISTINCT partner FROM read_parquet(?) ORDER BY partner", [files]).fetchall() if r[0]]
+                flows_f = [str(r[0]) for r in con.execute("SELECT DISTINCT flow FROM read_parquet(?) ORDER BY flow", [files]).fetchall() if r[0]]
+                hs_f = [str(r[0]) for r in con.execute("SELECT DISTINCT hs6 FROM read_parquet(?) ORDER BY hs6", [files]).fetchall() if r[0]]
+                revs_f = [str(r[0]) for r in con.execute("SELECT DISTINCT revision FROM read_parquet(?) ORDER BY revision", [files]).fetchall() if r[0]]
+                facets = {
+                    "reporters": reporters_f,
+                    "partners": partners_f,
+                    "flows": flows_f,
+                    "hs_codes": hs_f,
+                    "product_groups": ["Memory ICs (HS 854232)", "SSD (HS 852351)", "Computer Parts (HS 847330)"],
+                    "source_ids": ["trade_eurostat_comext"],
+                    "valuation_bases": ["FOB/CIF"],
+                    "statuses": ["observed"],
+                    "periods": periods,
+                    "frequencies": ["M"],
+                    "classification_revisions": revs_f,
+                    "customs_regimes": ["direct"],
+                    "country_groups": [],
+                }
+                _trade_history_facets_cache[vintage] = facets
+
+            clauses: list[str] = ["usd IS NOT NULL"]
+            params: list[Any] = []
+            if date_from and date_from.strip():
+                clauses.append("month >= ?")
+                params.append(date_from.strip())
+            if date_to and date_to.strip():
+                clauses.append("month <= ?")
+                params.append(date_to.strip())
+            if reporter and reporter.strip():
+                clauses.append("UPPER(reporter) = ?")
+                params.append(reporter.strip().upper())
+            if partner and partner.strip():
+                clauses.append("UPPER(partner) = ?")
+                params.append(partner.strip().upper())
+            if flow and flow.strip():
+                clauses.append("LOWER(flow) = ?")
+                params.append(flow.strip().lower())
+            if hs_code and hs_code.strip():
+                clauses.append("hs6 LIKE ?")
+                params.append(f"{hs_code.strip()}%")
+            if search and search.strip():
+                q = f"%{search.strip().upper()}%"
+                clauses.append("(UPPER(reporter) LIKE ? OR UPPER(partner) LIKE ? OR UPPER(hs6) LIKE ? OR UPPER(flow) LIKE ?)")
+                params.extend([q, q, q, q])
+            where_sql = " AND ".join(clauses)
+
+            sort_col_map = {
+                "period_key": "month",
+                "reporter_name_native": "reporter",
+                "partner_name_native": "partner",
+                "flow_code": "flow",
+                "product_code_native": "hs6",
+                "derived_usd_value": "usd",
+                "canonical_usd_value": "usd",
+                "quantity_1": "kg",
+            }
+            order_col = sort_col_map.get(sort_by, "month")
+            order_dir = "ASC" if sort_dir.lower() == "asc" else "DESC"
+            offset = (page - 1) * page_size
+
+            total_count = int(
+                con.execute(f"SELECT COUNT(*) FROM read_parquet(?) WHERE {where_sql}", [files, *params]).fetchone()[0] or 0
+            )
+            page_rows = con.execute(
+                f"""
+                SELECT month, reporter, partner, hs6, flow, revision, euros, usd, kg
+                FROM read_parquet(?)
+                WHERE {where_sql}
+                ORDER BY {order_col} {order_dir}, usd DESC
+                LIMIT ? OFFSET ?
+                """,
+                [files, *params, page_size, offset],
+            ).fetchall()
+
+            rank_rows = con.execute(
+                f"SELECT reporter, SUM(usd) AS v FROM read_parquet(?) WHERE {where_sql} GROUP BY reporter ORDER BY v DESC LIMIT 12",
+                [files, *params],
+            ).fetchall()
+            part_rank_rows = con.execute(
+                f"SELECT partner, SUM(usd) AS v FROM read_parquet(?) WHERE {where_sql} GROUP BY partner ORDER BY v DESC LIMIT 12",
+                [files, *params],
+            ).fetchall()
+            comp_rows = con.execute(
+                f"SELECT hs6, SUM(usd) AS v FROM read_parquet(?) WHERE {where_sql} GROUP BY hs6 ORDER BY v DESC",
+                [files, *params],
+            ).fetchall()
+            top_reps = [str(r[0]) for r in rank_rows[:8]]
+            top_parts = [str(r[0]) for r in part_rank_rows[:10]]
+            matrix_cells: list[dict[str, Any]] = []
+            if top_reps and top_parts:
+                rep_in = ",".join(f"'{r}'" for r in top_reps)
+                part_in = ",".join(f"'{p}'" for p in top_parts)
+                mrows = con.execute(
+                    f"""
+                    SELECT reporter, partner, SUM(usd) AS v
+                    FROM read_parquet(?)
+                    WHERE {where_sql} AND reporter IN ({rep_in}) AND partner IN ({part_in})
+                    GROUP BY reporter, partner
+                    """,
+                    [files, *params],
+                ).fetchall()
+                matrix_cells = [
+                    {"reporter": str(r), "partner": str(p), "value_usd": round(float(v or 0.0), 2)}
+                    for r, p, v in mrows
+                ]
+            all_rep_sums = con.execute(
+                f"SELECT reporter, SUM(usd) AS v FROM read_parquet(?) WHERE {where_sql} GROUP BY reporter",
+                [files, *params],
+            ).fetchall()
+            small_mult_rows: list[tuple[Any, ...]] = []
+            if top_reps[:6]:
+                rep_in6 = ",".join(f"'{r}'" for r in top_reps[:6])
+                small_mult_rows = con.execute(
+                    f"""
+                    SELECT reporter, month, SUM(usd) AS v
+                    FROM read_parquet(?)
+                    WHERE {where_sql} AND reporter IN ({rep_in6})
+                    GROUP BY reporter, month
+                    ORDER BY month
+                    """,
+                    [files, *params],
+                ).fetchall()
+        finally:
+            con.close()
+
+        _PLAB = {
+            "854232": "Memory ICs (HS 854232)",
+            "852351": "SSD (HS 852351)",
+            "847330": "Computer Parts (HS 847330)",
+        }
+        rows_out = [
+            {
+                "observation_id": f"hist_{m}_{rep}_{part}_{hs6}_{fl}",
+                "source_id": "trade_eurostat_comext",
+                "dataset_id": "DS-045409",
+                "reporter_code_native": str(rep),
+                "reporter_name_native": str(rep),
+                "partner_code_native": str(part),
+                "partner_name_native": str(part),
+                "flow_code": str(fl),
+                "period_key": str(m),
+                "frequency": "M",
+                "product_code_native": str(hs6),
+                "product_desc_native": _PLAB.get(str(hs6), f"HS {hs6}"),
+                "classification_system": "HS",
+                "classification_revision": str(rev or "HS2022"),
+                "customs_regime": "direct",
+                "native_value": float(eur) if eur is not None else None,
+                "native_currency": "EUR",
+                "source_usd_value": None,
+                "derived_usd_value": round(float(usd), 2) if usd is not None else None,
+                "canonical_usd_value": round(float(usd), 2) if usd is not None else None,
+                "quantity_1": round(float(kg), 2) if kg is not None else None,
+                "quantity_1_unit": "kg",
+                "implied_unit_value_usd": round(float(usd) / float(kg), 2) if (usd is not None and kg and float(kg) > 0) else None,
+                "unit_value_valid": bool(usd is not None and kg and float(kg) > 0),
+                "valuation_basis": "FOB" if fl == "export" else "CIF",
+                "re_export_indicator": False,
+                "quality_status": "observed",
+                "licence_status": "permitted",
+                "vintage_id": vintage,
+                "is_synthetic": False,
+            }
+            for m, rep, part, hs6, fl, rev, eur, usd, kg in page_rows
+        ]
+
+        hhi_total = sum(float(v or 0.0) for _, v in all_rep_sums if v and float(v) > 0)
+        hhi_score = (
+            round(sum((100.0 * float(v) / hhi_total) ** 2 for _, v in all_rep_sums if v and float(v) > 0))
+            if hhi_total > 0
+            else None
+        )
+        top3_sum = sum(float(v or 0.0) for _, v in rank_rows[:3])
+        sm_map: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for rep, m, v in small_mult_rows:
+            sm_map[str(rep)].append({"period_key": str(m), "value_usd": round(float(v or 0.0), 2), "status": "observed"})
+
+        bundle = snapshot_reader.load_active()
+        result: dict[str, Any] = {
+            "snapshot_meta": {**bundle.banner_meta(), "snapshot_id": f"history:{vintage}"},
+            "rows": rows_out,
+            "total_count": total_count,
+            "page": page,
+            "page_size": page_size,
+            "sort_by": sort_by,
+            "sort_dir": "asc" if sort_dir.lower() == "asc" else "desc",
+            "active_filters": {
+                k: v for k, v in {
+                    "date_from": date_from, "date_to": date_to, "reporter": reporter,
+                    "partner": partner, "flow": flow, "hs_code": hs_code, "search": search,
+                }.items() if v
+            },
+            "facets": facets,
+            "aggregations": {
+                "rankings": [{"entity": str(r), "value_usd": round(float(v or 0.0), 2)} for r, v in rank_rows],
+                "partner_rankings": [{"entity": str(p), "value_usd": round(float(v or 0.0), 2)} for p, v in part_rank_rows],
+                "small_multiples": [{"entity": r, "series": sm_map.get(r, [])} for r in top_reps[:6]],
+                "corridor_matrix": {"reporters": top_reps, "partners": top_parts, "cells": matrix_cells},
+                "composition": [{"product_group": _PLAB.get(str(c), f"HS {c}"), "value_usd": round(float(v or 0.0), 2)} for c, v in comp_rows],
+                "hhi": {
+                    "hhi": hhi_score,
+                    "top3_share_pct": round(100.0 * top3_sum / hhi_total, 1) if hhi_total > 0 else None,
+                    "classification": (
+                        "highly_concentrated" if (hhi_score or 0) >= 2500
+                        else "moderately_concentrated" if (hhi_score or 0) >= 1500
+                        else "unconcentrated" if hhi_score is not None
+                        else "unavailable"
+                    ),
+                    "entity_count": len(all_rep_sums),
+                    "total_usd": round(hhi_total, 2),
+                },
+            },
+        }
+        if len(_trade_history_cache) > 64:
+            _trade_history_cache.clear()
+        _trade_history_cache[cache_key] = result
+        return result
+
     _trade_facets_cache: dict[str | None, dict[str, list[str]]] = {}
     _trade_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
 

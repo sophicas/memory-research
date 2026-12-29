@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../i18n";
-import { fmtUsd, fmtUsdMillions } from "../lib/format";
+import { fmtUsd } from "../lib/format";
 
 export interface GlobeCountryValue {
   adm0_a3: string;
@@ -199,14 +199,6 @@ function pointInRing(x: number, y: number, ring: Array<[number, number]>): boole
   return inside;
 }
 
-function lerpColor(a: [number, number, number], b: [number, number, number], t: number): string {
-  const c = Math.max(0, Math.min(1, t));
-  const r = Math.round(a[0] + (b[0] - a[0]) * c);
-  const g = Math.round(a[1] + (b[1] - a[1]) * c);
-  const bl = Math.round(a[2] + (b[2] - a[2]) * c);
-  return `rgb(${r},${g},${bl})`;
-}
-
 interface ArcCacheEntry {
   fl: GlobeFlowArc;
   pts: Float32Array; // (ARC_STEPS + 1) * 3 lifted unit-sphere coords
@@ -304,17 +296,48 @@ export function Globe3D({
     [activeValues]
   );
 
+  // 6 log-spaced USD value tiers so small, medium & giant traders are clearly distinguishable
+  const valueTiers = useMemo(() => {
+    const fmt = (v: number) => {
+      if (v >= 1e9) return `$${(v / 1e9).toFixed(v >= 1e10 ? 0 : 1)}B`;
+      if (v >= 1e6) return `$${(v / 1e6).toFixed(v >= 1e8 ? 0 : 1)}M`;
+      if (v >= 1e3) return `$${(v / 1e3).toFixed(0)}K`;
+      return `$${Math.round(v)}`;
+    };
+    // Choose clean rounded breakpoints scaled to maxVal
+    const stops = [0.002, 0.01, 0.04, 0.12, 0.35].map((p) => maxVal * p);
+    const colors = [
+      "#416482", // Tier 1: very low
+      "#4f86ab", // Tier 2: low
+      "#369ab5", // Tier 3: lower-mid
+      "#23b3a6", // Tier 4: mid-high
+      "#3b82f6", // Tier 5: high
+      "#74f0dc", // Tier 6: top hub
+    ];
+    return [
+      { min: 0, max: stops[0], color: colors[0], label: `< ${fmt(stops[0])}` },
+      { min: stops[0], max: stops[1], color: colors[1], label: `${fmt(stops[0])}–${fmt(stops[1])}` },
+      { min: stops[1], max: stops[2], color: colors[2], label: `${fmt(stops[1])}–${fmt(stops[2])}` },
+      { min: stops[2], max: stops[3], color: colors[3], label: `${fmt(stops[2])}–${fmt(stops[3])}` },
+      { min: stops[3], max: stops[4], color: colors[4], label: `${fmt(stops[3])}–${fmt(stops[4])}` },
+      { min: stops[4], max: Infinity, color: colors[5], label: `≥ ${fmt(stops[4])}` },
+    ];
+  }, [maxVal]);
+
   // Precompute country fill color strings outside the draw loop
   const fillByCode = useMemo(() => {
     const m = new Map<string, string>();
     for (const v of activeValues) {
       if (v.total_usd > 0) {
-        const t = Math.pow(v.total_usd / maxVal, 0.45);
-        m.set(v.adm0_a3.toUpperCase(), lerpColor([72, 118, 152], [116, 224, 210], t));
+        let color = valueTiers[0].color;
+        for (let ti = 0; ti < valueTiers.length; ti++) {
+          if (v.total_usd >= valueTiers[ti].min) color = valueTiers[ti].color;
+        }
+        m.set(v.adm0_a3.toUpperCase(), color);
       }
     }
     return m;
-  }, [activeValues, maxVal]);
+  }, [activeValues, valueTiers]);
 
   const maxFlow = useMemo(
     () => flows.reduce((m, f) => Math.max(m, f.valueUsd), 0) || 1,
@@ -1117,23 +1140,24 @@ export function Globe3D({
         aria-label={tr("Interactive 3D rotatable global trade flow globe (arrow keys rotate, +/- zoom, R reset)", "可旋转交互式三维全球贸易流向地球仪（方向键旋转，+/- 缩放，R 重置）")}
       />
 
-      {/* Scale legend */}
+      {/* Stepped 6-tier scale legend */}
       {activeValues.length > 0 && (
-        <div className="pointer-events-none absolute left-4 bottom-4 rounded-sm bg-white/90 backdrop-blur border border-[#dde2e8] px-3 py-2 text-[10px] text-[#334e68] shadow-xs">
-          <div className="font-semibold mb-1 text-[#051c2c]">
+        <div className="pointer-events-none absolute left-4 bottom-4 rounded-sm bg-white/92 backdrop-blur border border-[#dde2e8] px-3 py-2 text-[10px] text-[#334e68] shadow-xs">
+          <div className="font-semibold mb-1.5 text-[#051c2c]">
             {perspective === "partner"
               ? tr("Partner Trade (USD)", "伙伴贸易额（美元）")
               : tr("Reporter Trade (USD)", "报告方贸易额（美元）")}
           </div>
-          <div className="flex items-center gap-2">
-            <span>$0</span>
-            <span
-              className="inline-block w-20 h-2 rounded-full"
-              style={{
-                background: "linear-gradient(90deg, rgb(72,118,152) 0%, rgb(116,224,210) 100%)",
-              }}
-            />
-            <span className="tabular-nums font-medium">{fmtUsdMillions(maxVal)}</span>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums">
+            {valueTiers.map((tier) => (
+              <div key={tier.label} className="flex items-center gap-1.5">
+                <span
+                  className="inline-block w-3 h-2.5 rounded-[1px] shrink-0 border border-[#051c2c]/15"
+                  style={{ backgroundColor: tier.color }}
+                />
+                <span className="whitespace-nowrap">{tier.label}</span>
+              </div>
+            ))}
           </div>
         </div>
       )}

@@ -75,9 +75,7 @@ export function OverviewPage() {
     let current = true;
     const maxP = availablePeriods[availablePeriods.length - 1] ?? "2026-10";
     let req: Promise<OverviewResponse>;
-    if (timeframe === "snapshot") {
-      req = api.overview(hs6, "");
-    } else if (timeframe === "custom") {
+    if (timeframe === "custom") {
       req = api.overviewHistory(hs6, fromMonth, toMonth);
     } else if (timeframe === "all") {
       req = api.overviewHistory(hs6, "", "");
@@ -228,49 +226,76 @@ export function OverviewPage() {
         </Link>
       </div>
 
-      <div className="flex flex-wrap gap-x-6 gap-y-2 items-center text-xs">
-        <div className="flex flex-wrap gap-2 items-center">
-          <strong>{tr("Product scope", "产品范围")}</strong>
-          {[["", "All HS6", "全部"], ["core","ICs + storage","芯片与存储"],
-            ["854232","854232 · Memory ICs","854232 · 存储芯片"], ["852351","852351 · Storage","852351 · 存储设备"],
-            ["847330","847330 · Computer parts","847330 · 计算机零件"]].map(([code,en,zh]) =>
-            <button type="button" key={code} aria-pressed={hs6===code} onClick={() => {
-              if (code!==hs6) {setData(null);setHs6(code);}
-            }} className={`border rounded-sm px-3 py-2 ${hs6===code?"bg-[#102a43] text-white":"bg-white"}`}>{chinese ? zh : en}</button>)}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <strong className="text-[#051c2c]">{tr("Time frame", "时间范围")}</strong>
-          <div className="flex flex-wrap items-center rounded-sm border border-[#c2cbd6] bg-white overflow-hidden">
+      <section className="rounded-sm border border-[#dde2e8] bg-white px-4 py-3 space-y-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="w-24 shrink-0 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#486581]">
+            {tr("Product scope", "产品范围")}
+          </span>
+          <div className="flex flex-wrap items-center rounded-sm border border-[#cbd5e1] bg-[#f8fafc] overflow-hidden divide-x divide-[#cbd5e1]">
             {([
-              ["3m", "Quarter", "季度"],
-              ["6m", "Half Year", "半年"],
-              ["1y", "1Y", "1年"],
-              ["2y", "2Y", "2年"],
-              ["3y", "3Y", "3年"],
-              ["5y", "5Y", "5年"],
-              ["all", "All (2017+)", "全部 (2017+)"],
-              ["snapshot", "Latest 4M (+SG/HK)", "近4月 (+新/港)"],
-            ] as const).map(([key, en, zh]) => (
+              ["", "All HS6", "全部"],
+              ["core", "ICs + Storage", "芯片与存储"],
+              ["854232", "854232 · Memory ICs", "854232 · 存储芯片"],
+              ["852351", "852351 · SSD", "852351 · 固态硬盘"],
+              ["847330", "847330 · Parts/Modules", "847330 · 模组与零件"],
+            ] as const).map(([code, en, zh]) => (
               <button
-                key={key}
                 type="button"
-                aria-pressed={timeframe === key}
+                key={code}
+                aria-pressed={hs6 === code}
                 onClick={() => {
-                  setTimeframe(key);
-                  setFromMonth("");
-                  setToMonth("");
+                  if (code !== hs6) {
+                    setData(null);
+                    setHs6(code);
+                  }
                 }}
-                className={`px-2.5 py-1.5 font-medium transition-colors ${
-                  timeframe === key
+                className={`px-3 py-1.5 font-medium transition-colors ${
+                  hs6 === code
                     ? "bg-[#102a43] text-white"
-                    : "text-[#334e68] hover:bg-[#f1f5f9]"
+                    : "bg-white text-[#334e68] hover:bg-[#f1f5f9]"
                 }`}
               >
                 {chinese ? zh : en}
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-1.5">
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#edf0f4]">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="w-24 shrink-0 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#486581]">
+              {tr("Time frame", "时间范围")}
+            </span>
+            <div className="flex flex-wrap items-center rounded-sm border border-[#cbd5e1] bg-[#f8fafc] overflow-hidden divide-x divide-[#cbd5e1]">
+              {([
+                ["3m", "Quarter", "季度"],
+                ["6m", "Half Year", "半年"],
+                ["1y", "1Y", "1年"],
+                ["2y", "2Y", "2年"],
+                ["3y", "3Y", "3年"],
+                ["5y", "5Y", "5年"],
+                ["all", "All (2017–2026)", "全部 (2017–2026)"],
+              ] as const).map(([key, en, zh]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={timeframe === key}
+                  onClick={() => {
+                    setTimeframe(key);
+                    setFromMonth("");
+                    setToMonth("");
+                  }}
+                  className={`px-3 py-1.5 font-medium transition-colors ${
+                    timeframe === key
+                      ? "bg-[#102a43] text-white"
+                      : "bg-white text-[#334e68] hover:bg-[#f1f5f9]"
+                  }`}
+                >
+                  {chinese ? zh : en}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
             <input
               type="month"
               min={availablePeriods[0] ?? "2017-01"}
@@ -281,9 +306,9 @@ export function OverviewPage() {
                 setFromMonth(e.target.value);
                 setTimeframe("custom");
               }}
-              className="rounded-sm border border-[#c2cbd6] bg-white px-2 py-1 text-xs text-[#132a42]"
+              className="rounded-sm border border-[#cbd5e1] bg-white px-2.5 py-1 text-xs text-[#132a42] focus:outline-none focus:border-[#2251ff]"
             />
-            <span className="text-[#64748b]">–</span>
+            <span className="text-[#64748b] text-[11px]">–</span>
             <input
               type="month"
               min={fromMonth || (availablePeriods[0] ?? "2017-01")}
@@ -294,11 +319,11 @@ export function OverviewPage() {
                 setToMonth(e.target.value);
                 setTimeframe("custom");
               }}
-              className="rounded-sm border border-[#c2cbd6] bg-white px-2 py-1 text-xs text-[#132a42]"
+              className="rounded-sm border border-[#cbd5e1] bg-white px-2.5 py-1 text-xs text-[#132a42] focus:outline-none focus:border-[#2251ff]"
             />
           </div>
         </div>
-      </div>
+      </section>
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
