@@ -2769,10 +2769,16 @@ def create_app(
             if not candidate.is_relative_to(dist_root):
                 raise HTTPException(status_code=400, detail="Invalid path")
             if candidate.is_file():
-                return FileResponse(candidate)
+                headers = (
+                    {"Cache-Control": "public, max-age=31536000, immutable"}
+                    if full_path.startswith("assets/") else
+                    {"Cache-Control": "no-cache"}
+                )
+                return FileResponse(candidate, headers=headers)
 
         if index_html.is_file():
-            return FileResponse(index_html, media_type="text/html; charset=utf-8")
+            return FileResponse(index_html, media_type="text/html; charset=utf-8",
+                                headers={"Cache-Control": "no-cache"})
 
         return HTMLResponse(
             content=(
