@@ -826,15 +826,17 @@ export function TradePage() {
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
               {([
-                { id: "auto", en: "Top 6 (Auto)", zh: "默认前6", reps: "" },
-                { id: "eu_core", en: "EU Core", zh: "欧盟核心", reps: "DE,NL,FR,IT,IE,ES" },
-                { id: "central", en: "Central Europe", zh: "中欧", reps: "CZ,PL,HU,SK,RO,AT" },
-                { id: "western", en: "Western EU", zh: "西欧", reps: "DE,NL,FR,BE,IE,LU" },
-                { id: "southern", en: "Southern EU", zh: "南欧", reps: "IT,ES,PT,GR,HR,SI" },
-                { id: "nordics", en: "Nordics & Baltics", zh: "北欧与波罗的海", reps: "SE,DK,FI,EE,LT,LV" },
+                { id: "auto", en: "Top 6 (Auto)", zh: "默认前6", reps: "", parts: "" },
+                { id: "eu_core", en: "EU Core", zh: "欧盟核心", reps: "DE,NL,FR,IT,IE,ES", parts: "" },
+                { id: "central", en: "Central Europe", zh: "中欧", reps: "CZ,PL,HU,SK,RO,AT", parts: "" },
+                { id: "southern", en: "Southern EU", zh: "南欧", reps: "IT,ES,PT,GR,HR,SI", parts: "" },
+                { id: "east_asia", en: "East Asia", zh: "东亚伙伴", reps: "", parts: "CN,TW,KR,JP,HK,SG" },
+                { id: "asean", en: "ASEAN", zh: "东盟伙伴", reps: "", parts: "SG,MY,TH,VN,PH,ID" },
+                { id: "global", en: "Global Hubs", zh: "全球枢纽", reps: "", parts: "US,CN,TW,KR,JP,SG" },
               ] as const).map((g) => {
-                const cur = searchParams.get("sm_reporters") ?? "";
-                const active = cur === g.reps;
+                const curR = searchParams.get("sm_reporters") ?? "";
+                const curP = searchParams.get("sm_partners") ?? "";
+                const active = curR === g.reps && curP === g.parts;
                 return (
                   <button
                     key={g.id}
@@ -844,6 +846,8 @@ export function TradePage() {
                       const next = new URLSearchParams(searchParams);
                       if (g.reps) next.set("sm_reporters", g.reps);
                       else next.delete("sm_reporters");
+                      if (g.parts) next.set("sm_partners", g.parts);
+                      else next.delete("sm_partners");
                       next.set("page", "1");
                       setSearchParams(next, { replace: true });
                     }}

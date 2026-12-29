@@ -1611,6 +1611,7 @@ def create_app(
         matrix_reporters: str | None = Query(default=None),
         matrix_partners: str | None = Query(default=None),
         sm_reporters: str | None = Query(default=None),
+        sm_partners: str | None = Query(default=None),
         sort_by: str = Query(default="period_key"),
         sort_dir: str = Query(default="desc"),
         page: int = Query(default=1, ge=1),
@@ -1642,6 +1643,7 @@ def create_app(
             (matrix_reporters or "").upper(),
             (matrix_partners or "").upper(),
             (sm_reporters or "").upper(),
+            (sm_partners or "").upper(),
             sort_by,
             sort_dir,
             page,
@@ -1779,21 +1781,31 @@ def create_app(
                 f"SELECT reporter, SUM(usd) AS v FROM read_parquet(?) WHERE {where_sql} GROUP BY reporter",
                 [files, *params],
             ).fetchall()
+            custom_sm_part = [
+                c.strip().upper()
+                for c in (sm_partners or "").split(",")
+                if re.fullmatch(r"[A-Za-z]{2}", c.strip())
+            ][:12]
             custom_sm = [
                 c.strip().upper()
                 for c in (sm_reporters or "").split(",")
                 if re.fullmatch(r"[A-Za-z]{2}", c.strip())
             ][:12]
-            sm_reps = custom_sm if custom_sm else top_reps[:6]
+            if custom_sm_part:
+                sm_reps = custom_sm_part
+                sm_col = "partner"
+            else:
+                sm_reps = custom_sm if custom_sm else top_reps[:6]
+                sm_col = "reporter"
             small_mult_rows: list[tuple[Any, ...]] = []
             if sm_reps:
                 rep_in6 = ",".join(f"'{r}'" for r in sm_reps)
                 small_mult_rows = con.execute(
                     f"""
-                    SELECT reporter, month, SUM(usd) AS v
+                    SELECT {sm_col}, month, SUM(usd) AS v
                     FROM read_parquet(?)
-                    WHERE {where_sql} AND reporter IN ({rep_in6})
-                    GROUP BY reporter, month
+                    WHERE {where_sql} AND {sm_col} IN ({rep_in6})
+                    GROUP BY {sm_col}, month
                     ORDER BY month
                     """,
                     [files, *params],

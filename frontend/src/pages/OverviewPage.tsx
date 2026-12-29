@@ -274,7 +274,7 @@ export function OverviewPage() {
                 ["2y", "2Y", "2年"],
                 ["3y", "3Y", "3年"],
                 ["5y", "5Y", "5年"],
-                ["all", "All (2017–2026)", "全部 (2017–2026)"],
+                ["all", "All", "全部"],
               ] as const).map(([key, en, zh]) => (
                 <button
                   key={key}

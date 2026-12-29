@@ -676,11 +676,12 @@ export function WorldMap({
           map: MAP_NAME,
           roam: true,
           boundingCoords: [
-            [-180, -60],
+            [-180, -58],
             [180, 82],
           ],
-          layoutCenter: ["50%", "52%"],
-          layoutSize: "100%",
+          top: 0,
+          bottom: 0,
+          left: "center",
           scaleLimit: SCALE_LIMIT,
           zoom,
           center,
@@ -714,15 +715,24 @@ export function WorldMap({
       }
     });
 
-    // Keep 2D map safely inside viewport bounds when panning
+    // Keep 2D map safely inside viewport bounds when panning or zooming
     chart.on("georoam", () => {
       const opt = chart.getOption() as { geo?: Array<{ center?: [number, number]; zoom?: number }> };
       const g = opt.geo?.[0];
-      if (!g || !Array.isArray(g.center)) return;
-      const clampedLon = Math.max(-140, Math.min(140, Number(g.center[0])));
-      const clampedLat = Math.max(-42, Math.min(62, Number(g.center[1])));
-      if (clampedLon !== g.center[0] || clampedLat !== g.center[1]) {
-        chart.setOption({ geo: [{ center: [clampedLon, clampedLat] }] });
+      if (!g) return;
+      const patch: { center?: [number, number]; zoom?: number } = {};
+      if (typeof g.zoom === "number" && g.zoom < SCALE_LIMIT.min) {
+        patch.zoom = SCALE_LIMIT.min;
+      }
+      if (Array.isArray(g.center)) {
+        const clampedLon = Math.max(-140, Math.min(140, Number(g.center[0])));
+        const clampedLat = Math.max(-42, Math.min(62, Number(g.center[1])));
+        if (clampedLon !== g.center[0] || clampedLat !== g.center[1]) {
+          patch.center = [clampedLon, clampedLat];
+        }
+      }
+      if (patch.zoom !== undefined || patch.center !== undefined) {
+        chart.setOption({ geo: [patch] });
       }
     });
 
