@@ -1608,6 +1608,8 @@ def create_app(
         flow: str | None = Query(default=None),
         hs_code: str | None = Query(default=None),
         search: str | None = Query(default=None),
+        matrix_reporters: str | None = Query(default=None),
+        matrix_partners: str | None = Query(default=None),
         sort_by: str = Query(default="period_key"),
         sort_dir: str = Query(default="desc"),
         page: int = Query(default=1, ge=1),
@@ -1636,6 +1638,8 @@ def create_app(
             flow or "",
             hs_code or "",
             search or "",
+            (matrix_reporters or "").upper(),
+            (matrix_partners or "").upper(),
             sort_by,
             sort_dir,
             page,
@@ -1740,10 +1744,22 @@ def create_app(
             ).fetchall()
             top_reps = [str(r[0]) for r in rank_rows[:8]]
             top_parts = [str(r[0]) for r in part_rank_rows[:10]]
+            custom_reps = [
+                c.strip().upper()
+                for c in (matrix_reporters or "").split(",")
+                if re.fullmatch(r"[A-Za-z]{2}", c.strip())
+            ][:14]
+            custom_parts = [
+                c.strip().upper()
+                for c in (matrix_partners or "").split(",")
+                if re.fullmatch(r"[A-Za-z]{2}", c.strip())
+            ][:14]
+            m_reps = custom_reps if custom_reps else top_reps
+            m_parts = custom_parts if custom_parts else top_parts
             matrix_cells: list[dict[str, Any]] = []
-            if top_reps and top_parts:
-                rep_in = ",".join(f"'{r}'" for r in top_reps)
-                part_in = ",".join(f"'{p}'" for p in top_parts)
+            if m_reps and m_parts:
+                rep_in = ",".join(f"'{r}'" for r in m_reps)
+                part_in = ",".join(f"'{p}'" for p in m_parts)
                 mrows = con.execute(
                     f"""
                     SELECT reporter, partner, SUM(usd) AS v
@@ -1849,7 +1865,7 @@ def create_app(
                 "rankings": [{"entity": str(r), "value_usd": round(float(v or 0.0), 2)} for r, v in rank_rows],
                 "partner_rankings": [{"entity": str(p), "value_usd": round(float(v or 0.0), 2)} for p, v in part_rank_rows],
                 "small_multiples": [{"entity": r, "series": sm_map.get(r, [])} for r in top_reps[:6]],
-                "corridor_matrix": {"reporters": top_reps, "partners": top_parts, "cells": matrix_cells},
+                "corridor_matrix": {"reporters": m_reps, "partners": m_parts, "cells": matrix_cells},
                 "composition": [{"product_group": _PLAB.get(str(c), f"HS {c}"), "value_usd": round(float(v or 0.0), 2)} for c, v in comp_rows],
                 "hhi": {
                     "hhi": hhi_score,

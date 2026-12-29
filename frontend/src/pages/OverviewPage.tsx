@@ -80,7 +80,7 @@ export function OverviewPage() {
     } else if (timeframe === "all") {
       req = api.overviewHistory(hs6, "", "");
     } else {
-      const spanMap: Record<string, number> = { "3m": 2, "6m": 5, "1y": 11, "2y": 23, "3y": 35, "5y": 59 };
+      const spanMap: Record<string, number> = { "1m": 0, "3m": 2, "6m": 5, "1y": 11, "2y": 23, "3y": 35, "5y": 59 };
       const back = spanMap[timeframe] ?? 0;
       req = api.overviewHistory(hs6, shiftMonths(maxP, -back), maxP);
     }
@@ -267,6 +267,7 @@ export function OverviewPage() {
             </span>
             <div className="flex flex-wrap items-center rounded-sm border border-[#cbd5e1] bg-[#f8fafc] overflow-hidden divide-x divide-[#cbd5e1]">
               {([
+                ["1m", "1M", "1月"],
                 ["3m", "Quarter", "季度"],
                 ["6m", "Half Year", "半年"],
                 ["1y", "1Y", "1年"],

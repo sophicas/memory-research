@@ -135,6 +135,7 @@ export function IndustryPage() {
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <div className="flex items-center rounded-sm border border-[#c2cbd6] bg-white overflow-hidden">
             {([
+              ["1", "1M"],
               ["6", "6M"],
               ["12", "1Y"],
               ["24", "2Y"],

@@ -899,10 +899,52 @@ export function TradePage() {
         </Tabs.Content>
 
         <Tabs.Content value="matrix">
-          <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
-            <h2 className="font-editorial text-base text-[#051c2c] pb-2 mb-3 border-b border-[#edf0f4]">
-              {tr("Corridor Matrix Heatmap", "走廊矩阵热力图")}
-            </h2>
+          <div className="rounded-sm border border-[#dde2e8] bg-white p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#edf0f4]">
+              <h2 className="font-editorial text-base text-[#051c2c]">
+                {tr("Corridor Matrix Heatmap", "走廊矩阵热力图")}
+              </h2>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-[#486581] font-semibold mr-1">
+                  {tr("Country group:", "国家/地区分组：")}
+                </span>
+                {([
+                  { id: "auto", en: "Top (Auto)", zh: "默认前N", reps: "", parts: "" },
+                  { id: "eu_core", en: "EU Core", zh: "欧盟核心", reps: "DE,NL,FR,IT,IE,CZ", parts: "DE,NL,FR,IT,IE,CZ,ES,BE" },
+                  { id: "east_asia", en: "East Asia", zh: "东亚伙伴", reps: "", parts: "CN,TW,KR,JP,HK,SG" },
+                  { id: "asean", en: "ASEAN", zh: "东盟伙伴", reps: "", parts: "SG,MY,TH,VN,PH,ID" },
+                  { id: "central_eu", en: "Central Europe", zh: "中欧", reps: "CZ,PL,HU,SK,RO,AT,SI,BG", parts: "DE,NL,CN,KR,TW,US,FR,IT" },
+                  { id: "global", en: "Global Hubs", zh: "全球枢纽", reps: "DE,NL,FR,IT,CZ,PL,HU,IE", parts: "US,CN,TW,KR,JP,SG,MY,VN" },
+                ] as const).map((g) => {
+                  const curR = searchParams.get("matrix_reporters") ?? "";
+                  const curP = searchParams.get("matrix_partners") ?? "";
+                  const active = curR === g.reps && curP === g.parts;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        const next = new URLSearchParams(searchParams);
+                        if (g.reps) next.set("matrix_reporters", g.reps);
+                        else next.delete("matrix_reporters");
+                        if (g.parts) next.set("matrix_partners", g.parts);
+                        else next.delete("matrix_partners");
+                        next.set("page", "1");
+                        setSearchParams(next, { replace: true });
+                      }}
+                      className={`px-2.5 py-1 rounded-sm border font-medium transition-colors ${
+                        active
+                          ? "bg-[#102a43] text-white border-[#102a43]"
+                          : "bg-white text-[#334e68] border-[#cbd5e1] hover:bg-[#f1f5f9]"
+                      }`}
+                    >
+                      {chinese ? g.zh : g.en}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <EChartBox option={heatmapOption} height={420} />
           </div>
         </Tabs.Content>
