@@ -1,0 +1,94 @@
+source_id: macro_my_opendosm
+module: macro
+authority_tier: 2
+status: candidate
+schema_version: "1.0.0"
+expected_lag_days: 45
+
+publisher: "Department of Statistics Malaysia (DOSM)"
+dataset: "OpenDOSM Official Open API (IPI & E&E/Semiconductor Context)"
+url: "https://api.data.gov.my/data-catalogue"
+access_method: "REST API (JSON, keyless)"
+reporter_coverage: "Malaysia (MY)"
+partner_coverage: "N/A (macro/industrial production indices)"
+product_coverage: "Industrial Production Index (IPI), manufacturing & E&E/semiconductor assembly-test hub indicators"
+classification: "MSIC / OpenDOSM data catalogue IDs (e.g., ipi)"
+frequency: "monthly"
+historical_depth: "Multi-year (covers 2017+ for core indices)"
+revision_policy: "Revised monthly by DOSM"
+publication_lag: "~40–45 days after month-end"
+units: "Index points, YoY/MoM % changes"
+valuation: "Volume / production index"
+terms: "https://developer.data.gov.my/"
+commercial_use_rights: "Permitted under Malaysia Open Government Data terms (CC BY 4.0)"
+automated_access_rights: "Permitted via official OpenDOSM REST API (verified HTTP 200 on 2026-12-29)"
+local_retention_rights: "Permitted"
+redistribution_rights: "Permitted with attribution (external distribution restricted by project policy)"
+attribution_requirements: "Cite DOSM / OpenDOSM (data.gov.my)."
+authentication_requirements: "None required"
+api_key_requirements: "None"
+rate_limits: "UNVERIFIED — Apply polite request pacing and caching"
+contact: "https://developer.data.gov.my/static-api/opendosm"
+limitations: "Verify exact catalogue IDs for granular E&E/semiconductor sub-indices and external trade series before live ingestion."
+last_review_date: "2026-12-29"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Official Malaysia OpenDOSM Open API (https://developer.data.gov.my/static-api/opendosm). Verified HTTP 200 on 2026-12-29. Gate 1 status: candidate pending maintainer sign-off."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Confirm exact OpenDOSM dataset IDs for Malaysia E&E/semiconductor manufacturing and trade series."
+  reviewer: null
+  review_date: "2026-12-29"
+  approval_date: null
+  items:
+    one_off_manual_access:
+      status: permitted
+      note: "Public web access."
+    automated_access:
+      status: permitted
+      note: "Official keyless REST API (verified HTTP 200)."
+    commercial_internal_research:
+      status: permitted
+      note: "Permitted under OpenDOSM attribution terms."
+    local_storage:
+      status: permitted
+      note: "Local storage permitted."
+    retention_of_raw_files:
+      status: permitted
+      note: "Local retention permitted."
+    retention_of_derived_observations:
+      status: permitted
+      note: "Derived observations permitted with provenance."
+    reuse_in_internal_dashboard:
+      status: permitted
+      note: "Internal dashboard display permitted."
+    exported_reports:
+      status: permitted
+      note: "Exported briefings permitted with citation."
+    internal_distribution:
+      status: permitted
+      note: "Permitted with attribution."
+    external_distribution:
+      status: restricted
+      note: "Project policy prohibits external publication."
+    attribution:
+      status: permitted
+      note: "Cite DOSM / OpenDOSM."
+    caching:
+      status: permitted
+      note: "Local caching recommended."
+    backups:
+      status: permitted
+      note: "Local backups permitted."
+    revision_history:
+      status: permitted
+      note: "Vintage tracking permitted."
+    api_use:
+      status: permitted
+      note: "Official api.data.gov.my endpoint."
+    rate_limit_compliance:
+      status: unresolved
+      note: "Apply conservative client-side pacing."

@@ -1,0 +1,94 @@
+source_id: macro_nl_cbs
+module: macro
+authority_tier: 2
+status: candidate
+schema_version: "1.0.0"
+expected_lag_days: 60
+
+publisher: "Statistics Netherlands (CBS)"
+dataset: "CBS StatLine Open Data OData API"
+url: "https://opendata.cbs.nl/ODataCatalog/Tables"
+access_method: "REST API (OData JSON, keyless)"
+reporter_coverage: "Netherlands (NL)"
+partner_coverage: "Global trading partners (table-dependent)"
+product_coverage: "International trade & re-export hub verification (Rotterdam effect vs Eurostat NL) and semiconductor equipment context"
+classification: "CBS StatLine table IDs / SITC / CN"
+frequency: "monthly / quarterly"
+historical_depth: "Multi-decade (covers 2017+ for trade & industry tables)"
+revision_policy: "Revised per CBS publication calendar"
+publication_lag: "~45–60 days after month-end"
+units: "EUR / index points (table-dependent)"
+valuation: "Official national statistics (EUR, re-export separated in specific tables)"
+terms: "https://www.cbs.nl/en-gb/our-services/open-data/statline-as-open-data"
+commercial_use_rights: "Permitted under CC BY 4.0"
+automated_access_rights: "Permitted via official CBS OData API (verified HTTP 200 on 2026-12-29)"
+local_retention_rights: "Permitted"
+redistribution_rights: "Permitted with attribution (external distribution restricted by project policy)"
+attribution_requirements: "Cite Statistics Netherlands (CBS StatLine)."
+authentication_requirements: "None required"
+api_key_requirements: "None"
+rate_limits: "UNVERIFIED — Apply polite request pacing and caching"
+contact: "https://opendata.cbs.nl/portal.html?_catalog=CBS&_la=en"
+limitations: "Specific StatLine table IDs for re-exports and semiconductor equipment must be selected before automated pulls."
+last_review_date: "2026-12-29"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Official CBS StatLine Open Data OData API. Verified HTTP 200 on 2026-12-29. Gate 1 status: candidate pending maintainer sign-off."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Select exact CBS StatLine table IDs for NL re-export shares and HS/SITC electronics trade."
+  reviewer: null
+  review_date: "2026-12-29"
+  approval_date: null
+  items:
+    one_off_manual_access:
+      status: permitted
+      note: "Public web access."
+    automated_access:
+      status: permitted
+      note: "Official keyless OData API (verified HTTP 200)."
+    commercial_internal_research:
+      status: permitted
+      note: "Permitted under CC BY 4.0."
+    local_storage:
+      status: permitted
+      note: "Local storage permitted."
+    retention_of_raw_files:
+      status: permitted
+      note: "Local retention permitted."
+    retention_of_derived_observations:
+      status: permitted
+      note: "Derived observations permitted with provenance."
+    reuse_in_internal_dashboard:
+      status: permitted
+      note: "Internal dashboard display permitted."
+    exported_reports:
+      status: permitted
+      note: "Exported briefings permitted with citation."
+    internal_distribution:
+      status: permitted
+      note: "Permitted with attribution."
+    external_distribution:
+      status: restricted
+      note: "Project policy prohibits external publication."
+    attribution:
+      status: permitted
+      note: "Cite Statistics Netherlands (CBS)."
+    caching:
+      status: permitted
+      note: "Local caching recommended."
+    backups:
+      status: permitted
+      note: "Local backups permitted."
+    revision_history:
+      status: permitted
+      note: "Vintage tracking permitted."
+    api_use:
+      status: permitted
+      note: "Official opendata.cbs.nl OData endpoint."
+    rate_limit_compliance:
+      status: unresolved
+      note: "Apply conservative client-side pacing."

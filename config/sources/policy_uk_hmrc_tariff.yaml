@@ -1,0 +1,94 @@
+source_id: policy_uk_hmrc_tariff
+module: policy
+authority_tier: 2
+status: candidate
+schema_version: "1.0.0"
+expected_lag_days: 7
+
+publisher: "HM Revenue & Customs (UK HMRC)"
+dataset: "UK Integrated Online Tariff API (v2)"
+url: "https://www.trade-tariff.service.gov.uk/api/v2/"
+access_method: "REST API (JSON, keyless)"
+reporter_coverage: "United Kingdom (GB / XI)"
+partner_coverage: "Global tariff schedules & trade measures"
+product_coverage: "Commodity code taxonomy (HS 8542 / 854232 subheadings), duty rates, import/export control measures"
+classification: "UK Global Tariff / CN / HS10"
+frequency: "daily / event-driven"
+historical_depth: "Point-in-time & recent historical tariff measures"
+revision_policy: "Updated when UK tariff schedules or measures change"
+publication_lag: "Real-time on statutory change"
+units: "Commodity metadata, ad valorem % duty rates, regulatory measure notes"
+valuation: "N/A (tariff & commodity classification reference)"
+terms: "https://hub.trade-tariff.service.gov.uk/"
+commercial_use_rights: "Permitted under Open Government Licence v3.0"
+automated_access_rights: "Permitted via official keyless REST API (verified HTTP 200 on 2026-12-29 for heading 8542)"
+local_retention_rights: "Permitted"
+redistribution_rights: "Permitted with OGL attribution (external distribution restricted by project policy)"
+attribution_requirements: "Contains public sector information licensed under the Open Government Licence v3.0."
+authentication_requirements: "None required"
+api_key_requirements: "None"
+rate_limits: "UNVERIFIED — Apply polite request pacing and caching"
+contact: "https://www.api.gov.uk/hmrc/gov-uk-trade-tariff-api/"
+limitations: "Provides tariff/commodity metadata and control measures — not trade flow dollar volumes."
+last_review_date: "2026-12-29"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Official UK HMRC Trade Tariff API v2. Verified HTTP 200 for heading 8542 on 2026-12-29. Gate 1 status: candidate pending maintainer sign-off."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Confirm exact 854232 commodity subheading codes to monitor for DRAM/Flash/MCO tariff changes."
+  reviewer: null
+  review_date: "2026-12-29"
+  approval_date: null
+  items:
+    one_off_manual_access:
+      status: permitted
+      note: "Public web access."
+    automated_access:
+      status: permitted
+      note: "Official keyless REST API (verified HTTP 200)."
+    commercial_internal_research:
+      status: permitted
+      note: "Permitted under OGL v3.0."
+    local_storage:
+      status: permitted
+      note: "Local storage permitted."
+    retention_of_raw_files:
+      status: permitted
+      note: "Local retention permitted."
+    retention_of_derived_observations:
+      status: permitted
+      note: "Derived taxonomy/measure records permitted with provenance."
+    reuse_in_internal_dashboard:
+      status: permitted
+      note: "Internal dashboard display permitted."
+    exported_reports:
+      status: permitted
+      note: "Exported briefings permitted with citation."
+    internal_distribution:
+      status: permitted
+      note: "Permitted with OGL attribution."
+    external_distribution:
+      status: restricted
+      note: "Project policy prohibits external publication."
+    attribution:
+      status: permitted
+      note: "Cite UK HMRC Trade Tariff API (OGL v3.0)."
+    caching:
+      status: permitted
+      note: "Local caching recommended."
+    backups:
+      status: permitted
+      note: "Local backups permitted."
+    revision_history:
+      status: permitted
+      note: "Measure history tracking permitted."
+    api_use:
+      status: permitted
+      note: "Official trade-tariff.service.gov.uk/api/v2/ endpoint."
+    rate_limit_compliance:
+      status: unresolved
+      note: "Apply conservative client-side pacing."
