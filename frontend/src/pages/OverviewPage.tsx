@@ -55,34 +55,56 @@ export function OverviewPage() {
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [hs6, setHs6] = useState("");
-  const [period, setPeriod] = useState("");
-  const [chartRange, setChartRange] = useState<number>(0);
+  const [timeframe, setTimeframe] = useState<string>("all");
+  const [fromMonth, setFromMonth] = useState("");
+  const [toMonth, setToMonth] = useState("");
   const [availablePeriods, setAvailablePeriods] = useState<string[]>([]);
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const shiftMonths = (ym: string, delta: number): string => {
+    const [y, m] = ym.split("-").map(Number);
+    if (!y || !m) return ym;
+    const total = y * 12 + (m - 1) + delta;
+    const ny = Math.floor(total / 12);
+    const nm = (total % 12) + 1;
+    return `${ny}-${String(nm).padStart(2, "0")}`;
+  };
+
   useEffect(() => {
     let current = true;
-    api.overview(hs6, period)
+    const maxP = availablePeriods[availablePeriods.length - 1] ?? "2026-10";
+    let req: Promise<OverviewResponse>;
+    if (timeframe === "snapshot") {
+      req = api.overview(hs6, "");
+    } else if (timeframe === "custom") {
+      req = api.overviewHistory(hs6, fromMonth, toMonth);
+    } else if (timeframe === "all") {
+      req = api.overviewHistory(hs6, "", "");
+    } else {
+      const spanMap: Record<string, number> = { "3m": 2, "6m": 5, "1y": 11, "2y": 23, "3y": 35, "5y": 59 };
+      const back = spanMap[timeframe] ?? 0;
+      req = api.overviewHistory(hs6, shiftMonths(maxP, -back), maxP);
+    }
+    setError(null);
+    req
       .then(result => {
         if (!current) return;
         setData(result);
         if (result.available_periods && result.available_periods.length > 0) {
-          setAvailablePeriods(result.available_periods);
+          setAvailablePeriods(prev =>
+            result.available_periods!.length >= prev.length ? result.available_periods! : prev
+          );
         }
       })
-      .catch(err => { if (current) setError(err instanceof Error ? err.message : tr("Failed to load overview", "总览数据加载失败")); });
+      .catch(err => {
+        if (current) setError(err instanceof Error ? err.message : tr("Failed to load overview", "总览数据加载失败"));
+      });
     return () => { current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hs6, period]);
+  }, [hs6, timeframe, fromMonth, toMonth]);
 
-  const filteredTrend = useMemo(() => {
-    const pts = data?.monthly_trend ?? [];
-    if (chartRange > 0 && pts.length > chartRange) {
-      return pts.slice(-chartRange);
-    }
-    return pts;
-  }, [data, chartRange]);
+  const filteredTrend = useMemo(() => data?.monthly_trend ?? [], [data]);
 
   const trendOption = useMemo<echarts.EChartsOption>(() => {
     const pts = filteredTrend;
@@ -216,33 +238,66 @@ export function OverviewPage() {
               if (code!==hs6) {setData(null);setHs6(code);}
             }} className={`border rounded-sm px-3 py-2 ${hs6===code?"bg-[#102a43] text-white":"bg-white"}`}>{chinese ? zh : en}</button>)}
         </div>
-        {availablePeriods.length > 0 && (
-          <div className="flex items-center gap-2">
-            <label htmlFor="overview-period-select" className="font-semibold text-[#051c2c]">
-              {tr("Time period", "时间周期")}
-            </label>
-            <select
-              id="overview-period-select"
-              value={period}
-              onChange={(e) => {
-                const next = e.target.value;
-                if (next !== period) {
-                  setPeriod(next);
-                }
-              }}
-              className="border border-[#cbd5e1] rounded-sm bg-white px-2.5 py-1.5 text-xs text-[#051c2c] font-medium focus:outline-none focus:border-[#2251ff]"
-            >
-              <option value="">
-                {tr(`All months (${availablePeriods[0]} – ${availablePeriods[availablePeriods.length - 1]})`, `全部月份（${availablePeriods[0]} – ${availablePeriods[availablePeriods.length - 1]}）`)}
-              </option>
-              {[...availablePeriods].reverse().map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="text-[#051c2c]">{tr("Time frame", "时间范围")}</strong>
+          <div className="flex flex-wrap items-center rounded-sm border border-[#c2cbd6] bg-white overflow-hidden">
+            {([
+              ["3m", "Quarter", "季度"],
+              ["6m", "Half Year", "半年"],
+              ["1y", "1Y", "1年"],
+              ["2y", "2Y", "2年"],
+              ["3y", "3Y", "3年"],
+              ["5y", "5Y", "5年"],
+              ["all", "All (2017+)", "全部 (2017+)"],
+              ["snapshot", "Latest 4M (+SG/HK)", "近4月 (+新/港)"],
+            ] as const).map(([key, en, zh]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={timeframe === key}
+                onClick={() => {
+                  setTimeframe(key);
+                  setFromMonth("");
+                  setToMonth("");
+                }}
+                className={`px-2.5 py-1.5 font-medium transition-colors ${
+                  timeframe === key
+                    ? "bg-[#102a43] text-white"
+                    : "text-[#334e68] hover:bg-[#f1f5f9]"
+                }`}
+              >
+                {chinese ? zh : en}
+              </button>
+            ))}
           </div>
-        )}
+          <div className="flex items-center gap-1.5">
+            <input
+              type="month"
+              min={availablePeriods[0] ?? "2017-01"}
+              max={toMonth || (availablePeriods[availablePeriods.length - 1] ?? "2026-10")}
+              value={fromMonth}
+              aria-label={tr("From month", "起始月份")}
+              onChange={(e) => {
+                setFromMonth(e.target.value);
+                setTimeframe("custom");
+              }}
+              className="rounded-sm border border-[#c2cbd6] bg-white px-2 py-1 text-xs text-[#132a42]"
+            />
+            <span className="text-[#64748b]">–</span>
+            <input
+              type="month"
+              min={fromMonth || (availablePeriods[0] ?? "2017-01")}
+              max={availablePeriods[availablePeriods.length - 1] ?? "2026-10"}
+              value={toMonth}
+              aria-label={tr("To month", "结束月份")}
+              onChange={(e) => {
+                setToMonth(e.target.value);
+                setTimeframe("custom");
+              }}
+              className="rounded-sm border border-[#c2cbd6] bg-white px-2 py-1 text-xs text-[#132a42]"
+            />
+          </div>
+        </div>
       </div>
 
       {/* KPI Strip */}
@@ -333,35 +388,16 @@ export function OverviewPage() {
       {/* Monthly Trend + Corridors + Alerts */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 rounded-sm border border-[#dde2e8] bg-white p-5">
-          <div className="pb-3 mb-3 border-b border-[#edf0f4] flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h2 className="font-editorial text-base text-[#051c2c]">
-                {tr("Monthly Direct Trade Trajectory (USD)", "月度直接贸易走势（美元）")}
-              </h2>
-              <p className="text-[11px] text-[#64748b] mt-0.5">
-                {tr(
-                  "Exports, imports, and combined direct total (re-exports excluded)",
-                  "出口、进口及直接贸易合计（不含转口）"
-                )}
-              </p>
-            </div>
-            <div className="flex items-center gap-1 text-[11px]">
-              {([[0, "All", "全部"], [3, "3M", "近3月"], [2, "2M", "近2月"], [1, "1M", "当月"]] as const).map(([n, en, zh]) => (
-                <button
-                  key={n}
-                  type="button"
-                  aria-pressed={chartRange === n}
-                  onClick={() => setChartRange(n)}
-                  className={`px-2 py-1 rounded-sm border ${
-                    chartRange === n
-                      ? "bg-[#102a43] text-white border-[#102a43]"
-                      : "bg-white text-[#486581] border-[#cbd5e1] hover:bg-[#f1f5f9]"
-                  }`}
-                >
-                  {chinese ? zh : en}
-                </button>
-              ))}
-            </div>
+          <div className="pb-3 mb-3 border-b border-[#edf0f4]">
+            <h2 className="font-editorial text-base text-[#051c2c]">
+              {tr("Monthly Direct Trade Trajectory (USD)", "月度直接贸易走势（美元）")}
+            </h2>
+            <p className="text-[11px] text-[#64748b] mt-0.5">
+              {tr(
+                "Exports, imports, and combined direct total (re-exports excluded)",
+                "出口、进口及直接贸易合计（不含转口）"
+              )}
+            </p>
           </div>
           <EChartBox option={trendOption} height={260} />
         </div>
@@ -443,31 +479,12 @@ export function OverviewPage() {
       </div>
 
       {!!data.mass_values?.length && <section className="rounded-sm border border-[#dde2e8] bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 mb-2 border-b border-[#edf0f4]">
-          <div>
-            <h2 className="font-editorial text-base text-[#051c2c]">{tr("Trade unit values · USD/kg", "贸易单位价值 · 美元/公斤")}</h2>
-            <p className="text-[11px] text-[#64748b] mt-0.5">{tr(
-              "Value divided by reported weight (valid mass rows only).",
-              "申报货值除以有效重量。"
-            )}</p>
-          </div>
-          <div className="flex items-center gap-1 text-[11px]">
-            {([[0, "All", "全部"], [3, "3M", "近3月"], [2, "2M", "近2月"], [1, "1M", "当月"]] as const).map(([n, en, zh]) => (
-              <button
-                key={n}
-                type="button"
-                aria-pressed={chartRange === n}
-                onClick={() => setChartRange(n)}
-                className={`px-2 py-1 rounded-sm border ${
-                  chartRange === n
-                    ? "bg-[#102a43] text-white border-[#102a43]"
-                    : "bg-white text-[#486581] border-[#cbd5e1] hover:bg-[#f1f5f9]"
-                }`}
-              >
-                {chinese ? zh : en}
-              </button>
-            ))}
-          </div>
+        <div className="pb-2.5 mb-2 border-b border-[#edf0f4]">
+          <h2 className="font-editorial text-base text-[#051c2c]">{tr("Trade unit values · USD/kg", "贸易单位价值 · 美元/公斤")}</h2>
+          <p className="text-[11px] text-[#64748b] mt-0.5">{tr(
+            "Value divided by reported weight (valid mass rows only).",
+            "申报货值除以有效重量。"
+          )}</p>
         </div>
         <EChartBox height={290} option={{
           legend:{type:"scroll"}, tooltip:{trigger:"axis",confine:true}, grid:{left:70,right:22,bottom:35,top:54},

@@ -33,6 +33,14 @@ export const api = {
     const qs = sp.toString();
     return fetchJson<OverviewResponse>(`/api/overview${qs ? `?${qs}` : ""}`);
   },
+  overviewHistory: (hs6 = "", dateFrom = "", dateTo = "") => {
+    const sp = new URLSearchParams();
+    if (hs6) sp.set("hs6", hs6);
+    if (dateFrom) sp.set("date_from", dateFrom);
+    if (dateTo) sp.set("date_to", dateTo);
+    const qs = sp.toString();
+    return fetchJson<OverviewResponse>(`/api/overview/history${qs ? `?${qs}` : ""}`);
+  },
   trade: (params: URLSearchParams) => fetchJson<TradeResponse>(`/api/trade?${params.toString()}`),
   mirror: (params?: { discrepancy_only?: boolean; period?: string; search?: string; page?: number; page_size?: number }) => {
     const sp = new URLSearchParams();

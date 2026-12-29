@@ -1219,6 +1219,383 @@ def create_app(
         _overview_cache[cache_key] = result
         return result
 
+    _overview_history_cache: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+
+    @app.get("/api/overview/history")
+    def api_overview_history(
+        hs6: str = Query(default="", pattern="^(854232|852351|847330|core)?$"),
+        date_from: str = Query(default="", pattern=r"^(\d{4}-\d{2})?$"),
+        date_to: str = Query(default="", pattern=r"^(\d{4}-\d{2})?$"),
+    ) -> dict[str, Any]:
+        import duckdb
+
+        hist_dir = resolved_data / "history"
+        pointer = hist_dir / "active.txt"
+        if not pointer.is_file():
+            raise HTTPException(status_code=404, detail="No active history panel found.")
+        vintage = pointer.read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", vintage):
+            raise HTTPException(status_code=404, detail="Invalid active history pointer.")
+        panel_dir = hist_dir / vintage
+        files = sorted(str(p) for p in panel_dir.glob("panel_*.parquet"))
+        if not files:
+            raise HTTPException(status_code=404, detail="No history parquet files found.")
+
+        cache_key = (vintage, hs6, date_from, date_to)
+        cached = _overview_history_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        geo = catalog.load_geography()
+        entities = geo.get("entities") or []
+        bmap = geo.get("boundary_map") or []
+        adm0_by_ent: dict[str, str] = {}
+        for bm in bmap:
+            eid = str(bm.get("entity_id") or "").upper()
+            adm0 = str(bm.get("adm0_a3") or bm.get("iso_a3_eh") or "").upper()
+            if eid and adm0 and adm0 != "-99":
+                adm0_by_ent[eid] = adm0
+
+        iso2_map: dict[str, tuple[str, str, str, bool]] = {}
+        # Seed all ~242 countries from Natural Earth GeoJSON so every EU reporter
+        # and global partner maps cleanly to ADM0_A3 on the 3D globe & 2D map.
+        try:
+            import json as _json
+            geo_dir = Path("assets/geo")
+            gj_path = next(geo_dir.glob("*.geojson"), None)
+            if gj_path and gj_path.is_file():
+                gj = _json.loads(gj_path.read_text(encoding="utf-8"))
+                for feat in gj.get("features") or []:
+                    props = feat.get("properties") or {}
+                    a2 = str(props.get("ISO_A2_EH") or props.get("ISO_A2") or "").strip().upper()
+                    if not a2 or a2 == "-99" or len(a2) != 2:
+                        continue
+                    adm0 = str(props.get("ADM0_A3") or props.get("ISO_A3_EH") or props.get("ISO_A3") or "").strip().upper()
+                    if not adm0 or adm0 == "-99" or len(adm0) != 3:
+                        continue
+                    name = str(props.get("NAME_EN") or props.get("NAME") or adm0)
+                    iso2_map[a2] = (adm0, adm0, name, True)
+        except Exception:
+            pass
+        for ent in entities:
+            iso2 = str(ent.get("iso2") or "").upper()
+            eid = str(ent.get("entity_id") or "").upper()
+            iso3 = str(ent.get("iso3") or "").upper()
+            adm0 = adm0_by_ent.get(eid) or (iso3 if len(iso3) == 3 else eid if len(eid) == 3 else "")
+            name = str(ent.get("name_en") or eid or iso2)
+            mappable = bool(ent.get("mappable")) and bool(adm0) and len(adm0) == 3
+            if iso2:
+                iso2_map[iso2] = (eid or adm0, adm0, name, mappable)
+        # Ensure Eurostat ISO-2 quirks map cleanly
+        if "GR" not in iso2_map and "EL" in iso2_map:
+            iso2_map["GR"] = iso2_map["EL"]
+        if "GB" not in iso2_map and "UK" in iso2_map:
+            iso2_map["GB"] = iso2_map["UK"]
+        # Explicitly exclude special aggregate codes
+        for bad in ("EU", "EA", "QR", "QV", "QU", "QQ", "XC", "XL", "XS", "XW", "ZZ", "WW"):
+            iso2_map.pop(bad, None)
+
+        def _resolve_iso2(code: str) -> tuple[str, str, str, bool]:
+            c = str(code or "").strip().upper()
+            if c in ("EL", "GR"):
+                c = "GR"
+            if c in ("UK", "GB"):
+                c = "GB"
+            if c in iso2_map:
+                return iso2_map[c]
+            return (c, "", c, False)
+
+        con = duckdb.connect()
+        try:
+            avail_rows = con.execute(
+                "SELECT DISTINCT month FROM read_parquet(?) ORDER BY month", [files]
+            ).fetchall()
+            available_periods = [str(r[0]) for r in avail_rows if r[0]]
+
+            clauses: list[str] = ["usd IS NOT NULL"]
+            params: list[Any] = []
+            if hs6 == "core":
+                clauses.append("hs6 IN ('854232', '852351')")
+            elif hs6:
+                clauses.append("hs6 = ?")
+                params.append(hs6)
+            if date_from:
+                clauses.append("month >= ?")
+                params.append(date_from)
+            if date_to:
+                clauses.append("month <= ?")
+                params.append(date_to)
+            where_sql = " AND ".join(clauses)
+
+            trend_rows = con.execute(
+                f"""
+                SELECT month, flow, SUM(usd) AS total_usd
+                FROM read_parquet(?)
+                WHERE {where_sql}
+                GROUP BY month, flow
+                ORDER BY month
+                """,
+                [files, *params],
+            ).fetchall()
+
+            rep_rows = con.execute(
+                f"""
+                SELECT reporter, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt
+                FROM read_parquet(?)
+                WHERE {where_sql}
+                GROUP BY reporter, flow
+                """,
+                [files, *params],
+            ).fetchall()
+
+            part_rows = con.execute(
+                f"""
+                SELECT partner, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt
+                FROM read_parquet(?)
+                WHERE {where_sql}
+                GROUP BY partner, flow
+                """,
+                [files, *params],
+            ).fetchall()
+
+            corr_rows = con.execute(
+                f"""
+                SELECT reporter, partner, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt, COUNT(DISTINCT month) AS n_m
+                FROM read_parquet(?)
+                WHERE {where_sql}
+                GROUP BY reporter, partner, flow
+                ORDER BY total_usd DESC
+                LIMIT 2500
+                """,
+                [files, *params],
+            ).fetchall()
+
+            prod_rows = con.execute(
+                f"""
+                SELECT hs6, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt
+                FROM read_parquet(?)
+                WHERE {where_sql}
+                GROUP BY hs6, flow
+                """,
+                [files, *params],
+            ).fetchall()
+
+            mass_rows = con.execute(
+                f"""
+                SELECT hs6, flow, month, SUM(usd) AS total_usd, SUM(kg) AS total_kg
+                FROM read_parquet(?)
+                WHERE {where_sql} AND kg IS NOT NULL AND kg > 0
+                GROUP BY hs6, flow, month
+                ORDER BY month
+                """,
+                [files, *params],
+            ).fetchall()
+
+            total_obs = int(
+                con.execute(
+                    f"SELECT COUNT(*) FROM read_parquet(?) WHERE {where_sql}",
+                    [files, *params],
+                ).fetchone()[0]
+                or 0
+            )
+        finally:
+            con.close()
+
+        monthly_map: dict[str, dict[str, Any]] = {}
+        export_total = 0.0
+        import_total = 0.0
+        for m, flow, val in trend_rows:
+            mk = str(m)
+            entry = monthly_map.setdefault(mk, {"period_key": mk, "export_usd": 0.0, "import_usd": 0.0, "total_usd": 0.0})
+            v = float(val or 0.0)
+            if flow == "export":
+                entry["export_usd"] += v
+                export_total += v
+            elif flow == "import":
+                entry["import_usd"] += v
+                import_total += v
+            entry["total_usd"] += v
+
+        country_map: dict[str, dict[str, Any]] = {}
+        exp_by_rep: dict[str, float] = defaultdict(float)
+        rep_totals: dict[str, float] = defaultdict(float)
+        for rep, flow, val, cnt in rep_rows:
+            eid, adm0, name, mappable = _resolve_iso2(rep)
+            v = float(val or 0.0)
+            rep_totals[name] += v
+            if flow == "export":
+                exp_by_rep[eid] += v
+            if mappable:
+                cm = country_map.setdefault(adm0, {"adm0_a3": adm0, "name": name, "entity_id": eid, "export_usd": 0.0, "import_usd": 0.0, "total_usd": 0.0, "obs_count": 0})
+                if flow == "export":
+                    cm["export_usd"] += v
+                elif flow == "import":
+                    cm["import_usd"] += v
+                cm["total_usd"] += v
+                cm["obs_count"] += int(cnt or 0)
+
+        partner_map: dict[str, dict[str, Any]] = {}
+        part_totals: dict[str, float] = defaultdict(float)
+        non_mappable_rail: list[dict[str, Any]] = []
+        for part, flow, val, cnt in part_rows:
+            eid, adm0, name, mappable = _resolve_iso2(part)
+            v = float(val or 0.0)
+            part_totals[name] += v
+            if mappable:
+                pm = partner_map.setdefault(adm0, {"adm0_a3": adm0, "name": name, "entity_id": eid, "export_usd": 0.0, "import_usd": 0.0, "total_usd": 0.0, "obs_count": 0})
+                if flow == "export":
+                    pm["export_usd"] += v
+                elif flow == "import":
+                    pm["import_usd"] += v
+                pm["total_usd"] += v
+                pm["obs_count"] += int(cnt or 0)
+            elif len(non_mappable_rail) < 25 and v > 0:
+                non_mappable_rail.append({
+                    "reporter": "EU-27",
+                    "partner": str(part),
+                    "partner_name": name,
+                    "flow_code": str(flow),
+                    "value_usd": round(v, 2),
+                    "obs_count": int(cnt or 0),
+                })
+
+        corridors: list[dict[str, Any]] = []
+        for rep, part, flow, val, cnt, n_m in corr_rows:
+            r_eid, _, _, r_ok = _resolve_iso2(rep)
+            p_eid, _, _, p_ok = _resolve_iso2(part)
+            if not (r_ok and p_ok) or r_eid == p_eid:
+                continue
+            corridors.append({
+                "reporter": r_eid,
+                "partner": p_eid,
+                "flow_code": str(flow),
+                "value_usd": round(float(val or 0.0), 2),
+                "obs_count": int(cnt or 0),
+                "periods": [f"{int(n_m or 0)}m"] * int(n_m or 0),
+            })
+
+        # Exporter HHI
+        exp_sum = sum(v for v in exp_by_rep.values() if v > 0)
+        hhi_val = round(sum((100.0 * v / exp_sum) ** 2 for v in exp_by_rep.values() if v > 0)) if exp_sum > 0 else None
+
+        _PRODUCT_LABELS = {
+            "854232": "Memory ICs (DRAM / NAND / HBM)",
+            "852351": "Solid-State / Flash Storage (SSD)",
+            "847330": "Computer Parts incl. Memory Modules",
+        }
+        prod_agg: dict[str, dict[str, Any]] = {}
+        for code, flow, val, cnt in prod_rows:
+            v = float(val or 0.0)
+            pe = prod_agg.setdefault(str(code), {"hs6": str(code), "label": _PRODUCT_LABELS.get(str(code), f"HS {code}"), "export_usd": 0.0, "import_usd": 0.0, "total_usd": 0.0, "obs_count": 0})
+            if flow == "export":
+                pe["export_usd"] += v
+            elif flow == "import":
+                pe["import_usd"] += v
+            pe["total_usd"] += v
+            pe["obs_count"] += int(cnt or 0)
+        prod_grand = sum(x["total_usd"] for x in prod_agg.values()) or 1.0
+        product_breakdown = [
+            {
+                **p,
+                "export_usd": round(p["export_usd"], 2),
+                "import_usd": round(p["import_usd"], 2),
+                "total_usd": round(p["total_usd"], 2),
+                "share_pct": round(100.0 * p["total_usd"] / prod_grand, 1),
+            }
+            for p in sorted(prod_agg.values(), key=lambda x: x["total_usd"], reverse=True)
+        ]
+
+        mass_values = [
+            {
+                "hs6": str(code),
+                "flow": str(flow),
+                "period": str(m),
+                "usd_per_kg": round(float(usd) / float(kg), 2),
+            }
+            for code, flow, m, usd, kg in mass_rows
+            if kg and float(kg) > 0
+        ]
+
+        sorted_months = sorted(monthly_map.keys())
+        bundle = snapshot_reader.load_active()
+        result: dict[str, Any] = {
+            "snapshot_meta": {
+                **bundle.banner_meta(),
+                "snapshot_id": f"history:{vintage}",
+            },
+            "available_periods": available_periods,
+            "selected_period": f"{date_from}..{date_to}" if (date_from or date_to) else "all",
+            "kpis": {
+                "total_trade_usd": round(export_total + import_total, 2),
+                "gross_total_label": "Gross reported values, both sides",
+                "export_usd": round(export_total, 2),
+                "import_usd": round(import_total, 2),
+                "net_balance_usd": None,
+                "net_balance_reason": "Mirror != balance",
+                "active_reporters": len(rep_totals),
+                "period_count": len(sorted_months),
+                "latest_period": sorted_months[-1] if sorted_months else None,
+                "observation_count": total_obs,
+                "observed_status_count": total_obs,
+                "observed_status_pct": 100.0 if total_obs else None,
+                "usd_coverage_count": total_obs,
+                "usd_coverage_pct": 100.0 if total_obs else None,
+                "hhi": hhi_val,
+                "hhi_population": "exporter_reporters_disjoint",
+                "hhi_entity_count": len(exp_by_rep),
+                "hhi_classification": (
+                    "highly_concentrated" if (hhi_val or 0) >= 2500
+                    else "moderately_concentrated" if (hhi_val or 0) >= 1500
+                    else "unconcentrated" if hhi_val is not None
+                    else "unavailable"
+                ),
+                "top3_share_pct": None,
+                "mirror_pairs_count": 0,
+                "mirror_valid_count": 0,
+                "mirror_incompatible_count": 0,
+                "mirror_unmatched_count": 0,
+                "mirror_eligible_trigger_count": 0,
+                "mirror_triggers_count": 0,
+                "mirror_trigger_threshold_pct": 10.0,
+                "validation_issues_count": 0,
+                "quarantine_count": 0,
+                "stale_sources_count": 0,
+            },
+            "monthly_trend": [
+                {
+                    "period_key": mk,
+                    "export_usd": round(monthly_map[mk]["export_usd"], 2),
+                    "import_usd": round(monthly_map[mk]["import_usd"], 2),
+                    "total_usd": round(monthly_map[mk]["total_usd"], 2),
+                }
+                for mk in sorted_months
+            ],
+            "top_reporters": [
+                {"name": n, "value_usd": round(v, 2)}
+                for n, v in sorted(rep_totals.items(), key=lambda x: x[1], reverse=True)[:15]
+            ],
+            "top_partners": [
+                {"name": n, "value_usd": round(v, 2)}
+                for n, v in sorted(part_totals.items(), key=lambda x: x[1], reverse=True)[:15]
+            ],
+            "top_corridors": corridors[:120],
+            "all_corridors": corridors,
+            "product_breakdown": product_breakdown,
+            "mass_values": mass_values,
+            "country_map_values": sorted(country_map.values(), key=lambda x: x["total_usd"], reverse=True),
+            "partner_map_values": sorted(partner_map.values(), key=lambda x: x["total_usd"], reverse=True),
+            "map_join_spec": {"primary_key": "ADM0_A3", "fallback_key": "ISO_A3_EH", "forbidden_key": "ISO_A2"},
+            "non_mappable_rail": non_mappable_rail,
+            "status_counts": {"observed": total_obs},
+            "alerts": [],
+            "deferred_modules": [],
+        }
+
+        if len(_overview_history_cache) > 32:
+            _overview_history_cache.clear()
+        _overview_history_cache[cache_key] = result
+        return result
+
     _trade_facets_cache: dict[str | None, dict[str, list[str]]] = {}
     _trade_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
 
