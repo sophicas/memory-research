@@ -414,16 +414,25 @@ export function OverviewPage() {
       {/* Monthly Trend + Corridors + Alerts */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 rounded-sm border border-[#dde2e8] bg-white p-5">
-          <div className="pb-3 mb-3 border-b border-[#edf0f4]">
-            <h2 className="font-editorial text-base text-[#051c2c]">
-              {tr("Monthly Direct Trade Trajectory (USD)", "月度直接贸易走势（美元）")}
-            </h2>
-            <p className="text-[11px] text-[#64748b] mt-0.5">
-              {tr(
-                "Exports, imports, and combined direct total (re-exports excluded)",
-                "出口、进口及直接贸易合计（不含转口）"
-              )}
-            </p>
+          <div className="pb-3 mb-3 border-b border-[#edf0f4] flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="font-editorial text-base text-[#051c2c]">
+                {tr("Monthly Direct Trade Trajectory (USD)", "月度直接贸易走势（美元）")}
+              </h2>
+              <p className="text-[11px] text-[#64748b] mt-0.5">
+                {tr(
+                  "Exports, imports, and combined direct total (re-exports excluded)",
+                  "出口、进口及直接贸易合计（不含转口）"
+                )}
+              </p>
+            </div>
+            {filteredTrend.length > 0 && (
+              <span className="code-mono text-[11px] font-medium text-[#334e68] bg-[#f1f5f9] border border-[#dde2e8] rounded-sm px-2 py-0.5">
+                {filteredTrend[0].period_key === filteredTrend[filteredTrend.length - 1].period_key
+                  ? filteredTrend[0].period_key
+                  : `${filteredTrend[0].period_key} → ${filteredTrend[filteredTrend.length - 1].period_key}`}
+              </span>
+            )}
           </div>
           <EChartBox option={trendOption} height={260} />
         </div>
@@ -505,12 +514,21 @@ export function OverviewPage() {
       </div>
 
       {!!data.mass_values?.length && <section className="rounded-sm border border-[#dde2e8] bg-white p-5">
-        <div className="pb-2.5 mb-2 border-b border-[#edf0f4]">
-          <h2 className="font-editorial text-base text-[#051c2c]">{tr("Trade unit values · USD/kg", "贸易单位价值 · 美元/公斤")}</h2>
-          <p className="text-[11px] text-[#64748b] mt-0.5">{tr(
-            "Value divided by reported weight (valid mass rows only).",
-            "申报货值除以有效重量。"
-          )}</p>
+        <div className="pb-2.5 mb-2 border-b border-[#edf0f4] flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h2 className="font-editorial text-base text-[#051c2c]">{tr("Trade unit values · USD/kg", "贸易单位价值 · 美元/公斤")}</h2>
+            <p className="text-[11px] text-[#64748b] mt-0.5">{tr(
+              "Value divided by reported weight (valid mass rows only).",
+              "申报货值除以有效重量。"
+            )}</p>
+          </div>
+          {filteredTrend.length > 0 && (
+            <span className="code-mono text-[11px] font-medium text-[#334e68] bg-[#f1f5f9] border border-[#dde2e8] rounded-sm px-2 py-0.5">
+              {filteredTrend[0].period_key === filteredTrend[filteredTrend.length - 1].period_key
+                ? filteredTrend[0].period_key
+                : `${filteredTrend[0].period_key} → ${filteredTrend[filteredTrend.length - 1].period_key}`}
+            </span>
+          )}
         </div>
         <EChartBox height={290} option={{
           legend:{type:"scroll"}, tooltip:{trigger:"axis",confine:true}, grid:{left:70,right:22,bottom:35,top:54},

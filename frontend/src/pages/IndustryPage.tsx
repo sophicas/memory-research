@@ -257,10 +257,17 @@ export function IndustryPage() {
                 </div>
               </div>
               {pMin != null && pMax != null && pAvg != null && (
-                <div className="mt-2 flex items-center gap-4 text-[10px] text-[#486581] tabular-nums">
-                  <span>{tr("Low", "最低")}: <strong className="text-[#051c2c]">{pMin.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong></span>
-                  <span>{tr("Avg", "均值")}: <strong className="text-[#051c2c]">{pAvg.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong></span>
-                  <span>{tr("High", "最高")}: <strong className="text-[#051c2c]">{pMax.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong></span>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#486581] tabular-nums">
+                  <div className="flex items-center gap-4">
+                    <span>{tr("Low", "最低")}: <strong className="text-[#051c2c]">{pMin.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong></span>
+                    <span>{tr("Avg", "均值")}: <strong className="text-[#051c2c]">{pAvg.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong></span>
+                    <span>{tr("High", "最高")}: <strong className="text-[#051c2c]">{pMax.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong></span>
+                  </div>
+                  {pts.length > 0 && (
+                    <span className="code-mono font-medium text-[#334e68] bg-[#f1f5f9] border border-[#dde2e8] rounded-sm px-1.5 py-0.5">
+                      {pts[0][0] === pts[pts.length - 1][0] ? pts[0][0] : `${pts[0][0]} → ${pts[pts.length - 1][0]}`}
+                    </span>
+                  )}
                 </div>
               )}
               <EChartBox

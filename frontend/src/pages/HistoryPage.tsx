@@ -262,8 +262,12 @@ export function HistoryPage() {
             <h2 className="font-editorial text-base text-[#051c2c]">
               {tr("Monthly Reported Value (USD)", "月度申报金额 (USD)")}
             </h2>
-            <span className="text-[11px] text-[#52606d] code-mono">
-              {data?.scope?.first_month ?? "2017-01"} → {data?.scope?.last_month ?? "2026-10"}
+            <span className="code-mono text-[11px] font-medium text-[#334e68] bg-[#f1f5f9] border border-[#dde2e8] rounded-sm px-2 py-0.5">
+              {filteredSeries.length > 0
+                ? filteredSeries[0][0] === filteredSeries[filteredSeries.length - 1][0]
+                  ? filteredSeries[0][0]
+                  : `${filteredSeries[0][0]} → ${filteredSeries[filteredSeries.length - 1][0]}`
+                : `${data?.scope?.first_month ?? "2017-01"} → ${data?.scope?.last_month ?? "2026-10"}`}
             </span>
           </div>
           <EChartBox option={chart} height={310} />
