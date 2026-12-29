@@ -216,6 +216,37 @@ export function Globe3D({
 
   const features = useMemo(() => parseGeoFeatures(geoJson), [geoJson]);
 
+  const featureCache = useMemo(
+    () =>
+      features.map((f) => ({
+        code: f.code,
+        name: f.name,
+        centroidVec: lonLatToVec3(f.centroid[0], f.centroid[1]),
+        vecRings: f.rings.map((ring) => ring.map(([lon, lat]) => lonLatToVec3(lon, lat))),
+      })),
+    [features]
+  );
+
+  const arcCache = useMemo(() => {
+    const steps = 24;
+    return flows.map((fl) => {
+      const a = lonLatToVec3(fl.fromCoord[0], fl.fromCoord[1]);
+      const b = lonLatToVec3(fl.toCoord[0], fl.toCoord[1]);
+      const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+      const dist = Math.acos(dot);
+      const peakAlt = 1.0 + Math.min(0.42, dist * 0.24);
+      const pts: Vec3[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const sv = slerpVec3(a, b, t);
+        const len = Math.hypot(sv[0], sv[1], sv[2]) || 1;
+        const lift = 1.0 + Math.sin(Math.PI * t) * (peakAlt - 1.0);
+        pts.push([(sv[0] / len) * lift, (sv[1] / len) * lift, (sv[2] / len) * lift]);
+      }
+      return { fl, pts, steps };
+    });
+  }, [flows]);
+
   const valueByCode = useMemo(() => {
     const m = new Map<string, GlobeCountryValue>();
     for (const v of activeValues) m.set(v.adm0_a3.toUpperCase(), v);
@@ -312,8 +343,18 @@ export function Globe3D({
     if (!ctx) return;
 
     let rafId = 0;
+    let lastDrawTs = 0;
 
     const draw = (now: number) => {
+      const moving =
+        dragRef.current.active ||
+        Math.abs(velRef.current[0]) > 0.005 ||
+        Math.abs(velRef.current[1]) > 0.005;
+      if (!moving && now - lastDrawTs < 33) {
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
+      lastDrawTs = now;
 
       const rect = wrapper.getBoundingClientRect();
       const width = Math.max(300, rect.width);
@@ -407,10 +448,30 @@ export function Globe3D({
         ctx.stroke();
       }
 
-      // Draw countries (clipped neatly to front hemisphere)
-      for (const feat of features) {
+      // Precompute rotation trig ONCE per frame
+      const rLon = rotRef.current[0] * DEG2RAD;
+      const rLat = rotRef.current[1] * DEG2RAD;
+      const cosY = Math.cos(rLon);
+      const sinY = Math.sin(rLon);
+      const cosX = Math.cos(rLat);
+      const sinX = Math.sin(rLat);
+      const rotFast = (v: Vec3): [number, number, number] => {
+        const x1 = v[0] * cosY + v[2] * sinY;
+        const z1 = -v[0] * sinY + v[2] * cosY;
+        const y2 = v[1] * cosX - z1 * sinX;
+        const z2 = v[1] * sinX + z1 * cosX;
+        return [cx + x1 * radius, cy - y2 * radius, z2];
+      };
+
+      // Draw countries using cached unit-sphere vectors + sub-pixel vertex decimation
+      for (let ci = 0; ci < featureCache.length; ci++) {
+        const feat = featureCache[ci];
+        const cZ1 = -feat.centroidVec[0] * sinY + feat.centroidVec[2] * cosY;
+        const cZ2 = feat.centroidVec[1] * sinX + cZ1 * cosX;
+        if (cZ2 < -0.55) continue;
+
         const val = valueByCode.get(feat.code);
-        const isSelected = selectedCode?.toUpperCase() === feat.code;
+        const isSelected = selected.includes(feat.code);
         const isHovered = hoverRef.current?.code === feat.code;
 
         let fill = "#23405d";
@@ -427,22 +488,32 @@ export function Globe3D({
           : isHovered
           ? "#dbeafe"
           : "rgba(5, 28, 44, 0.55)";
-        ctx.lineWidth = isSelected ? 1.4 : 0.6;
+        ctx.lineWidth = isSelected ? 1.4 : 0.55;
 
-        for (const ring of feat.rings) {
-          // Quick centroid visibility skip
+        for (let ri = 0; ri < feat.vecRings.length; ri++) {
+          const ring = feat.vecRings[ri];
           ctx.beginPath();
           let anyFront = false;
           let started = false;
+          let lastPx = 0;
+          let lastPy = 0;
           for (let i = 0; i < ring.length; i++) {
-            const [px, py, pz] = projectPoint(ring[i][0], ring[i][1], cx, cy, radius);
+            const [px, py, pz] = rotFast(ring[i]);
             if (pz >= -0.05) {
               anyFront = true;
               if (!started) {
                 ctx.moveTo(px, py);
+                lastPx = px;
+                lastPy = py;
                 started = true;
               } else {
-                ctx.lineTo(px, py);
+                const ddx = px - lastPx;
+                const ddy = py - lastPy;
+                if (ddx * ddx + ddy * ddy >= 0.9 || i === ring.length - 1) {
+                  ctx.lineTo(px, py);
+                  lastPx = px;
+                  lastPy = py;
+                }
               }
             } else {
               started = false;
@@ -464,78 +535,75 @@ export function Globe3D({
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      // Elevated 3D great-circle flow arcs
-      if (showFlowLines && flows.length > 0) {
-        const selUpper = selectedCode?.toUpperCase() ?? null;
-        const tPulseBase = (now / 1000) * 0.42;
+      // Elevated 3D great-circle flow arcs (precomputed Vec3 + calm slow pulse)
+      if (showFlowLines && arcCache.length > 0) {
+        const selUpper = selected.length > 0 ? selected[0] : null;
+        // ~11 seconds per arc traversal (calm, dignified pace)
+        const tPulseBase = (now / 1000) * 0.09;
+        ctx.lineCap = "round";
 
-        // Sort so selected arcs draw on top cleanly
-        const visibleFlows = flows;
-
-        for (let fi = 0; fi < visibleFlows.length; fi++) {
-          const fl = visibleFlows[fi];
-          const a = lonLatToVec3(fl.fromCoord[0], fl.fromCoord[1]);
-          const b = lonLatToVec3(fl.toCoord[0], fl.toCoord[1]);
-          const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
-          const dist = Math.acos(dot); // radians
-          const peakAlt = 1.0 + Math.min(0.42, dist * 0.24);
-          const steps = 40;
-
+        for (let fi = 0; fi < arcCache.length; fi++) {
+          const { fl, pts: rawPts, steps } = arcCache[fi];
           const rel = relativeFlow(fl, selected);
           const isExp = rel === "export";
           const isInt = rel === "internal";
           const isFocused = focus ? fl.id === focus.id : false;
           const ratio = fl.valueUsd / maxFlow;
-          const lineW = (isFocused ? 2.8 : selUpper ? 1.65 : 1.0) + ratio * (isFocused ? 2.6 : 2.2);
-          const rgb = isInt ? "251, 191, 36" : isExp ? "45, 212, 191" : "96, 165, 250"; // teal / cobalt / amber
+          const lineW = (isFocused ? 2.6 : selUpper ? 1.55 : 0.95) + ratio * (isFocused ? 2.4 : 2.0);
+          const rgb = isInt ? "251, 191, 36" : isExp ? "45, 212, 191" : "96, 165, 250";
+          const baseAlpha = focus ? (isFocused ? 0.92 : 0.14) : 0.22 + ratio * 0.56;
 
-          const pts: Array<[number, number, number]> = [];
-          for (let s = 0; s <= steps; s++) {
-            const t = s / steps;
-            const sv = slerpVec3(a, b, t);
-            const len = Math.hypot(sv[0], sv[1], sv[2]) || 1;
-            const lift = 1.0 + Math.sin(Math.PI * t) * (peakAlt - 1.0);
-            const rv = rotateVec3([sv[0] / len, sv[1] / len, sv[2] / len], rotRef.current[0], rotRef.current[1]);
-            pts.push([cx + rv[0] * radius * lift, cy - rv[1] * radius * lift, rv[2]]);
+          const pts: Array<[number, number, number]> = new Array(steps + 1);
+          for (let i = 0; i <= steps; i++) {
+            pts[i] = rotFast(rawPts[i]);
           }
 
-          // Draw arc segments fading smoothly behind horizon
-          ctx.lineCap = "round";
-          for (let s = 0; s < steps; s++) {
-            const p0 = pts[s];
-            const p1 = pts[s + 1];
-            const zAvg = (p0[2] + p1[2]) / 2;
-            if (zAvg < -0.18) continue;
-            const frontFade = Math.max(0.08, Math.min(1, (zAvg + 0.18) / 0.55));
-            const baseAlpha = focus ? (isFocused ? 0.92 : 0.14) : 0.24 + ratio * 0.58;
-            const alpha = baseAlpha * frontFade;
-
-            ctx.beginPath();
-            ctx.moveTo(p0[0], p0[1]);
-            ctx.lineTo(p1[0], p1[1]);
-            ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
-            ctx.lineWidth = lineW * (0.75 + frontFade * 0.3);
-            ctx.stroke();
+          ctx.beginPath();
+          let started = false;
+          for (let i = 0; i <= steps; i++) {
+            const pt = pts[i];
+            if (pt[2] >= -0.12) {
+              if (!started) {
+                ctx.moveTo(pt[0], pt[1]);
+                started = true;
+              } else {
+                ctx.lineTo(pt[0], pt[1]);
+              }
+            } else {
+              started = false;
+            }
           }
+          ctx.strokeStyle = `rgba(${rgb}, ${baseAlpha.toFixed(3)})`;
+          ctx.lineWidth = lineW;
+          ctx.stroke();
 
-          // Animated luminous trade pulse traveling along the arc
-          const ptIdx = Math.floor(((tPulseBase + fi * 0.17) % 1) * steps);
-          const pulse = pts[ptIdx];
-          if (pulse && pulse[2] > -0.05) {
+          // Smoothly interpolated slow trade pulse traveling along the arc
+          const phase = (tPulseBase + fi * 0.17) % 1;
+          const fIdx = phase * steps;
+          const i0 = Math.floor(fIdx);
+          const i1 = Math.min(steps, i0 + 1);
+          const frac = fIdx - i0;
+          const p0 = pts[i0];
+          const p1 = pts[i1];
+          const pz = p0[2] + (p1[2] - p0[2]) * frac;
+          if (pz > -0.05) {
+            const px = p0[0] + (p1[0] - p0[0]) * frac;
+            const py = p0[1] + (p1[1] - p0[1]) * frac;
             ctx.beginPath();
-            ctx.arc(pulse[0], pulse[1], 2.6 + ratio * 1.4, 0, Math.PI * 2);
+            ctx.arc(px, py, 2.4 + ratio * 1.2, 0, Math.PI * 2);
             ctx.fillStyle = isInt ? "#fde68a" : isExp ? "#99f6e4" : "#bfdbfe";
             ctx.fill();
             ctx.beginPath();
-            ctx.arc(pulse[0], pulse[1], 5.2 + ratio * 1.8, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(${rgb}, 0.28)`;
+            ctx.arc(px, py, 4.8 + ratio * 1.5, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${rgb}, 0.25)`;
             ctx.fill();
           }
         }
 
         // Hub endpoint dots
         const hubSeen = new Set<string>();
-        for (const fl of visibleFlows) {
+        for (let fi = 0; fi < arcCache.length; fi++) {
+          const { fl } = arcCache[fi];
           for (const [code, coord] of [
             [fl.fromCode, fl.fromCoord] as const,
             [fl.toCode, fl.toCoord] as const,
@@ -546,7 +614,7 @@ export function Globe3D({
             if (pz < 0) continue;
             const isSel = selected.includes(code);
             ctx.beginPath();
-            ctx.arc(px, py, isSel ? 5.2 : 3.2, 0, Math.PI * 2);
+            ctx.arc(px, py, isSel ? 5.2 : 3.0, 0, Math.PI * 2);
             ctx.fillStyle = isSel ? "#ffffff" : "#e2e8f0";
             ctx.fill();
             ctx.strokeStyle = isSel ? "#2251ff" : "#051c2c";
@@ -573,7 +641,7 @@ export function Globe3D({
 
     rafId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(rafId);
-  }, [features, valueByCode, maxVal, maxFlow, flows, selectedKey, focus?.id, showFlowLines]);
+  }, [featureCache, arcCache, valueByCode, maxVal, maxFlow, selectedKey, focus?.id, showFlowLines]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);

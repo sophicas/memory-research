@@ -234,7 +234,6 @@ export function WorldMap({
   const [viewMode, setViewMode] = useState<"globe" | "map" | "table">("globe");
   const [showFlowLines, setShowFlowLines] = useState(true);
   const [direction, setDirection] = useState("both");
-  const [limit, setLimit] = useState(120);
   const [routeId, setRouteId] = useState("");
   const [resetToken, setResetToken] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
@@ -459,9 +458,7 @@ export function WorldMap({
     }
     return [...codes.entries()].sort((a,b) => a[1].localeCompare(b[1]));
   }, [allGlobeFlows]);
-  const displayedGlobeFlows = useMemo(() =>
-    selectedCode ? ranked : ranked.slice(0, limit),
-    [ranked, limit, selectedCode]);
+  const displayedGlobeFlows = ranked;
   const focus = displayedGlobeFlows.find(a => a.id === routeId);
   const pickRoute = useCallback((id: string) => {
     setRouteId(current => current === id ? "" : id);
@@ -542,7 +539,7 @@ export function WorldMap({
           zlevel: 2,
           effect: {
             show: true,
-            period: 6.0,
+            period: 16.0,
             trailLength: 0.25,
             color: "#14b8a6",
             symbol: "arrow",
@@ -559,7 +556,7 @@ export function WorldMap({
           zlevel: 2,
           effect: {
             show: true,
-            period: 6.0,
+            period: 16.0,
             trailLength: 0.25,
             color: "#3b82f6",
             symbol: "arrow",
@@ -749,7 +746,7 @@ export function WorldMap({
                 type="button"
                 onClick={() => {
                   setSelectedCode(null);
-                  setRouteId(""); setDirection("both"); setLimit(120);
+                  setRouteId(""); setDirection("both");
                   setResetToken((n) => n + 1);
                   if (viewMode === "map") renderChart(DEFAULT_ZOOM, DEFAULT_CENTER);
                 }}
@@ -818,11 +815,7 @@ export function WorldMap({
               {selected.map(code => <button type="button" key={code} onClick={() => setSelectedCode(code)}
                 className="rounded-sm border border-slate-300 bg-white px-2 py-1">{code} ×</button>)}
               <span className="self-center">All {ranked.length} routes</span>
-            </div> : <label>{chinese ? "显示" : "Show"} <select value={limit} aria-label="Route limit"
-              className="bg-white border p-1" onChange={e=>setLimit(Number(e.target.value))}>
-              <option value={30}>Top 30</option><option value={60}>Top 60</option>
-              <option value={120}>Top 120</option>
-            </select></label>}
+            </div> : null}
             <span className="font-medium"><span className="text-teal-700">▶ {selectedCode?"Outgoing":"Exports"} ({exportCount})</span> · <span className="text-blue-700">▶ {selectedCode?"Incoming":"Imports"} ({importCount})</span>
               {selected.length>1 && <span className="text-amber-800"> · Between ({totalFlowCount-exportCount-importCount})</span>}</span>
           </div>
