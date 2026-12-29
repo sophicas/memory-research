@@ -1,0 +1,94 @@
+source_id: policy_usgs_seismic_risk
+module: policy
+authority_tier: 2
+status: candidate
+schema_version: "1.0.0"
+expected_lag_days: 1
+
+publisher: "U.S. Geological Survey (USGS)"
+dataset: "USGS Earthquake Hazards Program FDSNWS Event API (GeoJSON)"
+url: "https://earthquake.usgs.gov/fdsnws/event/1/"
+access_method: "REST API (GeoJSON, keyless)"
+reporter_coverage: "Global (filterable by bounding box around TW, JP, KR, US, SG, MY fab clusters)"
+partner_coverage: "N/A (physical hazard / facility disruption events)"
+product_coverage: "Seismic events potentially disrupting memory wafer fabs, OSAT plants, and logistics (Section 11/14 facility risk)"
+classification: "USGS GeoJSON event ID, magnitude, depth, coordinates, timestamp"
+frequency: "real-time / event-driven"
+historical_depth: "Multi-decade (covers 2017+ target completely)"
+revision_policy: "Event magnitudes and locations updated as seismic reviews complete"
+publication_lag: "Minutes to hours"
+units: "Magnitude (Mw/ML), depth (km), lat/lon degrees, UTC epoch ms"
+valuation: "N/A (physical risk event feed)"
+terms: "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits"
+commercial_use_rights: "Permitted (U.S. public domain)"
+automated_access_rights: "Permitted via official keyless FDSNWS API (verified HTTP 200 on 2026-12-29)"
+local_retention_rights: "Permitted"
+redistribution_rights: "Permitted with USGS attribution (external distribution restricted by project policy)"
+attribution_requirements: "Credit U.S. Geological Survey (USGS Earthquake Hazards Program)."
+authentication_requirements: "None required"
+api_key_requirements: "None"
+rate_limits: "UNVERIFIED — Apply polite pacing and bounding-box/minmagnitude filtering"
+contact: "https://earthquake.usgs.gov/fdsnws/event/1/"
+limitations: "Detects seismic events only; does not confirm actual fab downtime (requires company disclosure verification)."
+last_review_date: "2026-12-29"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Public-domain U.S. Geological Survey FDSNWS GeoJSON API. Verified HTTP 200 on 2026-12-29. Gate 1 status: candidate pending maintainer sign-off."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Define exact bounding boxes and minimum magnitude thresholds for TW/JP/KR/US memory fab clusters."
+  reviewer: null
+  review_date: "2026-12-29"
+  approval_date: null
+  items:
+    one_off_manual_access:
+      status: permitted
+      note: "Public web access."
+    automated_access:
+      status: permitted
+      note: "Official keyless GeoJSON API (verified HTTP 200)."
+    commercial_internal_research:
+      status: permitted
+      note: "U.S. public domain."
+    local_storage:
+      status: permitted
+      note: "Local storage permitted."
+    retention_of_raw_files:
+      status: permitted
+      note: "Local retention permitted."
+    retention_of_derived_observations:
+      status: permitted
+      note: "Derived facility-risk flags permitted with provenance."
+    reuse_in_internal_dashboard:
+      status: permitted
+      note: "Internal dashboard display permitted."
+    exported_reports:
+      status: permitted
+      note: "Exported briefings permitted with citation."
+    internal_distribution:
+      status: permitted
+      note: "Permitted with attribution."
+    external_distribution:
+      status: restricted
+      note: "Project policy prohibits external publication."
+    attribution:
+      status: permitted
+      note: "Credit USGS."
+    caching:
+      status: permitted
+      note: "Local caching recommended."
+    backups:
+      status: permitted
+      note: "Local backups permitted."
+    revision_history:
+      status: permitted
+      note: "Event revision tracking permitted."
+    api_use:
+      status: permitted
+      note: "Official earthquake.usgs.gov/fdsnws/event/1/ endpoint."
+    rate_limit_compliance:
+      status: unresolved
+      note: "Filter by minmagnitude & fab bounding box; pace requests."
