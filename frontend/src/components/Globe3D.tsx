@@ -830,13 +830,14 @@ export function Globe3D({
         const isExp = rel === "export";
         const rgb = isInt ? "251, 191, 36" : isExp ? "45, 212, 191" : "96, 165, 250";
 
+        const sizeScale = Math.pow(ratio, 0.55);
         ctx.beginPath();
-        ctx.arc(px, py, 2.3 + ratio * 1.2, 0, Math.PI * 2);
+        ctx.arc(px, py, 2.0 + sizeScale * 3.0, 0, Math.PI * 2);
         ctx.fillStyle = isInt ? "#fde68a" : isExp ? "#99f6e4" : "#bfdbfe";
         ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(px, py, 4.6 + ratio * 1.4, 0, Math.PI * 2);
+        ctx.arc(px, py, 4.0 + sizeScale * 4.8, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(${rgb}, 0.24)`;
         ctx.fill();
       }

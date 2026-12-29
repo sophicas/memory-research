@@ -424,7 +424,8 @@ export function WorldMap({
     }
     return [...codes.entries()].sort((a,b) => a[1].localeCompare(b[1]));
   }, [allGlobeFlows]);
-  const displayedGlobeFlows = ranked;
+  const TOP_FLOW_CAP = 50;
+  const displayedGlobeFlows = useMemo(() => ranked.slice(0, TOP_FLOW_CAP), [ranked]);
   const focus = displayedGlobeFlows.find(a => a.id === routeId);
   const pickRoute = useCallback((id: string) => {
     setRouteId(current => current === id ? "" : id);
@@ -495,10 +496,11 @@ export function WorldMap({
     displayedGlobeFlows.forEach((f) => {
       const rel = relativeFlow(f, selected);
       const ratio = f.valueUsd / maxMapFlow;
+      const sizeScale = Math.pow(ratio, 0.55);
       const isFocus = focus ? f.id === focus.id : false;
-      const width = Number(((isFocus ? 2.6 : 0.9) + ratio * 2.2).toFixed(2));
-      const opacity = focus ? (isFocus ? 0.95 : 0.16) : 0.35 + ratio * 0.5;
-      const item: FlowLineDatum = {
+      const width = Number(((isFocus ? 2.4 : 0.85) + sizeScale * 3.8).toFixed(2));
+      const opacity = focus ? (isFocus ? 0.95 : 0.16) : 0.35 + sizeScale * 0.55;
+      const item: FlowLineDatum & { symbol?: [string, string]; symbolSize?: [number, number] } = {
         fromName: f.fromName,
         toName: f.toName,
         fromCode: f.fromCode,
@@ -507,6 +509,8 @@ export function WorldMap({
         valueUsd: f.valueUsd,
         coords: [f.fromCoord, f.toCoord],
         lineStyle: { width, opacity },
+        symbol: ["none", "arrow"],
+        symbolSize: [Math.round(4 + sizeScale * 6), Math.round(5 + sizeScale * 8)],
       };
       if (rel === "export") mapExp.push(item);
       else mapImp.push(item);
@@ -522,8 +526,9 @@ export function WorldMap({
           coordinateSystem: "geo",
           zlevel: 1,
           effect: { show: false },
+          symbol: ["none", "arrow"],
           lineStyle: { color: "#0f766e", curveness: 0.2 },
-          emphasis: { lineStyle: { width: 3.4, opacity: 1 } },
+          emphasis: { lineStyle: { width: 4.2, opacity: 1 } },
           data: mapExp,
         },
         {
@@ -532,8 +537,9 @@ export function WorldMap({
           coordinateSystem: "geo",
           zlevel: 1,
           effect: { show: false },
+          symbol: ["none", "arrow"],
           lineStyle: { color: "#2251ff", curveness: -0.2 },
-          emphasis: { lineStyle: { width: 3.4, opacity: 1 } },
+          emphasis: { lineStyle: { width: 4.2, opacity: 1 } },
           data: mapImp,
         },
         {
@@ -1079,9 +1085,9 @@ export function WorldMap({
 
       {viewMode === "globe" && showFlowLines && <aside className="bg-white border border-[#dde2e8] rounded-sm min-w-0">
         <div className="p-4 border-b">
-          <h3 className="font-editorial text-lg">{tr("All bilateral routes", "全部双边流向")}</h3>
-          <p className="text-xs text-slate-600">{tr("Origin → Destination. Click a route to highlight it, then click again to clear.", "点击路线查看详情，再次点击取消。")}</p>
-          <p className="text-xs mt-2 text-slate-500">{totalFlowCount} / {ranked.length} · {tr("by reported USD", "按申报金额排序")}</p>
+          <h3 className="font-editorial text-lg">{tr("Top 50 bilateral routes", "前 50 大双边流向")}</h3>
+          <p className="text-xs text-slate-600">{tr("Origin → Destination · line & arrow size scale with value. Click a country to isolate its top 50.", "起点 → 终点 · 线宽与箭头大小随金额缩放。点击国家可查看其前 50 大流向。")}</p>
+          <p className="text-xs mt-2 text-slate-500">{totalFlowCount} / {ranked.length.toLocaleString()} · {tr("by reported USD", "按申报金额排序")}</p>
         </div>
         <div className="max-h-[515px] overflow-auto divide-y">
           {displayedGlobeFlows.map((a,i)=><button type="button" key={a.id} onClick={()=>pickRoute(a.id)}
