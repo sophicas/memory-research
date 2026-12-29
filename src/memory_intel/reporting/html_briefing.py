@@ -164,6 +164,8 @@ def _build_context(
         "software_version": str(manifest.get("software_version") or DEFAULT_SOFTWARE_VERSION),
         "schema_version": str(manifest.get("schema_version") or DEFAULT_SCHEMA_VERSION),
         "methodology_version": str(manifest.get("methodology_version") or DEFAULT_METHODOLOGY_VERSION),
+        "calculation_version": str(manifest.get("calculation_version") or DEFAULT_METHODOLOGY_VERSION),
+        "dashboard_version": str(manifest.get("dashboard_version") or DEFAULT_SOFTWARE_VERSION),
         "taxonomy_version": str(manifest.get("taxonomy_version") or DEFAULT_TAXONOMY_VERSION),
         "geo_map_version": str(manifest.get("geo_map_version") or DEFAULT_GEO_MAP_VERSION),
     }

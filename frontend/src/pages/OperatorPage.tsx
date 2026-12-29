@@ -32,6 +32,21 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
     live_ingestion_enabled: boolean;
     total_count: number;
     blocked_count: number;
+    active_snapshot?: {
+      snapshot_id: string | null;
+      created_ts?: string;
+      data_label?: string;
+      software_version?: string;
+      schema_version?: string;
+      methodology_version?: string;
+      calculation_version?: string;
+      taxonomy_version?: string;
+      geo_map_version?: string;
+      row_counts?: Record<string, number>;
+      coverage_summary?: Record<string, unknown>;
+      validation_summary?: Record<string, unknown>;
+      warnings?: string[];
+    };
     sources: Array<{
       source_id: string;
       module: string;
@@ -40,6 +55,10 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
       publisher: string;
       rights_decision: string;
       api_key_requirements?: string;
+      last_review_date?: string;
+      expected_lag_days?: number;
+      last_vintage?: string | null;
+      row_count?: number;
       is_stale?: boolean;
     }>;
   } | null>(null);
@@ -343,6 +362,50 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
         </div>
       </section>
 
+      {/* Active Snapshot Versions & Observability */}
+      {sources?.active_snapshot && (
+        <section className="rounded-sm border border-[#dde2e8] bg-white p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#edf0f4] pb-2">
+            <h2 className="font-editorial text-base text-[#051c2c]">
+              {tr("Active Snapshot Versions & Row Counts", "当前快照版本与行数统计")}
+            </h2>
+            <span className="code-mono text-[11px] text-[#486581]">
+              {sources.active_snapshot.snapshot_id ?? "—"} · {sources.active_snapshot.created_ts ?? "—"}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {[
+              ["software", sources.active_snapshot.software_version],
+              ["schema", sources.active_snapshot.schema_version],
+              ["methodology", sources.active_snapshot.methodology_version],
+              ["calculation", sources.active_snapshot.calculation_version],
+              ["taxonomy", sources.active_snapshot.taxonomy_version],
+              ["geo_map", sources.active_snapshot.geo_map_version],
+            ].map(([k, v]) => (
+              <div key={String(k)} className="rounded-sm border border-[#edf0f4] bg-[#fafbfc] px-2.5 py-2">
+                <div className="text-[10px] uppercase tracking-[0.08em] text-[#64748b]">{k}</div>
+                <div className="code-mono font-semibold text-[#051c2c] mt-0.5">{v ?? "—"}</div>
+              </div>
+            ))}
+          </div>
+          {sources.active_snapshot.row_counts && Object.keys(sources.active_snapshot.row_counts).length > 0 && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {Object.entries(sources.active_snapshot.row_counts).map(([table, count]) => (
+                <span key={table} className="code-mono text-[11px] px-2 py-1 rounded-sm border border-[#dde2e8] bg-[#f7f8fa] text-[#334e68]">
+                  {table}: <strong className="text-[#051c2c]">{count.toLocaleString()}</strong>
+                </span>
+              ))}
+            </div>
+          )}
+          {sources.active_snapshot.warnings && sources.active_snapshot.warnings.length > 0 && (
+            <div className="rounded-sm border border-[#e5cfa0] bg-[#fdf6e7] px-3 py-2 text-[11px] text-[#5c3d00]">
+              <strong>{tr("Snapshot Warnings:", "快照提示：")}</strong>{" "}
+              {sources.active_snapshot.warnings.join(" · ")}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Source Status Matrix */}
       <section className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
         <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8] flex items-center justify-between gap-2">
@@ -356,7 +419,7 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
             Gate 1: {sources?.gate_1_approved ? tr("OPEN", "已开启") : tr("CLOSED", "已关闭")}
           </span>
         </div>
-        <div className="overflow-x-auto max-h-[340px]">
+        <div className="overflow-x-auto max-h-[380px]">
           <table className="w-full text-xs border-collapse">
             <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
               <tr>
@@ -364,6 +427,10 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
                 <th className="px-3 py-2 text-left font-semibold">{tr("Module", "模块")}</th>
                 <th className="px-3 py-2 text-left font-semibold">{tr("Status", "状态")}</th>
                 <th className="px-3 py-2 text-left font-semibold">{tr("Rights", "权利")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Last Vintage", "最近版本")}</th>
+                <th className="px-3 py-2 text-right font-semibold">{tr("Rows", "行数")}</th>
+                <th className="px-3 py-2 text-right font-semibold">{tr("Lag (d)", "滞后(天)")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Licence Review", "许可复核")}</th>
                 <th className="px-3 py-2 text-left font-semibold">{tr("Stale", "过期状态")}</th>
               </tr>
             </thead>
@@ -374,6 +441,14 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
                   <td className="px-3 py-2 code-mono text-[#64748b]">{s.module}</td>
                   <td className="px-3 py-2"><StatusBadge status={s.status} /></td>
                   <td className="px-3 py-2"><StatusBadge status={s.rights_decision} /></td>
+                  <td className="px-3 py-2 code-mono text-[#486581]">{s.last_vintage ?? "—"}</td>
+                  <td className="px-3 py-2 text-right code-mono tabular-nums text-[#051c2c]">
+                    {s.row_count ? s.row_count.toLocaleString() : "0"}
+                  </td>
+                  <td className="px-3 py-2 text-right code-mono tabular-nums text-[#64748b]">
+                    {s.expected_lag_days ?? "—"}
+                  </td>
+                  <td className="px-3 py-2 code-mono text-[#64748b]">{s.last_review_date ?? "—"}</td>
                   <td className="px-3 py-2 code-mono text-[#486581]">
                     {s.is_stale ? <StatusBadge status="stale" /> : tr("Fresh / N/A", "正常 / 不适用")}
                   </td>

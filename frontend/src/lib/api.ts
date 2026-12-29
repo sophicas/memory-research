@@ -62,12 +62,45 @@ export const api = {
       total_entries: number;
       integrity: { valid: boolean; checked_count: number; errors: string[] };
     }>("/api/operator/audit"),
+  exportCsvUrl: (params: URLSearchParams, bom = true) => {
+    const sp = new URLSearchParams(params.toString());
+    sp.set("bom", bom ? "true" : "false");
+    sp.set("include_caveats_header", "true");
+    sp.delete("page");
+    sp.delete("page_size");
+    sp.delete("sort_by");
+    sp.delete("sort_dir");
+    return `/api/exports/csv?${sp.toString()}`;
+  },
+  exportJsonUrl: (params: URLSearchParams) => {
+    const sp = new URLSearchParams(params.toString());
+    sp.delete("page");
+    sp.delete("page_size");
+    sp.delete("sort_by");
+    sp.delete("sort_dir");
+    return `/api/exports/json?${sp.toString()}`;
+  },
   operatorSources: () =>
     fetchJson<{
       gate_1_approved: boolean;
       live_ingestion_enabled: boolean;
       total_count: number;
       blocked_count: number;
+      active_snapshot?: {
+        snapshot_id: string | null;
+        created_ts?: string;
+        data_label?: string;
+        software_version?: string;
+        schema_version?: string;
+        methodology_version?: string;
+        calculation_version?: string;
+        taxonomy_version?: string;
+        geo_map_version?: string;
+        row_counts?: Record<string, number>;
+        coverage_summary?: Record<string, unknown>;
+        validation_summary?: Record<string, unknown>;
+        warnings?: string[];
+      };
       sources: Array<{
         source_id: string;
         module: string;
@@ -76,6 +109,10 @@ export const api = {
         publisher: string;
         rights_decision: string;
         api_key_requirements?: string;
+        last_review_date?: string;
+        expected_lag_days?: number;
+        last_vintage?: string | null;
+        row_count?: number;
         is_stale?: boolean;
       }>;
     }>("/api/operator/sources"),

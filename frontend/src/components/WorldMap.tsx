@@ -2,9 +2,10 @@ import { useI18n } from "../i18n";
 import countries from "i18n-iso-countries";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
-import { RotateCcw, Table2, Map as MapIcon, Globe2, GitBranch, X } from "lucide-react";
+import { RotateCcw, Table2, Map as MapIcon, Globe2, GitBranch, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtUsd, fmtUsdMillions } from "../lib/format";
+import { formatFlowLabel } from "../lib/labels";
 import { Globe3D, relativeFlow, type GlobeFlowArc, type RouteMetrics } from "./Globe3D";
 
 interface CountryMapValue {
@@ -253,6 +254,8 @@ export function WorldMap({
   const [direction, setDirection] = useState("both");
   const [routeId, setRouteId] = useState("");
   const [resetToken, setResetToken] = useState(0);
+  const [zoomSignal, setZoomSignal] = useState<{ seq: number; factor: number }>({ seq: 0, factor: 1 });
+  const mapZoomRef = useRef(DEFAULT_ZOOM);
   const [selected, setSelected] = useState<string[]>([]);
   const selectedCode = selected[0] ?? null;
   const setSelectedCode = useCallback((code: string | null) => {
@@ -767,19 +770,54 @@ export function WorldMap({
               </button>
             )}
             {viewMode !== "table" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCode(null);
-                  setRouteId(""); setDirection("both");
-                  setResetToken((n) => n + 1);
-                  if (viewMode === "map") renderChart(DEFAULT_ZOOM, DEFAULT_CENTER);
-                }}
-                className="inline-flex items-center gap-1 rounded-sm border border-[#dde2e8] bg-white px-2 py-1 text-xs text-[#334e68] hover:bg-[#f7f8fa]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                {tr("Reset", "重置")}
-              </button>
+              <div className="inline-flex items-center rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (viewMode === "globe") {
+                      setZoomSignal((s) => ({ seq: s.seq + 1, factor: 1.25 }));
+                    } else {
+                      mapZoomRef.current = Math.min(8, mapZoomRef.current * 1.25);
+                      renderChart(mapZoomRef.current, DEFAULT_CENTER);
+                    }
+                  }}
+                  aria-label={tr("Zoom in", "放大")}
+                  title={tr("Zoom in (+)", "放大 (+)")}
+                  className="inline-flex items-center justify-center px-1.5 py-1 text-xs text-[#334e68] hover:bg-[#f7f8fa] border-r border-[#dde2e8]"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (viewMode === "globe") {
+                      setZoomSignal((s) => ({ seq: s.seq + 1, factor: 0.8 }));
+                    } else {
+                      mapZoomRef.current = Math.max(0.8, mapZoomRef.current * 0.8);
+                      renderChart(mapZoomRef.current, DEFAULT_CENTER);
+                    }
+                  }}
+                  aria-label={tr("Zoom out", "缩小")}
+                  title={tr("Zoom out (-)", "缩小 (-)")}
+                  className="inline-flex items-center justify-center px-1.5 py-1 text-xs text-[#334e68] hover:bg-[#f7f8fa] border-r border-[#dde2e8]"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCode(null);
+                    setRouteId(""); setDirection("both");
+                    setResetToken((n) => n + 1);
+                    mapZoomRef.current = DEFAULT_ZOOM;
+                    if (viewMode === "map") renderChart(DEFAULT_ZOOM, DEFAULT_CENTER);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-xs text-[#334e68] hover:bg-[#f7f8fa]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  {tr("Reset", "重置")}
+                </button>
+              </div>
             )}
             <div className="inline-flex rounded-sm border border-[#dde2e8] overflow-hidden">
               <button
@@ -854,7 +892,7 @@ export function WorldMap({
               <div><div className="text-[10px] text-[#486581] uppercase tracking-widest">{tr("To", "终点")}</div>{focus.toName}</div>
             </div>
             <div className="text-right"><strong>{fmtUsdMillions(focus.valueUsd)}</strong>
-              <div className="text-xs text-[#486581]">{focus.flowCode==="export" ? focus.fromName : focus.toName} · {focus.flowCode}</div></div>
+              <div className="text-xs text-[#486581]">{focus.flowCode==="export" ? focus.fromName : focus.toName} · {formatFlowLabel(focus.flowCode, chinese)}</div></div>
           </div> : !ranked.length ? <p className="p-4 text-sm">{tr("No routes for this selection.", "当前筛选无双边路线。")}</p> : null}
           {focus?.details && <RouteAnalysis route={focus} chinese={chinese}/>}
           {!focus && ranked[0]?.details && <div className="px-5 py-3 text-sm bg-white border-b border-slate-200">
@@ -892,6 +930,7 @@ export function WorldMap({
               showFlowLines={showFlowLines}
               perspective={perspective}
               resetToken={resetToken}
+              zoomSignal={zoomSignal}
               directReporterCodes={directBilateralReporters}
             />
           )

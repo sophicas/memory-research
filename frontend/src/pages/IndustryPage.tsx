@@ -106,7 +106,7 @@ export function IndustryPage() {
           <select
             className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 text-xs text-[#132a42]"
             value={months}
-            aria-label="Period"
+            aria-label={tr("Period", "时间范围")}
             onChange={(e) => setMonths(Number(e.target.value))}
           >
             <option value={12}>12M</option>
@@ -181,14 +181,19 @@ export function IndustryPage() {
                   ],
                 }}
               />
-              <a
-                className="mt-1 inline-block text-[11px] text-[#334e68] underline decoration-[#cbd5e1] hover:text-[#2251ff] break-words code-mono"
-                href={s.url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                FRED · {s.code} · {s.retrieved}
-              </a>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                <a
+                  className="inline-block text-[11px] text-[#334e68] underline decoration-[#cbd5e1] hover:text-[#2251ff] break-words code-mono"
+                  href={s.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  FRED · {s.code} · {s.retrieved}
+                </a>
+                <span className="text-[10px] text-[#64748b] italic">
+                  {tr("Note: y-axis does not start at zero.", "注：纵轴不从零开始。")}
+                </span>
+              </div>
             </div>
           );
         })}

@@ -5,6 +5,7 @@ import type * as echarts from "echarts";
 import { AlertTriangle, ArrowRight } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtPct, fmtUsd, fmtUsdMillions } from "../lib/format";
+import { formatFlowLabel, formatHhiLabel } from "../lib/labels";
 import { EChartBox } from "../components/EChartBox";
 import { WorldMap } from "../components/WorldMap";
 import type { OverviewResponse } from "../types";
@@ -14,14 +15,16 @@ function KpiCard({
   value,
   sub,
   accent = "text-[#051c2c]",
+  to,
 }: {
   label: string;
   value: string;
   sub?: string;
   accent?: string;
+  to?: string;
 }) {
-  return (
-    <div className="bg-white border border-[#dde2e8] rounded-sm px-4 py-3.5">
+  const inner = (
+    <>
       <div className="text-[10px] uppercase tracking-[0.09em] text-[#64748b] font-semibold">
         {label}
       </div>
@@ -29,6 +32,21 @@ function KpiCard({
         {value}
       </div>
       {sub && <div className="mt-2 text-[11px] text-[#486581] tabular-nums">{sub}</div>}
+    </>
+  );
+  if (to) {
+    return (
+      <Link
+        to={to}
+        className="block bg-white border border-[#dde2e8] hover:border-[#2251ff]/50 transition-colors rounded-sm px-4 py-3.5"
+      >
+        {inner}
+      </Link>
+    );
+  }
+  return (
+    <div className="bg-white border border-[#dde2e8] rounded-sm px-4 py-3.5">
+      {inner}
     </div>
   );
 }
@@ -363,12 +381,13 @@ export function OverviewPage() {
           value={kpis.hhi !== null ? String(kpis.hhi) : "—"}
           sub={
             kpis.hhi_entity_count !== undefined
-              ? `n=${kpis.hhi_entity_count} · ${kpis.hhi_classification}`
+              ? `n=${kpis.hhi_entity_count} · ${formatHhiLabel(kpis.hhi_classification, chinese)}`
               : tr(
-                  `Top-3: ${fmtPct(kpis.top3_share_pct)} · ${kpis.hhi_classification}`,
-                  `前3占比：${fmtPct(kpis.top3_share_pct)} · ${kpis.hhi_classification}`
+                  `Top-3: ${fmtPct(kpis.top3_share_pct)} · ${formatHhiLabel(kpis.hhi_classification, false)}`,
+                  `前3占比：${fmtPct(kpis.top3_share_pct)} · ${formatHhiLabel(kpis.hhi_classification, true)}`
                 )
           }
+          to="/methodology"
         />
         <KpiCard
           label={tr("Mirror Triggers", "镜像差异触发")}
@@ -378,19 +397,21 @@ export function OverviewPage() {
             `共 ${kpis.mirror_eligible_trigger_count ?? 0} 项可比 · ${kpis.mirror_valid_count ?? kpis.mirror_pairs_count} 有效对（${kpis.mirror_unmatched_count ?? 0} 未匹配 · ≥${kpis.mirror_trigger_threshold_pct ?? 10}%）`
           )}
           accent={kpis.mirror_triggers_count > 0 ? "text-[#b42318]" : "text-[#051c2c]"}
+          to="/mirror"
         />
         <KpiCard
           label={tr("Issues / Stale", "校验问题 / 过期源")}
           value={`${kpis.validation_issues_count} / ${kpis.stale_sources_count}`}
           sub={tr(`Quarantined: ${kpis.quarantine_count}`, `已隔离：${kpis.quarantine_count}`)}
           accent={kpis.validation_issues_count > 0 ? "text-[#9a6700]" : "text-[#0f766e]"}
+          to="/operator"
         />
       </div>
 
       {lead && <section className="grid md:grid-cols-2 gap-4 border-l-4 border-teal-600 bg-white p-4 text-sm">
         <div><div className="text-xs text-slate-500">{tr("Largest reported corridor", "最大双边流向")} · {lead.periods.length}M</div>
           <strong>{lead.flow_code === "import" ? lead.partner : lead.reporter} → {lead.flow_code === "import" ? lead.reporter : lead.partner} · {fmtUsdMillions(lead.value_usd)}</strong>
-          <div className="text-xs text-slate-500">{lead.reporter} · {lead.flow_code}</div>
+          <div className="text-xs text-slate-500">{lead.reporter} · {formatFlowLabel(lead.flow_code, chinese)}</div>
         </div>
         {change !== null && <div><div className="text-xs text-slate-500">{prior?.period_key} → {latest?.period_key}</div>
           <strong>{change > 0 ? "+" : ""}{change.toFixed(1)}% · {tr("Gross reported value", "申报总额")}</strong>
@@ -446,7 +467,7 @@ export function OverviewPage() {
                         {c.flow_code === "import" ? c.partner : c.reporter} → {c.flow_code === "import" ? c.reporter : c.partner}
                       </div>
                       <div className="code-mono text-[10px] text-[#64748b] uppercase">
-                        {c.flow_code} · {tr(`${c.obs_count} row(s)`, `${c.obs_count} 条`)}
+                        {formatFlowLabel(c.flow_code, chinese)} · {tr(`${c.obs_count} row(s)`, `${c.obs_count} 条`)}
                       </div>
                     </div>
                     <span className="tabular-nums font-semibold text-[#132a42] shrink-0">
@@ -511,11 +532,19 @@ export function OverviewPage() {
         <EChartBox height={290} option={{
           legend:{type:"scroll"}, tooltip:{trigger:"axis",confine:true}, grid:{left:70,right:22,bottom:35,top:54},
           xAxis:{type:"category", data:data.monthly_trend.map(m=>m.period_key)}, yAxis:{type:"value",scale:true},
-          series:[...new Set(data.mass_values.map(v=>v.hs6+" "+v.flow))].map(name=>({
-            type:"line" as const, name, data:data.monthly_trend.map(m=>data.mass_values?.find(v=>
-              v.hs6+" "+v.flow===name && v.period===m.period_key)?.usd_per_kg ?? null)
-          }))
+          series:[...new Set(data.mass_values.map(v=>v.hs6+" "+v.flow))].map(key=>{
+            const [hs6, flow] = key.split(" ");
+            return {
+              type:"line" as const,
+              name:`${hs6} ${formatFlowLabel(flow, chinese)}`,
+              data:data.monthly_trend.map(m=>data.mass_values?.find(v=>
+                v.hs6+" "+v.flow===key && v.period===m.period_key)?.usd_per_kg ?? null)
+            };
+          })
         }}/>
+        <div className="mt-1.5 text-[10px] text-[#64748b] italic text-right">
+          {tr("Note: y-axis does not start at zero.", "注：纵轴不从零开始。")}
+        </div>
       </section>}
       {/* Readable Product Breakdown: DRAM / NAND / HBM / SSD */}
       {data.product_breakdown && data.product_breakdown.length > 0 && (
@@ -590,7 +619,115 @@ export function OverviewPage() {
         </div>
       )}
 
-      <Link to="/industry" className="block rounded-sm border p-5 bg-white text-blue-800">
+      {/* Standalone Export & Import Reporter Rankings */}
+      {data.country_map_values.length > 0 && (
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {([
+            {
+              key: "export_usd" as const,
+              title: tr("Export Ranking (Active Reporters)", "出口排名（当前报告方）"),
+              barColor: "bg-[#0f766e]",
+              textColor: "text-[#0f766e]",
+            },
+            {
+              key: "import_usd" as const,
+              title: tr("Import Ranking (Active Reporters)", "进口排名（当前报告方）"),
+              barColor: "bg-[#334e68]",
+              textColor: "text-[#334e68]",
+            },
+          ]).map((panel) => {
+            const ranked = [...data.country_map_values]
+              .filter((r) => r[panel.key] > 0)
+              .sort((a, b) => b[panel.key] - a[panel.key])
+              .slice(0, 8);
+            const maxVal = ranked[0]?.[panel.key] || 1;
+            return (
+              <div key={panel.key} className="rounded-sm border border-[#dde2e8] bg-white p-5">
+                <div className="flex items-baseline justify-between gap-2 pb-2.5 mb-3 border-b border-[#edf0f4]">
+                  <h2 className="font-editorial text-base text-[#051c2c]">{panel.title}</h2>
+                  <Link to="/trade" className="text-[11px] text-[#2251ff] hover:underline">
+                    {tr("Explore →", "浏览 →")}
+                  </Link>
+                </div>
+                {ranked.length === 0 ? (
+                  <p className="text-xs text-[#64748b]">{tr("No rows available.", "暂无数据。")}</p>
+                ) : (
+                  <div className="space-y-2 text-xs">
+                    {ranked.map((r, i) => (
+                      <div key={`${panel.key}-${r.adm0_a3}`} className="flex items-center gap-2.5">
+                        <span className="code-mono text-[10px] text-[#64748b] w-4 text-right tabular-nums">
+                          {i + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2 mb-0.5">
+                            <span className="font-medium text-[#051c2c] truncate">
+                              {r.name} <span className="code-mono text-[10px] text-[#64748b]">({r.adm0_a3})</span>
+                            </span>
+                            <span className={`tabular-nums font-semibold shrink-0 ${panel.textColor}`}>
+                              {fmtUsdMillions(r[panel.key])}
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full bg-[#edf0f4] rounded-xs overflow-hidden">
+                            <div
+                              className={`h-full ${panel.barColor}`}
+                              style={{ width: `${Math.max(2, (r[panel.key] / maxVal) * 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Compact Deferred Modules Strip */}
+      {data.deferred_modules && data.deferred_modules.length > 0 && (
+        <section className="rounded-sm border border-[#dde2e8] bg-white p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 mb-3 border-b border-[#edf0f4]">
+            <div>
+              <h2 className="font-editorial text-base text-[#051c2c]">
+                {tr("Deferred V1.1 / Post-V1 Modules", "延期模块（V1.1 / 后续阶段）")}
+              </h2>
+              <p className="text-[11px] text-[#64748b] mt-0.5">
+                {tr(
+                  "Explicitly tracked outside V1 trade totals until licensing, data keys, or Gate approval are cleared.",
+                  "在获得授权、API 密钥或门控审批前，明确记录并排除于 V1 贸易合计之外。"
+                )}
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-[11px]">
+              <Link to="/evidence" className="text-[#2251ff] hover:underline">
+                {tr("Source Evidence →", "信源证据 →")}
+              </Link>
+              <Link to="/methodology" className="text-[#2251ff] hover:underline">
+                {tr("Methodology →", "方法论 →")}
+              </Link>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {data.deferred_modules.map((m) => (
+              <div
+                key={m.id}
+                className="rounded-sm border border-[#edf0f4] bg-[#fafbfc] p-3 text-xs space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#051c2c] truncate">{m.name}</span>
+                  <span className="code-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-[#eef2f6] text-[#486581] shrink-0">
+                    {m.target_phase}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#52606d] line-clamp-2">{m.missing_data_rationale}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <Link to="/industry" className="block rounded-sm border border-[#dde2e8] p-5 bg-white text-[#2251ff] hover:border-[#2251ff]/50 transition-colors">
         {tr("Explore price, demand, capacity and company financials →", "查看产业周期、企业财务与产能 →")}
       </Link>
     </div>

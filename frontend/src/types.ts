@@ -30,6 +30,10 @@ export interface SnapshotMeta {
   source_vintages?: Record<string, string>;
   coverage_summary?: CoverageSummary;
   validation_summary?: ValidationSummary;
+  software_version?: string;
+  schema_version?: string;
+  methodology_version?: string;
+  calculation_version?: string;
 }
 
 export interface HealthResponse {
@@ -224,6 +228,10 @@ export interface TradeResponse {
     valuation_bases: string[];
     statuses: string[];
     periods: string[];
+    frequencies?: string[];
+    classification_revisions?: string[];
+    customs_regimes?: string[];
+    country_groups?: string[];
   };
   aggregations: {
     rankings: Array<{ entity: string; value_usd: number }>;
@@ -298,20 +306,47 @@ export interface SourceRecord {
   dataset: string;
   url?: string;
   access_method?: string;
+  reporter_coverage?: string;
+  partner_coverage?: string;
+  product_coverage?: string;
+  classification?: string;
   frequency?: string;
   historical_depth?: string;
+  publication_lag?: string;
+  units?: string;
+  valuation?: string;
+  terms?: string;
+  commercial_use_rights?: string;
+  automated_access_rights?: string;
+  local_retention_rights?: string;
+  redistribution_rights?: string;
   api_key_requirements?: string;
+  authentication_requirements?: string;
+  rate_limits?: string;
   limitations?: string;
   last_review_date?: string;
+  retirement_status?: string;
+  schema_version?: string;
+  expected_lag_days?: number;
+  revision_policy?: string;
+  attribution_requirements?: string;
+  contact?: string;
   strict_ui_isolation: boolean;
   never_mix_with_numeric_totals: boolean;
   handles: string[];
   rights_decision: string;
   rights_note: string;
+  unresolved_questions?: string[];
   rights_item_counts: Record<string, number>;
   rights_items_total: number;
+  rights_items?: Record<string, { status?: string; note?: string }>;
+  rights_reviewer?: string | null;
+  rights_review_date?: string | null;
+  rights_approval_date?: string | null;
   config_path: string;
   is_stale?: boolean;
+  last_vintage?: string | null;
+  row_count?: number;
 }
 
 export interface EvidenceResponse {
@@ -367,6 +402,26 @@ export interface MethodologyResponse {
       status: string;
     }>;
   };
+  product_taxonomy?: {
+    taxonomy_version?: string;
+    baseline?: string;
+    description?: string;
+    nodes?: Array<{
+      product_id?: string;
+      id?: string;
+      name_en?: string;
+      label?: string;
+      hs_codes?: string[];
+      hs6?: string;
+      parent_id?: string | null;
+      level?: string;
+      notes?: string;
+      separate_from_memory_ic?: boolean;
+      [key: string]: unknown;
+    }>;
+    groups?: Array<Record<string, unknown>>;
+    [key: string]: unknown;
+  };
   geography: {
     geo_map_version: string;
     map_join_config: {
@@ -376,6 +431,38 @@ export interface MethodologyResponse {
       forbidden_join_properties?: string[];
       notes?: string;
     };
+    entities?: Array<{
+      entity_id: string;
+      name_en: string;
+      iso3?: string | null;
+      iso2?: string | null;
+      category?: string;
+      mappable?: boolean;
+      notes?: string;
+    }>;
+    groups?: Array<{
+      group_id: string;
+      name_en: string;
+      aggregate_entity_id?: string | null;
+      allow_add_aggregate_to_members?: boolean;
+      notes?: string;
+      members?: Array<{
+        entity_id: string;
+        valid_from?: string | null;
+        valid_to?: string | null;
+        note?: string;
+      }>;
+    }>;
+  };
+  deferred_modules?: {
+    deferred_modules: Array<{
+      id: string;
+      name: string;
+      target_phase: string;
+      scope: string;
+      missing_data_rationale: string;
+    }>;
+    v1_1_ux_deferrals?: Array<Record<string, unknown>>;
   };
   rights_summary: {
     total_sources: number;

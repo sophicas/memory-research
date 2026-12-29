@@ -77,6 +77,11 @@ class CatalogReader:
                     "limitations": raw.get("limitations"),
                     "last_review_date": raw.get("last_review_date"),
                     "retirement_status": raw.get("retirement_status"),
+                    "schema_version": raw.get("schema_version"),
+                    "expected_lag_days": raw.get("expected_lag_days"),
+                    "revision_policy": raw.get("revision_policy"),
+                    "attribution_requirements": raw.get("attribution_requirements"),
+                    "contact": raw.get("contact"),
                     "strict_ui_isolation": bool(raw.get("strict_ui_isolation", False)),
                     "never_mix_with_numeric_totals": bool(
                         raw.get("never_mix_with_numeric_totals", False)
@@ -89,6 +94,12 @@ class CatalogReader:
                     "unresolved_questions": list(rights.get("unresolved_questions") or []),
                     "rights_item_counts": status_counts,
                     "rights_items_total": len(items),
+                    "rights_items": {
+                        k: v for k, v in items.items() if isinstance(v, dict)
+                    },
+                    "rights_reviewer": rights.get("reviewer"),
+                    "rights_review_date": rights.get("review_date"),
+                    "rights_approval_date": rights.get("approval_date"),
                     "config_path": rel_path,
                 }
             )

@@ -125,7 +125,7 @@ def map_hk_records(
                 "frequency": freq,
                 "product_code_native": str(row.get("product_code_native") or "").strip(),
                 "product_desc_native": str(row.get("statistic_desc_native") or ""),
-                "classification_system": "HKHS",
+                "classification_system": "HS",
                 "classification_revision": "HS2022" if period_key >= "2022" else "HS2017",
                 "valuation_basis": valuation.lower() if valuation in {"CIF", "FOB"} else "unknown",
                 "incoterm_basis": valuation if valuation in {"CIF", "FOB"} else "unknown",

@@ -269,10 +269,12 @@ def test_raw_artifact_writer_sha256_sidecar_and_overwrite_refusal(tmp_path: Path
 # ---------------------------------------------------------------------------
 
 
-def test_registry_loads_all_26_source_configs_and_keeps_x_blocked() -> None:
+def test_registry_loads_all_28_source_configs_and_keeps_x_blocked() -> None:
     configs = load_source_configs()
-    assert len(configs) == 26
+    assert len(configs) == 28
     assert "fx_cbc_twd" in configs
+    assert "policy_nl_koop" in configs
+    assert "policy_kr_motir" in configs
     assert configs["qual_x_api_v2"].status == "blocked"
     assert configs["qual_x_api_v2"].approval_status == "blocked"
     assert configs["qual_x_api_v2"].is_blocked is True

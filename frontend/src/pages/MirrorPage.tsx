@@ -11,6 +11,7 @@ export function MirrorPage() {
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [data, setData] = useState<MirrorResponse | null>(null);
   const [discrepancyOnly, setDiscrepancyOnly] = useState(false);
+  const [activeTab, setActiveTab] = useState<"valid" | "unmatched">("valid");
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -22,6 +23,19 @@ export function MirrorPage() {
         setError(err instanceof Error ? err.message : tr("Failed to load mirror data", "镜像数据加载失败"))
       );
   }, [discrepancyOnly, search]);
+
+  const isValidPair = (p: MirrorResponse["pairs"][number]) => {
+    const st = (p.compatibility_status || "").toLowerCase();
+    return (
+      p.reporter_value_usd !== null &&
+      p.partner_value_usd !== null &&
+      !st.includes("unmatched") &&
+      !st.includes("incompatible")
+    );
+  };
+  const validPairs = (data?.pairs ?? []).filter(isValidPair);
+  const unmatchedPairs = (data?.pairs ?? []).filter((p) => !isValidPair(p));
+  const displayedPairs = activeTab === "valid" ? validPairs : unmatchedPairs;
 
   return (
     <div className="space-y-5">
@@ -112,13 +126,39 @@ export function MirrorPage() {
         </div>
       )}
 
+      {/* Valid vs Unmatched/Incompatible Tab Bar */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#dde2e8] pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab("valid")}
+          className={`rounded-sm px-3 py-1.5 text-xs font-medium border transition-colors ${
+            activeTab === "valid"
+              ? "bg-[#051c2c] text-white border-[#051c2c]"
+              : "bg-white text-[#334e68] border-[#dde2e8] hover:bg-[#f7f8fa]"
+          }`}
+        >
+          {tr(`Valid Mirror Pairs (${validPairs.length})`, `有效镜像配对（${validPairs.length}）`)}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("unmatched")}
+          className={`rounded-sm px-3 py-1.5 text-xs font-medium border transition-colors ${
+            activeTab === "unmatched"
+              ? "bg-[#9a6700] text-white border-[#9a6700]"
+              : "bg-white text-[#5c3d00] border-[#e5cfa0] hover:bg-[#fdf6e7]"
+          }`}
+        >
+          {tr(`Unmatched / Incompatible (${unmatchedPairs.length})`, `未匹配 / 不兼容（${unmatchedPairs.length}）`)}
+        </button>
+      </div>
+
       {/* Analytical Table */}
       <div className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
         <div className="px-4 py-2.5 bg-[#f7f8fa] border-b border-[#dde2e8] flex flex-wrap items-center justify-between gap-2 text-xs text-[#486581]">
           <span>
             {chinese ? (
               <>
-                显示 <strong className="text-[#051c2c]">{data?.total_count ?? 0}</strong> 条 · 共{" "}
+                当前标签 <strong className="text-[#051c2c]">{displayedPairs.length}</strong> 条 · 共{" "}
                 <strong className="text-[#051c2c]">{data?.counts?.valid_pair_count ?? "—"}</strong> 条有效 ·{" "}
                 {data?.counts?.eligible_trigger_count ?? "—"} 条符合触发条件 ·{" "}
                 {data?.counts?.incompatible_count ?? "—"} 条不兼容 ·{" "}
@@ -126,7 +166,7 @@ export function MirrorPage() {
               </>
             ) : (
               <>
-                Showing <strong className="text-[#051c2c]">{data?.total_count ?? 0}</strong> of{" "}
+                Showing <strong className="text-[#051c2c]">{displayedPairs.length}</strong> in tab ·{" "}
                 <strong className="text-[#051c2c]">{data?.counts?.valid_pair_count ?? "—"}</strong> valid ·{" "}
                 {data?.counts?.eligible_trigger_count ?? "—"} eligible ·{" "}
                 {data?.counts?.incompatible_count ?? "—"} incompatible ·{" "}
@@ -153,14 +193,16 @@ export function MirrorPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#edf0f4]">
-              {(data?.pairs ?? []).length === 0 ? (
+              {displayedPairs.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-8 text-center text-[#64748b]">
-                    {tr("No mirror comparison pairs match the filter.", "没有符合筛选条件的镜像比较配对。")}
+                    {activeTab === "valid"
+                      ? tr("No valid mirror comparison pairs match the filter.", "没有符合筛选条件的有效镜像配对。")
+                      : tr("No unmatched or incompatible rows match the filter.", "没有符合筛选条件的未匹配或不兼容记录。")}
                   </td>
                 </tr>
               ) : (
-                (data?.pairs ?? []).map((p, idx) => (
+                displayedPairs.map((p, idx) => (
                   <tr
                     key={`${p.reporter_obs_id}-${p.partner_obs_id}-${idx}`}
                     className={p.exceeds_trigger ? "bg-[#fdf6e7]/40" : "hover:bg-[#f7f8fa]"}

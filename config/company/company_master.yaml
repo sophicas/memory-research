@@ -1,0 +1,183 @@
+schema_version: "1.0.0"
+last_reviewed: "2026-12-29"
+notes: >-
+  Canonical master list of major global memory semiconductor manufacturers for
+  entity linking across disclosures, trade context, and policy timelines.
+  This file stores public structural metadata only — never fabricated financials,
+  shipment volumes, or proprietary pricing.
+
+companies:
+  - company_id: samsung_electronics
+    canonical_name: "Samsung Electronics"
+    legal_entity: "Samsung Electronics Co., Ltd."
+    parent_entity: "Samsung Electronics Co., Ltd. (Samsung Group)"
+    ticker: "005930.KS"
+    exchange: "KRX"
+    country: "KOR"
+    ownership_notes: "Publicly listed South Korean conglomerate flagship; Device Solutions (DS) division operates Memory Business."
+    jv_notes: "Operates wholly owned fabs in South Korea (Hwaseong, Pyeongtaek), China (Xi'an NAND), and U.S. (Taylor/Austin foundry-focused)."
+    product_roles:
+      - "dram_idm"
+      - "nand_idm"
+      - "hbm_supplier"
+      - "module_supplier"
+    dram_exposure: true
+    nand_exposure: true
+    hbm_exposure: true
+    source_url: "https://www.samsung.com/global/ir/"
+    source_note: "Samsung Electronics official Investor Relations & annual business reports."
+    confidence: "high"
+
+  - company_id: sk_hynix
+    canonical_name: "SK hynix"
+    legal_entity: "SK hynix Inc."
+    parent_entity: "SK Square Co., Ltd. (SK Group)"
+    ticker: "000660.KS"
+    exchange: "KRX"
+    country: "KOR"
+    ownership_notes: "Publicly listed South Korean memory pure-play; SK Square is the largest shareholder."
+    jv_notes: "Wholly owns Solidigm (acquired former Intel NAND/SSD business; Dalian fab in China). Operates DRAM fabs in Icheon, Cheongju (KR), and Wuxi (CN)."
+    product_roles:
+      - "dram_idm"
+      - "nand_idm"
+      - "hbm_supplier"
+      - "ssd_supplier"
+    dram_exposure: true
+    nand_exposure: true
+    hbm_exposure: true
+    source_url: "https://www.skhynix.com/ir/"
+    source_note: "SK hynix official Investor Relations and Open DART filings (KR:00164779)."
+    confidence: "high"
+
+  - company_id: micron
+    canonical_name: "Micron"
+    legal_entity: "Micron Technology, Inc."
+    parent_entity: "Micron Technology, Inc."
+    ticker: "MU"
+    exchange: "NASDAQ"
+    country: "USA"
+    ownership_notes: "Publicly listed U.S. memory pure-play headquartered in Boise, Idaho."
+    jv_notes: "Operates major fabs in the U.S. (Idaho/Virginia/NY planned), Japan (Hiroshima DRAM), Taiwan (Taichung/Taoyuan DRAM), and Singapore (NAND/packaging)."
+    product_roles:
+      - "dram_idm"
+      - "nand_idm"
+      - "hbm_supplier"
+      - "ssd_supplier"
+    dram_exposure: true
+    nand_exposure: true
+    hbm_exposure: true
+    source_url: "https://investors.micron.com/"
+    source_note: "Micron Technology official Investor Relations & SEC EDGAR filings (10-K/10-Q)."
+    confidence: "high"
+
+  - company_id: kioxia
+    canonical_name: "Kioxia"
+    legal_entity: "Kioxia Holdings Corporation"
+    parent_entity: "Kioxia Holdings Corporation"
+    ticker: "285A.T"
+    exchange: "TSE"
+    country: "JPN"
+    ownership_notes: "Listed on Tokyo Stock Exchange Prime Market (Dec 2024 IPO); major legacy shareholders include Bain Capital consortium and Toshiba Corporation."
+    jv_notes: "Operates Flash Ventures manufacturing joint ventures with SanDisk (formerly Western Digital) at Yokkaichi and Kitakami fabs in Japan."
+    product_roles:
+      - "nand_idm"
+      - "ssd_supplier"
+    dram_exposure: false
+    nand_exposure: true
+    hbm_exposure: false
+    source_url: "https://www.kioxia-holdings.com/en-jp/ir/"
+    source_note: "Kioxia Holdings official Investor Relations and Tokyo Stock Exchange / EDINET disclosures."
+    confidence: "high"
+
+  - company_id: sandisk_wdc
+    canonical_name: "SanDisk / Western Digital"
+    legal_entity: "SanDisk Corporation (separated from Western Digital Corporation in Feb 2025)"
+    parent_entity: "SanDisk Corporation (independent public company; legacy NAND segment formerly under WDC)"
+    ticker: "SNDK (historical WDC)"
+    exchange: "NASDAQ"
+    country: "USA"
+    ownership_notes: "Western Digital completed the spin-off/separation of its flash memory business as SanDisk Corporation (SNDK) in February 2025."
+    jv_notes: "Flash Ventures manufacturing joint ventures with Kioxia in Yokkaichi and Kitakami, Japan."
+    product_roles:
+      - "nand_idm"
+      - "ssd_supplier"
+    dram_exposure: false
+    nand_exposure: true
+    hbm_exposure: false
+    source_url: "https://investor.wdc.com/"
+    source_note: "Western Digital / SanDisk separation disclosures and SEC filings (note historical ticker transition WDC -> SNDK)."
+    confidence: "high"
+
+  - company_id: nanya_technology
+    canonical_name: "Nanya Technology"
+    legal_entity: "Nanya Technology Corporation"
+    parent_entity: "Formosa Plastics Group affiliate (Nan Ya Plastics)"
+    ticker: "2408.TW"
+    exchange: "TWSE"
+    country: "TWN"
+    ownership_notes: "Publicly listed Taiwanese specialty/commodity DRAM manufacturer; affiliated with Formosa Plastics Group."
+    jv_notes: "Focused on DDR4/DDR5/LPDDR and specialty DRAM fabs in New Taipei City, Taiwan."
+    product_roles:
+      - "dram_idm"
+      - "specialty_dram"
+    dram_exposure: true
+    nand_exposure: false
+    hbm_exposure: false
+    source_url: "https://www.nanya.com/en/IR"
+    source_note: "Nanya Technology official IR and TWSE MOPS monthly revenue disclosures (TW:2408)."
+    confidence: "high"
+
+  - company_id: winbond_electronics
+    canonical_name: "Winbond Electronics"
+    legal_entity: "Winbond Electronics Corporation"
+    parent_entity: "Walsin Lihwa Group affiliate"
+    ticker: "2344.TW"
+    exchange: "TWSE"
+    country: "TWN"
+    ownership_notes: "Publicly listed Taiwanese specialty memory supplier; controls Nuvoton Technology (MCU/logic) subsidiary."
+    jv_notes: "Operates specialty DRAM and NOR/SLC NAND fabs in Taiwan (Taichung, Kaohsiung)."
+    product_roles:
+      - "specialty_dram"
+      - "nor_nand_flash"
+    dram_exposure: true
+    nand_exposure: true
+    hbm_exposure: false
+    source_url: "https://www.winbond.com/hq/about-winbond/investor-relations/"
+    source_note: "Winbond Electronics official IR and TWSE MOPS monthly revenue disclosures (TW:2344)."
+    confidence: "high"
+
+  - company_id: cxmt
+    canonical_name: "CXMT"
+    legal_entity: "ChangXin Memory Technologies, Inc."
+    parent_entity: "ChangXin Memory Technologies (private; Hefei/Chinese state-backed investors)"
+    ticker: null
+    exchange: null
+    country: "CHN"
+    ownership_notes: "Privately held Chinese DRAM manufacturer backed by Hefei municipal and national semiconductor investment funds."
+    jv_notes: "Limited public financial disclosure; primary manufacturing base in Hefei, Anhui, China."
+    product_roles:
+      - "dram_idm"
+    dram_exposure: true
+    nand_exposure: false
+    hbm_exposure: false
+    source_url: "https://www.cxmt.com/"
+    source_note: "Company public corporate site and policy/trade context references; private firm — no audited quarterly filings ingested."
+    confidence: "medium"
+
+  - company_id: ymtc
+    canonical_name: "YMTC"
+    legal_entity: "Yangtze Memory Technologies Corp."
+    parent_entity: "Yangtze Memory Technologies Co., Ltd. (state-backed consortium)"
+    ticker: null
+    exchange: null
+    country: "CHN"
+    ownership_notes: "Privately held Chinese 3D NAND flash manufacturer backed by state semiconductor investment funds."
+    jv_notes: "Limited public financial disclosure; primary manufacturing base in Wuhan, Hubei, China. Subject to U.S. BIS Entity List controls (verify in linked Federal Register text)."
+    product_roles:
+      - "nand_idm"
+    dram_exposure: false
+    nand_exposure: true
+    hbm_exposure: false
+    source_url: "https://www.ymtc.com/"
+    source_note: "Company public corporate site and U.S. Federal Register Entity List context; private firm — no audited quarterly filings ingested."
+    confidence: "medium"

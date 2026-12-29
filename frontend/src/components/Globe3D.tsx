@@ -57,6 +57,7 @@ interface Globe3DProps {
   showFlowLines: boolean;
   perspective: "reporter" | "partner";
   resetToken: number;
+  zoomSignal?: { seq: number; factor: number };
   directReporterCodes?: ReadonlySet<string>;
 }
 
@@ -232,6 +233,7 @@ export function Globe3D({
   showFlowLines,
   perspective,
   resetToken,
+  zoomSignal,
   directReporterCodes,
 }: Globe3DProps) {
   const { chinese } = useI18n();
@@ -384,6 +386,13 @@ export function Globe3D({
     velRef.current = [0, 0];
     dirtyBaseRef.current = true;
   }, [resetToken]);
+
+  // Apply explicit Zoom In / Zoom Out button signals
+  useEffect(() => {
+    if (!zoomSignal || zoomSignal.seq === 0) return;
+    zoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current * zoomSignal.factor));
+    dirtyBaseRef.current = true;
+  }, [zoomSignal]);
 
   // Smoothly focus camera on selected country when user clicks it
   useEffect(() => {
@@ -880,8 +889,12 @@ export function Globe3D({
       ctx.clearRect(0, 0, width, height);
       ctx.drawImage(baseCanvas, 0, 0, width, height);
 
-      // Pause pulse overlay during active drag/coast for instant 60fps rotation
-      if (!moving) {
+      // Pause pulse overlay during active drag/coast for instant 60fps rotation, or when reduced motion is preferred
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!moving && !prefersReducedMotion) {
         drawPulseOverlay(now, width, height);
       }
 
@@ -987,8 +1000,43 @@ export function Globe3D({
           }
           setTooltip(null);
         }}
-        className="w-full h-full cursor-grab active:cursor-grabbing block touch-none"
-        aria-label={tr("Interactive 3D rotatable global trade flow globe", "可旋转交互式三维全球贸易流向地球仪")}
+        tabIndex={0}
+        onKeyDown={(e) => {
+          const step = 8 / Math.max(1, zoomRef.current * 0.6);
+          if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            rotRef.current[0] = ((rotRef.current[0] + step + 540) % 360) - 180;
+            dirtyBaseRef.current = true;
+          } else if (e.key === "ArrowRight") {
+            e.preventDefault();
+            rotRef.current[0] = ((rotRef.current[0] - step + 540) % 360) - 180;
+            dirtyBaseRef.current = true;
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            rotRef.current[1] = Math.max(-75, Math.min(75, rotRef.current[1] - step));
+            dirtyBaseRef.current = true;
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            rotRef.current[1] = Math.max(-75, Math.min(75, rotRef.current[1] + step));
+            dirtyBaseRef.current = true;
+          } else if (e.key === "+" || e.key === "=") {
+            e.preventDefault();
+            zoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current * 1.25));
+            dirtyBaseRef.current = true;
+          } else if (e.key === "-" || e.key === "_") {
+            e.preventDefault();
+            zoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current * 0.8));
+            dirtyBaseRef.current = true;
+          } else if (e.key === "0" || e.key.toLowerCase() === "r") {
+            e.preventDefault();
+            rotRef.current = [...DEFAULT_ROT];
+            zoomRef.current = 1.0;
+            velRef.current = [0, 0];
+            dirtyBaseRef.current = true;
+          }
+        }}
+        className="w-full h-full cursor-grab active:cursor-grabbing block touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2251ff]"
+        aria-label={tr("Interactive 3D rotatable global trade flow globe (arrow keys rotate, +/- zoom, R reset)", "可旋转交互式三维全球贸易流向地球仪（方向键旋转，+/- 缩放，R 重置）")}
       />
 
       {/* Scale legend */}

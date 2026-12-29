@@ -8,6 +8,8 @@ import {
   Lock,
   ShieldAlert,
 } from "lucide-react";
+import { useI18n } from "../i18n";
+import { STATUS_LABELS_ZH } from "../lib/labels";
 
 const STATUS_STYLE: Record<string, { bg: string; text: string; border: string }> = {
   observed_positive: {
@@ -165,18 +167,21 @@ function renderIcon(key: string) {
 }
 
 export function StatusBadge({ status }: { status: string; dark?: boolean }) {
+  const { chinese } = useI18n();
   const key = (status || "unknown").toLowerCase();
   const s = STATUS_STYLE[key] ?? {
     bg: "bg-[#f4f6f8]",
     text: "text-[#334e68]",
     border: "border-[#dde2e8]",
   };
+  const label = chinese ? (STATUS_LABELS_ZH[key] ?? status) : status;
   return (
     <span
+      title={chinese && label !== status ? status : undefined}
       className={`inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[10px] font-medium code-mono whitespace-nowrap ${s.bg} ${s.text} ${s.border}`}
     >
       {renderIcon(key)}
-      <span>{status}</span>
+      <span>{label}</span>
     </span>
   );
 }

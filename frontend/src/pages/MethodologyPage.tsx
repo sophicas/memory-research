@@ -11,6 +11,7 @@ export function MethodologyPage() {
   const [data, setData] = useState<MethodologyResponse | null>(null);
   const [glossarySearch, setGlossarySearch] = useState("");
   const [domainFilter, setDomainFilter] = useState("");
+  const [showAllGlossary, setShowAllGlossary] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -53,6 +54,20 @@ export function MethodologyPage() {
   }
 
   const domains = Object.keys(data.glossary.domain_counts ?? {});
+  const taxonomyHierarchy = Array.isArray((data.product_taxonomy as Record<string, unknown> | undefined)?.hierarchy)
+    ? ((data.product_taxonomy as Record<string, unknown>).hierarchy as Array<{
+        id: string;
+        label_en?: string;
+        parent_id?: string | null;
+        hs2022_codes?: string[];
+        separable_in_hs6?: boolean;
+        notes?: string;
+      }>)
+    : [];
+  const taxonomyBaseline = (data.product_taxonomy as Record<string, unknown> | undefined)?.classification_baseline as
+    | { harmonized_system_revision?: string; broad_854232_caveat?: string; separate_ssd_code?: string }
+    | undefined;
+  const visibleTerms = showAllGlossary ? filteredTerms : filteredTerms.slice(0, 120);
 
   return (
     <div className="space-y-6">
@@ -97,30 +112,145 @@ export function MethodologyPage() {
         </div>
       </section>
 
-      {/* Geography Join Policy */}
-      <section className="rounded-sm border border-[#dde2e8] border-l-2 border-l-[#051c2c] bg-white p-4 text-xs space-y-1">
-        <div className="font-semibold text-[#051c2c]">
-          {tr(
-            `Natural Earth 1:50m Map Join Rule (v${data.geography.geo_map_version})`,
-            `Natural Earth 1:50m 地图关联规则（v${data.geography.geo_map_version}）`
+      {/* Product Taxonomy Tree */}
+      {taxonomyHierarchy.length > 0 && (
+        <section className="rounded-sm border border-[#dde2e8] bg-white p-5 space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#edf0f4] pb-2">
+            <h2 className="font-editorial text-base text-[#051c2c]">
+              {tr(
+                `Product Taxonomy Tree (v${data.product_taxonomy?.taxonomy_version ?? "1.0.0"} · ${taxonomyBaseline?.harmonized_system_revision ?? "HS2022"})`,
+                `产品分类树（v${data.product_taxonomy?.taxonomy_version ?? "1.0.0"} · ${taxonomyBaseline?.harmonized_system_revision ?? "HS2022"}）`
+              )}
+            </h2>
+            <span className="code-mono text-[10px] text-[#486581]">
+              {tr("SSD kept separate:", "SSD 独立统计：")} HS {taxonomyBaseline?.separate_ssd_code ?? "852351"}
+            </span>
+          </div>
+          {taxonomyBaseline?.broad_854232_caveat && (
+            <p className="text-[11px] text-[#5c3d00] bg-[#fdf6e7] border border-[#e5cfa0] rounded-sm px-3 py-2">
+              {taxonomyBaseline.broad_854232_caveat}
+            </p>
           )}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+            {taxonomyHierarchy.map((node) => (
+              <div
+                key={node.id}
+                className={`rounded-sm border border-[#dde2e8] p-3 space-y-1 ${
+                  node.parent_id ? "bg-[#fafbfc] pl-4 border-l-2 border-l-[#334e68]" : "bg-white"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#051c2c]">{node.label_en ?? node.id}</span>
+                  <span className="code-mono text-[10px] text-[#64748b]">
+                    {node.parent_id ? `↳ ${node.parent_id}` : tr("root", "根类")}
+                  </span>
+                </div>
+                {node.hs2022_codes && node.hs2022_codes.length > 0 && (
+                  <div className="code-mono text-[11px] text-[#0f766e]">
+                    HS: {node.hs2022_codes.join(", ")}
+                  </div>
+                )}
+                {node.separable_in_hs6 !== undefined && (
+                  <div className="text-[10px] text-[#64748b]">
+                    {node.separable_in_hs6
+                      ? tr("Separable at HS6", "HS6 可分离")
+                      : tr("Not separable at HS6", "HS6 不可分离")}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Geography Join Policy & Groups with Valid Dates */}
+      <section className="rounded-sm border border-[#dde2e8] border-l-2 border-l-[#051c2c] bg-white p-4 text-xs space-y-3">
+        <div className="space-y-1">
+          <div className="font-semibold text-[#051c2c]">
+            {tr(
+              `Natural Earth 1:50m Map Join Rule (v${data.geography.geo_map_version})`,
+              `Natural Earth 1:50m 地图关联规则（v${data.geography.geo_map_version}）`
+            )}
+          </div>
+          <p className="text-[#334e68]">
+            {tr("Primary key:", "主键：")}{" "}
+            <span className="code-mono text-[#0f766e] font-semibold">
+              {data.geography.map_join_config.primary_geojson_property ?? "ADM0_A3"}
+            </span>{" "}
+            · {tr("Fallback:", "备用键：")}{" "}
+            <span className="code-mono text-[#0f766e] font-semibold">
+              {data.geography.map_join_config.fallback_geojson_property ?? "ISO_A3_EH"}
+            </span>{" "}
+            · {tr("Forbidden:", "禁用键：")}{" "}
+            <span className="code-mono text-[#b42318] font-semibold">
+              {(data.geography.map_join_config.forbidden_join_properties ?? ["ISO_A2"]).join(", ")}
+            </span>
+          </p>
+          <p className="text-[#64748b]">{data.geography.map_join_config.notes}</p>
         </div>
-        <p className="text-[#334e68]">
-          {tr("Primary key:", "主键：")}{" "}
-          <span className="code-mono text-[#0f766e] font-semibold">
-            {data.geography.map_join_config.primary_geojson_property ?? "ADM0_A3"}
-          </span>{" "}
-          · {tr("Fallback:", "备用键：")}{" "}
-          <span className="code-mono text-[#0f766e] font-semibold">
-            {data.geography.map_join_config.fallback_geojson_property ?? "ISO_A3_EH"}
-          </span>{" "}
-          · {tr("Forbidden:", "禁用键：")}{" "}
-          <span className="code-mono text-[#b42318] font-semibold">
-            {(data.geography.map_join_config.forbidden_join_properties ?? ["ISO_A2"]).join(", ")}
-          </span>
-        </p>
-        <p className="text-[#64748b]">{data.geography.map_join_config.notes}</p>
+
+        {data.geography.groups && data.geography.groups.length > 0 && (
+          <div className="pt-3 border-t border-[#edf0f4] space-y-2.5">
+            <div className="font-semibold text-[#051c2c]">
+              {tr("Country Groups & Historical Validity Dates", "经济体分组与有效日期")}
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {data.geography.groups.map((grp) => (
+                <div key={grp.group_id} className="rounded-sm border border-[#dde2e8] bg-[#fafbfc] p-3 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#051c2c]">
+                      {grp.name_en} <span className="code-mono text-[10px] text-[#64748b]">({grp.group_id})</span>
+                    </span>
+                    <span className="code-mono text-[10px] text-[#486581]">
+                      {(grp.members ?? []).length} {tr("members", "成员")}
+                    </span>
+                  </div>
+                  {grp.notes && <p className="text-[11px] text-[#52606d]">{grp.notes}</p>}
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {(grp.members ?? []).map((m) => (
+                      <span
+                        key={`${grp.group_id}-${m.entity_id}`}
+                        title={m.note || `${m.valid_from ?? "?"} → ${m.valid_to ?? "present"}`}
+                        className={`code-mono text-[10px] px-1.5 py-0.5 rounded-sm border ${
+                          m.valid_to
+                            ? "border-[#e5cfa0] bg-[#fdf6e7] text-[#5c3d00]"
+                            : "border-[#dde2e8] bg-white text-[#334e68]"
+                        }`}
+                      >
+                        {m.entity_id}
+                        {m.valid_from ? ` ${m.valid_from.slice(0, 4)}–${m.valid_to ? m.valid_to.slice(0, 4) : ""}` : ""}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
+
+      {/* Deferred Modules Cards */}
+      {data.deferred_modules?.deferred_modules && data.deferred_modules.deferred_modules.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="font-editorial text-base text-[#051c2c]">
+            {tr("Deferred Modules & Post-V1 Roadmap", "延期模块与后续路线图")}
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {data.deferred_modules.deferred_modules.map((m) => (
+              <div key={m.id} className="rounded-sm border border-[#dde2e8] bg-white p-4 text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#051c2c]">{m.name}</span>
+                  <span className="code-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-[#eef2f6] text-[#486581]">
+                    {m.target_phase}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#334e68]">{m.scope}</p>
+                <p className="text-[11px] text-[#64748b]">{m.missing_data_rationale}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Validation Rules Table */}
       <section className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
@@ -205,7 +335,7 @@ export function MethodologyPage() {
             </div>
           </div>
         </div>
-        <div className="overflow-x-auto max-h-[460px]">
+        <div className="overflow-x-auto max-h-[520px]">
           <table className="w-full text-xs border-collapse">
             <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
               <tr>
@@ -217,7 +347,7 @@ export function MethodologyPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#edf0f4]">
-              {filteredTerms.slice(0, 120).map((term) => (
+              {visibleTerms.map((term) => (
                 <tr key={term.key} className="hover:bg-[#f7f8fa]">
                   <td className="px-3 py-2 font-semibold text-[#051c2c]">{term.en}</td>
                   <td className="px-3 py-2 font-medium text-[#132a42]">{term.zh_cn}</td>
@@ -229,11 +359,27 @@ export function MethodologyPage() {
             </tbody>
           </table>
           {filteredTerms.length > 120 && (
-            <div className="px-4 py-2 text-[11px] text-[#64748b] bg-[#f7f8fa] border-t border-[#dde2e8]">
-              {tr(
-                `Showing first 120 of ${filteredTerms.length} matching terms. Narrow your search to view more.`,
-                `当前显示前 120 条（共匹配 ${filteredTerms.length} 条术语），请缩小搜索范围以查看更多。`
-              )}
+            <div className="px-4 py-2.5 text-[11px] text-[#486581] bg-[#f7f8fa] border-t border-[#dde2e8] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {showAllGlossary
+                  ? tr(
+                      `Showing all ${filteredTerms.length} matching terms.`,
+                      `已显示全部 ${filteredTerms.length} 条匹配术语。`
+                    )
+                  : tr(
+                      `Showing first 120 of ${filteredTerms.length} matching terms.`,
+                      `当前显示前 120 条（共匹配 ${filteredTerms.length} 条术语）。`
+                    )}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAllGlossary((v) => !v)}
+                className="font-semibold text-[#2251ff] hover:underline"
+              >
+                {showAllGlossary
+                  ? tr("Collapse to 120", "收起至 120 条")
+                  : tr(`Show all ${filteredTerms.length}`, `展开全部 ${filteredTerms.length} 条`)}
+              </button>
             </div>
           )}
         </div>

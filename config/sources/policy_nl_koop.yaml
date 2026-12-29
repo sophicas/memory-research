@@ -1,0 +1,62 @@
+source_id: policy_nl_koop
+module: policy
+authority_tier: 5
+status: candidate
+schema_version: "1.0.0"
+expected_lag_days: 7
+
+publisher: "Kennis- en Exploitatiecentrum Officiële Overheidspublicaties (KOOP), Government of the Netherlands"
+dataset: "Dutch Official Gazette (Staatscourant) Semiconductor Export-Control Notices via SRU"
+url: "https://repository.overheid.nl/sru"
+access_method: "Public SRU XML API (keyless read-only GET)"
+reporter_coverage: "Netherlands"
+partner_coverage: "Global / regulated destinations (advanced semiconductor manufacturing equipment)"
+product_coverage: "Dutch national export-control regulations on advanced lithography and semiconductor equipment"
+classification: "Staatscourant document IDs (stcrt-YYYY-NNNNN) / Dual-use annex references"
+frequency: "ad_hoc (event-driven Official Gazette publications)"
+historical_depth: "Multi-year Official Gazette archive"
+revision_policy: "Amending ministerial regulations published chronologically in Staatscourant"
+publication_lag: "Same day as official Staatscourant publication"
+units: "N/A (legal/policy documents)"
+valuation: "N/A"
+terms: "https://www.overheid.nl/english/terms-of-use"
+commercial_use_rights: "Dutch government official publications are generally public domain / open reuse with attribution"
+automated_access_rights: "Permitted via official repository.overheid.nl SRU endpoint"
+local_retention_rights: "Permitted with attribution"
+redistribution_rights: "Permitted with attribution (restricted by project policy)"
+attribution_requirements: "Cite Staatscourant document ID, publication date, and officielebekendmakingen.nl URL"
+authentication_requirements: "None required"
+api_key_requirements: "None"
+rate_limits: "UNRESOLVED — Use conservative pacing"
+contact: "https://www.officielebekendmakingen.nl/"
+limitations: "Legal interpretation requires human review (not legal advice); SRU query excludes non-regulatory hits (parliamentary questions/grants)"
+last_review_date: "2026-12-29"
+retirement_status: active
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "Official Dutch government gazette (Staatscourant) via KOOP SRU API. Publicly accessible without API key."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Confirm ongoing SRU query filters when new semiconductor export-control decrees are published."
+  reviewer: null
+  review_date: "2026-12-29"
+  approval_date: null
+  items:
+    one_off_manual_access: { status: permitted, note: "Public web access on officielebekendmakingen.nl." }
+    automated_access: { status: permitted, note: "Official KOOP SRU XML endpoint." }
+    commercial_internal_research: { status: permitted, note: "Official government legal publications." }
+    local_storage: { status: permitted, note: "Permitted." }
+    retention_of_raw_files: { status: permitted, note: "Permitted." }
+    retention_of_derived_observations: { status: permitted, note: "Permitted." }
+    reuse_in_internal_dashboard: { status: permitted, note: "Internal dashboard display with source link." }
+    exported_reports: { status: permitted, note: "Permitted with Staatscourant citation." }
+    internal_distribution: { status: permitted, note: "Permitted." }
+    external_distribution: { status: restricted, note: "Project policy prohibits external publication." }
+    attribution: { status: permitted, note: "Cite Staatscourant document ID and URL." }
+    caching: { status: permitted, note: "Caching recommended." }
+    backups: { status: permitted, note: "Permitted." }
+    revision_history: { status: permitted, note: "Track amending ministerial decrees chronologically." }
+    api_use: { status: permitted, note: "Official repository.overheid.nl SRU endpoint." }
+    rate_limit_compliance: { status: unresolved, note: "Apply conservative pacing." }

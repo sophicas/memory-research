@@ -1,15 +1,46 @@
 import { useI18n } from "../i18n";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Ban, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Ban, ShieldCheck, X } from "lucide-react";
 import { api } from "../lib/api";
 import { StatusBadge } from "../components/StatusBadge";
-import type { EvidenceResponse } from "../types";
+import type { EvidenceResponse, SourceRecord } from "../types";
+
+const CATALOGUE_FIELD_ROWS: Array<{ key: keyof SourceRecord; en: string; zh: string }> = [
+  { key: "source_id", en: "1. Source ID", zh: "1. 数据源 ID" },
+  { key: "module", en: "2. Module", zh: "2. 模块" },
+  { key: "authority_tier", en: "3. Authority Tier", zh: "3. 权威层级" },
+  { key: "status", en: "4. Status", zh: "4. 状态" },
+  { key: "publisher", en: "5. Publisher", zh: "5. 发布机构" },
+  { key: "dataset", en: "6. Dataset", zh: "6. 数据集" },
+  { key: "url", en: "7. URL", zh: "7. 链接" },
+  { key: "access_method", en: "8. Access Method", zh: "8. 访问方式" },
+  { key: "reporter_coverage", en: "9. Reporter Coverage", zh: "9. 报告方覆盖" },
+  { key: "partner_coverage", en: "10. Partner Coverage", zh: "10. 伙伴方覆盖" },
+  { key: "product_coverage", en: "11. Product Coverage", zh: "11. 产品覆盖" },
+  { key: "classification", en: "12. Classification", zh: "12. 分类体系" },
+  { key: "frequency", en: "13. Frequency", zh: "13. 频率" },
+  { key: "historical_depth", en: "14. Historical Depth", zh: "14. 历史深度" },
+  { key: "revision_policy", en: "15. Revision Policy", zh: "15. 修订政策" },
+  { key: "publication_lag", en: "16. Publication Lag", zh: "16. 发布滞后" },
+  { key: "units", en: "17. Units", zh: "17. 计量单位" },
+  { key: "valuation", en: "18. Valuation", zh: "18. 估价口径" },
+  { key: "terms", en: "19. Terms URL / Notice", zh: "19. 条款说明" },
+  { key: "commercial_use_rights", en: "20. Commercial Use Rights", zh: "20. 商用权限" },
+  { key: "automated_access_rights", en: "21. Automated Access Rights", zh: "21. 自动抓取权限" },
+  { key: "local_retention_rights", en: "22. Local Retention Rights", zh: "22. 本地留存权限" },
+  { key: "redistribution_rights", en: "23. Redistribution Rights", zh: "23. 再分发权限" },
+  { key: "attribution_requirements", en: "24. Attribution Requirements", zh: "24. 署名要求" },
+  { key: "authentication_requirements", en: "25. Auth / API Key", zh: "25. 认证 / 密钥要求" },
+  { key: "rate_limits", en: "26. Rate Limits", zh: "26. 速率限制" },
+  { key: "limitations", en: "27. Limitations & Caveats", zh: "27. 局限与说明" },
+];
 
 export function EvidencePage() {
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [data, setData] = useState<EvidenceResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [selectedSource, setSelectedSource] = useState<SourceRecord | null>(null);
 
   useEffect(() => {
     api
@@ -62,7 +93,16 @@ export function EvidencePage() {
             return (
               <div
                 key={src.source_id}
-                className={`rounded-sm border p-4 space-y-2.5 bg-white ${
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedSource(src)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedSource(src);
+                  }
+                }}
+                className={`rounded-sm border p-4 space-y-2.5 bg-white cursor-pointer hover:border-[#2251ff]/50 transition-colors ${
                   isBlocked ? "border-[#f3c6c2] border-l-2 border-l-[#b42318]" : "border-[#dde2e8]"
                 }`}
               >
@@ -92,8 +132,8 @@ export function EvidencePage() {
                   <span className="code-mono">
                     {tr("Rights:", "权利判定：")} {src.rights_decision}
                   </span>
-                  <span className="code-mono">
-                    {tr(`Checklist: ${src.rights_items_total} items`, `清单：${src.rights_items_total} 项`)}
+                  <span className="code-mono text-[#2251ff]">
+                    {tr(`Inspect ${src.rights_items_total} items →`, `查看 ${src.rights_items_total} 项 →`)}
                   </span>
                 </div>
               </div>
@@ -131,15 +171,18 @@ export function EvidencePage() {
 
       {/* Full Source Catalog & Rights Checklist Matrix */}
       <section className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
-        <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8]">
+        <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8] flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-editorial text-base text-[#051c2c]">
             {tr(
               `Complete Source Catalogue & 16-Item Rights Summary (${data.catalog_sources.length})`,
               `完整数据源目录与 16 项权利摘要（${data.catalog_sources.length}）`
             )}
           </h2>
+          <span className="text-[11px] text-[#64748b]">
+            {tr("Click any row to inspect all 27 fields & 16 rights items", "点击任意行查看全部 27 项字段与 16 项权利清单")}
+          </span>
         </div>
-        <div className="overflow-x-auto max-h-[420px]">
+        <div className="overflow-x-auto max-h-[460px]">
           <table className="w-full text-xs border-collapse">
             <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
               <tr>
@@ -148,6 +191,7 @@ export function EvidencePage() {
                 <th className="px-3 py-2 text-center font-semibold">{tr("Tier", "层级")}</th>
                 <th className="px-3 py-2 text-left font-semibold">{tr("Status", "状态")}</th>
                 <th className="px-3 py-2 text-left font-semibold">{tr("Rights Decision", "权利判定")}</th>
+                <th className="px-3 py-2 text-left font-semibold">{tr("Checklist", "清单项")}</th>
                 <th className="px-3 py-2 text-left font-semibold">{tr("Publisher", "发布机构")}</th>
                 <th className="px-3 py-2 text-left font-semibold">{tr("Auth / Key", "认证 / 密钥")}</th>
               </tr>
@@ -156,13 +200,24 @@ export function EvidencePage() {
               {data.catalog_sources.map((src) => (
                 <tr
                   key={src.source_id}
-                  className={src.status === "blocked" ? "bg-[#fef3f2]/50" : "hover:bg-[#f7f8fa]"}
+                  tabIndex={0}
+                  onClick={() => setSelectedSource(src)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedSource(src);
+                    }
+                  }}
+                  className={`cursor-pointer transition-colors ${
+                    src.status === "blocked" ? "bg-[#fef3f2]/50 hover:bg-[#fef3f2]" : "hover:bg-[#f1f4f8]"
+                  }`}
                 >
-                  <td className="px-3 py-2 code-mono font-medium text-[#051c2c]">{src.source_id}</td>
+                  <td className="px-3 py-2 code-mono font-medium text-[#2251ff] underline decoration-[#cbd5e1]">{src.source_id}</td>
                   <td className="px-3 py-2 code-mono text-[#64748b]">{src.module}</td>
                   <td className="px-3 py-2 text-center tabular-nums">{src.authority_tier ?? "—"}</td>
                   <td className="px-3 py-2"><StatusBadge status={src.status} /></td>
                   <td className="px-3 py-2"><StatusBadge status={src.rights_decision} /></td>
+                  <td className="px-3 py-2 code-mono text-[#486581]">{src.rights_items_total}</td>
                   <td className="px-3 py-2 text-[#334e68]">{src.publisher}</td>
                   <td className="px-3 py-2 text-[11px] text-[#64748b] max-w-xs truncate">
                     {src.api_key_requirements ?? "—"}
@@ -173,6 +228,133 @@ export function EvidencePage() {
           </table>
         </div>
       </section>
+
+      {/* Expandable 27-Field Catalogue & 16-Item Rights Checklist Drawer */}
+      {selectedSource && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-[#051c2c]/35 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedSource.source_id}
+          onClick={() => setSelectedSource(null)}
+        >
+          <div
+            className="w-full max-w-2xl bg-white h-full overflow-y-auto border-l border-[#c2cbd6] shadow-xl p-6 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#dde2e8] pb-3">
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.12em] text-[#486581] font-semibold">
+                  {tr("27-Field Source Catalogue & 16-Item Rights Checklist", "27 项数据源目录与 16 项权利清单")}
+                </div>
+                <h2 className="font-editorial text-xl text-[#051c2c] mt-0.5 code-mono">
+                  {selectedSource.source_id}
+                </h2>
+                <p className="text-xs text-[#64748b] mt-0.5 code-mono">{selectedSource.config_path}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedSource(null)}
+                aria-label={tr("Close drawer", "关闭抽屉")}
+                className="p-1.5 rounded-sm border border-[#dde2e8] hover:bg-[#f7f8fa] text-[#334e68]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <StatusBadge status={selectedSource.status} />
+              <StatusBadge status={selectedSource.rights_decision} />
+              {selectedSource.last_review_date && (
+                <span className="code-mono text-[11px] text-[#64748b]">
+                  {tr("Reviewed:", "审核日期：")} {selectedSource.last_review_date}
+                </span>
+              )}
+              {selectedSource.expected_lag_days !== undefined && (
+                <span className="code-mono text-[11px] text-[#64748b]">
+                  {tr("Expected lag:", "预期滞后：")} {selectedSource.expected_lag_days}d
+                </span>
+              )}
+            </div>
+
+            {/* 27 Catalogue Fields */}
+            <section className="space-y-2">
+              <h3 className="font-editorial text-base text-[#051c2c] border-b border-[#edf0f4] pb-1.5">
+                {tr("Catalogue Fields (27)", "目录字段（27 项）")}
+              </h3>
+              <dl className="grid grid-cols-1 divide-y divide-[#edf0f4] text-xs border border-[#dde2e8] rounded-sm">
+                {CATALOGUE_FIELD_ROWS.map((row) => {
+                  const rawVal = selectedSource[row.key];
+                  const val = rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== ""
+                    ? String(rawVal)
+                    : "—";
+                  return (
+                    <div key={row.key} className="grid grid-cols-1 sm:grid-cols-3 gap-1 px-3 py-2">
+                      <dt className="font-semibold text-[#486581]">{tr(row.en, row.zh)}</dt>
+                      <dd className="sm:col-span-2 text-[#051c2c] break-words">
+                        {val.startsWith("http") ? (
+                          <a
+                            href={val}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[#2251ff] underline break-all"
+                          >
+                            {val}
+                          </a>
+                        ) : (
+                          val
+                        )}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </section>
+
+            {/* 16-Item Rights Checklist */}
+            <section className="space-y-2">
+              <h3 className="font-editorial text-base text-[#051c2c] border-b border-[#edf0f4] pb-1.5">
+                {tr(
+                  `Rights Checklist (${Object.keys(selectedSource.rights_items ?? {}).length || selectedSource.rights_items_total} items)`,
+                  `权利审核清单（${Object.keys(selectedSource.rights_items ?? {}).length || selectedSource.rights_items_total} 项）`
+                )}
+              </h3>
+              {selectedSource.rights_note && (
+                <div className="rounded-sm border border-[#e5cfa0] bg-[#fdf6e7]/60 px-3 py-2 text-xs text-[#5c3d00]">
+                  {selectedSource.rights_note}
+                </div>
+              )}
+              <div className="divide-y divide-[#edf0f4] border border-[#dde2e8] rounded-sm text-xs">
+                {Object.entries(selectedSource.rights_items ?? {}).length === 0 ? (
+                  <div className="px-3 py-3 text-[#64748b]">
+                    {tr("No detailed rights items available for this source.", "该数据源暂无详细权利清单项。")}
+                  </div>
+                ) : (
+                  Object.entries(selectedSource.rights_items ?? {}).map(([itemKey, entry]) => (
+                    <div key={itemKey} className="px-3 py-2 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="code-mono font-medium text-[#051c2c]">{itemKey}</span>
+                        <StatusBadge status={entry.status || "unknown"} />
+                      </div>
+                      {entry.note && <p className="text-[11px] text-[#52606d]">{entry.note}</p>}
+                    </div>
+                  ))
+                )}
+              </div>
+              {selectedSource.unresolved_questions && selectedSource.unresolved_questions.length > 0 && (
+                <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-3 text-xs text-[#b42318] space-y-1">
+                  <div className="font-semibold">{tr("Unresolved Questions", "待解决问题")}</div>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {selectedSource.unresolved_questions.map((q, idx) => (
+                      <li key={idx}>{q}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -180,3 +180,101 @@ def test_mirror_surfaces_unmatched_and_historical_deviation() -> None:
     pairs = engine.compare([exp, imp], historical_pairs=history)
     expected_spd = 200.0 * (10.0 - 12.0) / 22.0
     assert pairs[0]["historical_deviation"] == pytest.approx(expected_spd - (-6.0))
+
+
+def test_mirror_zero_denominator_and_true_zero_values() -> None:
+    exp_zero = _obs(
+        source_id="src_kor", reporter_code_native="410", partner_code_native="156",
+        flow_code="export", incoterm_basis="FOB", valuation_basis="fob",
+        quality_status="observed_true_zero",
+        source_usd_value=0.0, native_value=0.0, quantity_1=0.0,
+    )
+    imp_zero = _obs(
+        source_id="src_chn", reporter_code_native="156", partner_code_native="410",
+        reporter_name_native="China", partner_name_native="Republic of Korea",
+        flow_code="import", incoterm_basis="CIF", valuation_basis="cif",
+        quality_status="observed_true_zero",
+        source_usd_value=0.0, native_value=0.0, quantity_1=0.0,
+    )
+    engine = MirrorComparisonEngine()
+    pairs = engine.compare([exp_zero, imp_zero])
+    assert len(pairs) == 1
+    p = pairs[0]
+    # Zero denominator must never raise ZeroDivisionError or produce NaN/inf.
+    assert p["sym_pct_diff"] is None
+    assert p["exceeds_trigger"] is False
+
+
+def test_mirror_missing_partner_code_remains_unmatched() -> None:
+    exp_missing_partner = _obs(
+        source_id="src_kor", reporter_code_native="410",
+        partner_code_native="UNKNOWN", partner_name_native="Unknown",
+        flow_code="export", incoterm_basis="FOB", valuation_basis="fob",
+        source_usd_value=5_000_000.0, native_value=5_000_000.0,
+    )
+    imp_valid = _obs(
+        source_id="src_chn", reporter_code_native="156", partner_code_native="410",
+        reporter_name_native="China", partner_name_native="Republic of Korea",
+        flow_code="import", incoterm_basis="CIF", valuation_basis="cif",
+        source_usd_value=5_100_000.0, native_value=5_100_000.0,
+    )
+    engine = MirrorComparisonEngine()
+    pairs = engine.compare([exp_missing_partner, imp_valid])
+    assert len(pairs) == 2
+    assert all(p["compatibility_status"] == "unmatched" for p in pairs)
+    # Each unmatched row has exactly one missing side (never silently paired).
+    assert all((p["reporter_obs_id"] is None) != (p["partner_obs_id"] is None) for p in pairs)
+
+
+def test_mirror_fob_cif_same_basis_and_unit_case_insensitivity() -> None:
+    exp = _obs(
+        source_id="src_kor", reporter_code_native="410", partner_code_native="156",
+        flow_code="export", incoterm_basis="FOB", valuation_basis="fob",
+        quantity_1_unit="KG",
+        source_usd_value=10_000_000.0, native_value=10_000_000.0,
+    )
+    imp_same_basis = _obs(
+        source_id="src_chn", reporter_code_native="156", partner_code_native="410",
+        reporter_name_native="China", partner_name_native="Republic of Korea",
+        flow_code="import", incoterm_basis="FOB", valuation_basis="fob",
+        quantity_1_unit="kg",
+        source_usd_value=10_500_000.0, native_value=10_500_000.0,
+    )
+    engine = MirrorComparisonEngine(MirrorEngineConfig(discrepancy_threshold_pct=10.0))
+    pairs = engine.compare([exp, imp_same_basis])
+    assert len(pairs) == 1
+    p = pairs[0]
+    assert p["compatibility_status"] == "valid_pair"
+    assert p["reporter_basis"] == "FOB"
+    assert p["partner_basis"] == "FOB"
+    assert p["unit_compatible"] is True
+    assert p["exceeds_trigger"] is False
+
+
+def test_mirror_incompatible_classification_revision_and_unit_both_rejected() -> None:
+    exp = _obs(
+        source_id="src_kor", reporter_code_native="410", partner_code_native="156",
+        flow_code="export", classification_system="HS", classification_revision="HS2022",
+        quantity_1_unit="kg",
+    )
+    imp_rev = _obs(
+        source_id="src_chn", reporter_code_native="156", partner_code_native="410",
+        reporter_name_native="China", partner_name_native="Republic of Korea",
+        flow_code="import", classification_system="HS", classification_revision="HS2017",
+        quantity_1_unit="kg",
+    )
+    imp_unit = _obs(
+        source_id="src_chn", reporter_code_native="156", partner_code_native="410",
+        reporter_name_native="China", partner_name_native="Republic of Korea",
+        flow_code="import", classification_system="HS", classification_revision="HS2022",
+        quantity_1_unit="units",
+    )
+    engine = MirrorComparisonEngine()
+    res_rev = engine.compare([exp, imp_rev])
+    assert res_rev[0]["compatibility_status"] == "incompatible_classification"
+    assert res_rev[0]["sym_pct_diff"] is None
+
+    res_unit = engine.compare([exp, imp_unit])
+    assert res_unit[0]["compatibility_status"] == "incompatible_unit"
+    assert res_unit[0]["sym_pct_diff"] is None
+

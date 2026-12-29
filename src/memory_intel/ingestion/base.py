@@ -306,7 +306,7 @@ class BaseSourceAdapter(ABC):
                     home = client.get(session_home, headers={"User-Agent": self.user_agent}, follow_redirects=True)
                     home.raise_for_status()
                     self.rate_limiter.acquire(self.config.source_id, self.default_min_interval_s)
-                return client.get(url, params=params, headers=req_headers)
+                return client.get(url, params=params, headers=req_headers, follow_redirects=bool(session_home))
 
         response = execute_with_retry(
             self.config.source_id,

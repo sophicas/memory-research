@@ -235,6 +235,10 @@ def _apply_trade_filters(
     status: str | None = None,
     search: str | None = None,
     include_reexports: bool = False,
+    frequency: str | None = None,
+    classification_revision: str | None = None,
+    customs_regime: str | None = None,
+    country_group_members: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     search_q = search.strip().lower() if search and search.strip() else None
@@ -245,6 +249,14 @@ def _apply_trade_filters(
     src_q = source_id.strip().lower() if source_id and source_id.strip() else None
     val_q = valuation_basis.strip().lower() if valuation_basis and valuation_basis.strip() else None
     st_q = status.strip().lower() if status and status.strip() else None
+    freq_q = frequency.strip().lower() if frequency and frequency.strip() else None
+    cls_q = (
+        classification_revision.strip().lower()
+        if classification_revision and classification_revision.strip()
+        else None
+    )
+    regime_q = customs_regime.strip().lower() if customs_regime and customs_regime.strip() else None
+    group_upper = {m.upper() for m in country_group_members} if country_group_members else None
 
     for row in rows:
         period = str(row.get("period_key") or "")
@@ -288,6 +300,29 @@ def _apply_trade_filters(
                 continue
         if st_q and str(row.get("quality_status") or "").lower() != st_q:
             continue
+        if freq_q and str(row.get("frequency") or "").lower() != freq_q:
+            continue
+        if cls_q:
+            cls_val = str(
+                row.get("classification_revision") or row.get("hs_version") or ""
+            ).lower()
+            if cls_val != cls_q:
+                continue
+        if regime_q:
+            reg_val = str(
+                row.get("customs_regime") or row.get("trade_system") or ""
+            ).lower()
+            if reg_val != regime_q:
+                continue
+        if group_upper is not None:
+            row_ids = {
+                str(row.get("reporter_entity_id") or "").upper(),
+                str(row.get("partner_entity_id") or "").upper(),
+                str(row.get("reporter_code_native") or "").upper(),
+                str(row.get("partner_code_native") or "").upper(),
+            }
+            if not (row_ids & group_upper):
+                continue
         if search_q:
             haystack = " ".join(
                 str(row.get(k) or "")
@@ -1148,6 +1183,10 @@ def create_app(
         source_id: str | None = Query(default=None),
         valuation_basis: str | None = Query(default=None),
         status: str | None = Query(default=None),
+        frequency: str | None = Query(default=None),
+        classification_revision: str | None = Query(default=None),
+        customs_regime: str | None = Query(default=None),
+        country_group: str | None = Query(default=None),
         search: str | None = Query(default=None),
         include_reexports: bool = Query(default=False),
         sort_by: str = Query(default="period_key"),
@@ -1157,6 +1196,23 @@ def create_app(
     ) -> dict[str, Any]:
         bundle = snapshot_reader.load_active()
         all_rows = snapshot_reader.merged_observations(bundle)
+        geo_data = catalog.load_geography()
+        geo_groups = geo_data.get("groups") or []
+        group_members: set[str] | None = None
+        if country_group and country_group.strip():
+            cg = country_group.strip().upper()
+            for grp in geo_groups:
+                if str(grp.get("group_id") or "").upper() == cg:
+                    group_members = {
+                        str(m.get("entity_id") or "").upper()
+                        for m in (grp.get("members") or [])
+                        if m.get("entity_id")
+                    }
+                    if grp.get("aggregate_entity_id"):
+                        group_members.add(str(grp["aggregate_entity_id"]).upper())
+                    break
+            if group_members is None:
+                group_members = set()
 
         filtered = _apply_trade_filters(
             all_rows,
@@ -1172,6 +1228,10 @@ def create_app(
             status=status,
             search=search,
             include_reexports=include_reexports,
+            frequency=frequency,
+            classification_revision=classification_revision,
+            customs_regime=customs_regime,
+            country_group_members=group_members,
         )
 
         allowed_sorts = {
@@ -1304,6 +1364,26 @@ def create_app(
                 {str(r.get("quality_status")) for r in all_rows if r.get("quality_status")}
             ),
             "periods": sorted({str(r.get("period_key")) for r in all_rows if r.get("period_key")}),
+            "frequencies": sorted(
+                {str(r.get("frequency")) for r in all_rows if r.get("frequency")}
+            ),
+            "classification_revisions": sorted(
+                {
+                    str(r.get("classification_revision") or r.get("hs_version"))
+                    for r in all_rows
+                    if r.get("classification_revision") or r.get("hs_version")
+                }
+            ),
+            "customs_regimes": sorted(
+                {
+                    str(r.get("customs_regime") or r.get("trade_system"))
+                    for r in all_rows
+                    if r.get("customs_regime") or r.get("trade_system")
+                }
+            ),
+            "country_groups": sorted(
+                {str(g.get("group_id")) for g in geo_groups if g.get("group_id")}
+            ),
         }
 
         active_filters = {
@@ -1319,6 +1399,10 @@ def create_app(
                 "source_id": source_id,
                 "valuation_basis": valuation_basis,
                 "status": status,
+                "frequency": frequency,
+                "classification_revision": classification_revision,
+                "customs_regime": customs_regime,
+                "country_group": country_group,
                 "search": search,
             }.items()
             if v is not None and str(v).strip() != ""
@@ -1502,6 +1586,44 @@ def create_app(
             },
         )
 
+    def _prefilter_extended_trade_rows(
+        rows: list[dict[str, Any]],
+        *,
+        frequency: str | None,
+        classification_revision: str | None,
+        customs_regime: str | None,
+        country_group: str | None,
+        include_reexports: bool,
+    ) -> list[dict[str, Any]]:
+        if not any(
+            v and v.strip()
+            for v in (frequency, classification_revision, customs_regime, country_group)
+        ):
+            return rows
+        group_members: set[str] | None = None
+        if country_group and country_group.strip():
+            cg = country_group.strip().upper()
+            for grp in (catalog.load_geography().get("groups") or []):
+                if str(grp.get("group_id") or "").upper() == cg:
+                    group_members = {
+                        str(m.get("entity_id") or "").upper()
+                        for m in (grp.get("members") or [])
+                        if m.get("entity_id")
+                    }
+                    if grp.get("aggregate_entity_id"):
+                        group_members.add(str(grp["aggregate_entity_id"]).upper())
+                    break
+            if group_members is None:
+                group_members = set()
+        return _apply_trade_filters(
+            rows,
+            frequency=frequency,
+            classification_revision=classification_revision,
+            customs_regime=customs_regime,
+            country_group_members=group_members,
+            include_reexports=include_reexports,
+        )
+
     @app.get("/api/exports/csv")
     def api_exports_csv(
         date_from: str | None = Query(default=None),
@@ -1514,6 +1636,10 @@ def create_app(
         source_id: str | None = Query(default=None),
         valuation_basis: str | None = Query(default=None),
         status: str | None = Query(default=None),
+        frequency: str | None = Query(default=None),
+        classification_revision: str | None = Query(default=None),
+        customs_regime: str | None = Query(default=None),
+        country_group: str | None = Query(default=None),
         search: str | None = Query(default=None),
         include_reexports: bool = Query(default=False),
         bom: bool = Query(default=False),
@@ -1523,6 +1649,14 @@ def create_app(
     ) -> Response:
         bundle = snapshot_reader.load_snapshot(snapshot_id)
         rows = snapshot_reader.merged_observations(bundle)
+        rows = _prefilter_extended_trade_rows(
+            rows,
+            frequency=frequency,
+            classification_revision=classification_revision,
+            customs_regime=customs_regime,
+            country_group=country_group,
+            include_reexports=include_reexports,
+        )
         filters = {
             "date_from": date_from,
             "date_to": date_to,
@@ -1570,6 +1704,10 @@ def create_app(
         source_id: str | None = Query(default=None),
         valuation_basis: str | None = Query(default=None),
         status: str | None = Query(default=None),
+        frequency: str | None = Query(default=None),
+        classification_revision: str | None = Query(default=None),
+        customs_regime: str | None = Query(default=None),
+        country_group: str | None = Query(default=None),
         search: str | None = Query(default=None),
         include_reexports: bool = Query(default=False),
         snapshot_id: str | None = Query(default=None),
@@ -1577,6 +1715,14 @@ def create_app(
     ) -> Response:
         bundle = snapshot_reader.load_snapshot(snapshot_id)
         rows = snapshot_reader.merged_observations(bundle)
+        rows = _prefilter_extended_trade_rows(
+            rows,
+            frequency=frequency,
+            classification_revision=classification_revision,
+            customs_regime=customs_regime,
+            country_group=country_group,
+            include_reexports=include_reexports,
+        )
         filters = {
             "date_from": date_from,
             "date_to": date_to,
@@ -1653,13 +1799,43 @@ def create_app(
         gate = app_cfg.get("gate_status") or {}
         sources = catalog.load_sources()
         bundle = snapshot_reader.load_active()
-        stale_set = set(bundle.manifest.get("stale_sources") or [])
-        enriched = [{**s, "is_stale": s["source_id"] in stale_set} for s in sources]
+        manifest = bundle.manifest or {}
+        stale_set = set(manifest.get("stale_sources") or [])
+        vintages = manifest.get("source_vintages") or {}
+        obs_counts: dict[str, int] = defaultdict(int)
+        for row in snapshot_reader.merged_observations(bundle):
+            sid = str(row.get("source_id") or "")
+            if sid:
+                obs_counts[sid] += 1
+        enriched = [
+            {
+                **s,
+                "is_stale": s["source_id"] in stale_set,
+                "last_vintage": vintages.get(s["source_id"]),
+                "row_count": obs_counts.get(s["source_id"], 0),
+            }
+            for s in sources
+        ]
         return {
             "gate_1_approved": bool(gate.get("gate_1_approved", False)),
             "live_ingestion_enabled": bool(gate.get("live_ingestion_enabled", False)),
             "total_count": len(enriched),
             "blocked_count": sum(1 for s in enriched if s.get("status") == "blocked"),
+            "active_snapshot": {
+                "snapshot_id": bundle.snapshot_id,
+                "created_ts": manifest.get("created_ts"),
+                "data_label": bundle.data_label,
+                "software_version": manifest.get("software_version"),
+                "schema_version": manifest.get("schema_version"),
+                "methodology_version": manifest.get("methodology_version"),
+                "calculation_version": manifest.get("calculation_version"),
+                "taxonomy_version": manifest.get("taxonomy_version"),
+                "geo_map_version": manifest.get("geo_map_version"),
+                "row_counts": manifest.get("row_counts") or {},
+                "coverage_summary": manifest.get("coverage_summary") or {},
+                "validation_summary": manifest.get("validation_summary") or {},
+                "warnings": list(manifest.get("warnings") or []),
+            },
             "sources": enriched,
         }
 

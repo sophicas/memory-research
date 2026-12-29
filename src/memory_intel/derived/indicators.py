@@ -654,10 +654,14 @@ class DerivedIndicatorBuilder:
         self._geo_map_version = str(self._entities_cfg.get("geo_map_version") or "1.0.0")
         self._taxonomy_version = str(self._taxonomy_cfg.get("taxonomy_version") or "1.0.0")
         self._product_lookup: dict[str, dict[str, str]] = {}
+        self._product_lookup_normalized: dict[str, dict[str, str]] = {}
         for row in self._concordance_rows:
             code = str(row.get("original_code") or "").strip()
             if code and code != "UNRESOLVED":
                 self._product_lookup[code] = row
+                norm_code = code.replace(".", "").replace(" ", "")
+                if norm_code and norm_code not in self._product_lookup_normalized:
+                    self._product_lookup_normalized[norm_code] = row
 
     def map_entity(self, code_native: str | None, name_native: str | None) -> str:
         """Resolve native reporter/partner code or name to canonical entity_id."""
@@ -677,6 +681,9 @@ class DerivedIndicatorBuilder:
         """Resolve product code to (harmonised_product_id, concordance_version, confidence)."""
         code = str(product_code_native or "").strip()
         entry = self._product_lookup.get(code)
+        if entry is None and code:
+            norm_code = code.replace(".", "").replace(" ", "")
+            entry = self._product_lookup_normalized.get(norm_code)
         if entry is None:
             return ("unmapped", self._taxonomy_version, "unresolved")
         return (
