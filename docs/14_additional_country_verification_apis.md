@@ -6,7 +6,7 @@
 
 ---
 
-## 1. Existing Configured Keys (15 Saved)
+## 1. Existing Configured Keys (19 Saved)
 
 | Env / Secret Name | Region / Source | Status | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -25,6 +25,10 @@
 | `BOT_STATISTICS_API_TOKEN` | Thailand — Bank of Thailand Statistics | Saved (GitHub Secrets + `.env`) | Trade balance & industrial indices (ASEAN check) |
 | `BOT_EXCHANGE_RATE_API_TOKEN` | Thailand — Bank of Thailand FX | Saved (GitHub Secrets + `.env`) | Official THB/USD FX normalization |
 | `UN_COMTRADE_API_KEY` | Global — UN Comtrade v1 API | Saved (GitHub Secrets + `.env`) | Higher-quota HS `854232` bilateral trade incl. `KOR`, `CHN`, Asia hubs *(local-only pending UNSD redistribution permission)* |
+| `FINNHUB_API_KEY` | Global — Finnhub API | Saved (GitHub Secrets + `.env`) | Company news, market news & US earnings calendar (MU, NVDA, AMD, WDC, hyperscalers) |
+| `MARKETAUX_API_KEY` | Global — Marketaux News API | Saved (GitHub Secrets + `.env`) | Entity-tagged semiconductor news & sentiment (free X alternative) |
+| `GNEWS_API_KEY` | Global — GNews API | Saved (GitHub Secrets + `.env`) | Multilingual news headlines across KR/JP/TW/CN/EU semiconductor events |
+| `EIA_API_KEY` | US — EIA Open Data API v2 | Saved (GitHub Secrets + `.env`) | Electricity & natural gas prices / generation for fab & AI data-center power |
 
 ---
 
@@ -34,10 +38,6 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **KR Cycle & Inventory** | **KOSIS Open API** (Statistics Korea) | Free key | https://kosis.kr/openapi/ | Semiconductor production, shipment & **inventory indices** (memory cycle turning points) | **High** |
 | **KR FX & Prices** | **Bank of Korea ECOS Open API** | Free key (~1,000 calls/day) | [Portal](https://ecos.bok.or.kr/api/) · [Key Signup](https://ecos.bok.or.kr/api/#/AuthKeyApply) | KRW/USD FX, semiconductor export price indices & PPI | **High** |
-| **News & Earnings** | **Finnhub API** | Free key (US earnings calendar 1 mo, company news 1 yr) | [Signup](https://finnhub.io/) · [Docs](https://finnhub.io/docs/api) | Free company news, market news & earnings calendar for MU, NVDA, AMD, WDC, hyperscalers | **High** |
-| **News & Sentiment** | **Marketaux Financial News API** | Free self-serve tier (80+ markets, 5,000+ sources) | https://www.marketaux.com/ | Entity-tagged semiconductor news & sentiment (free alternative to X API v2) | **Medium–High** |
-| **News Headlines** | **GNews API** | Free tier (80,000+ sources, 41 languages) | https://gnews.io/ | Multilingual news coverage across KR/JP/TW/CN/EU semiconductor events | Medium |
-| **Energy / AI Power** | **US EIA Open Data API v2** | Free key | [Portal](https://www.eia.gov/opendata/) · [Register](https://www.eia.gov/opendata/register.php) | Electricity & natural gas prices / generation for fab & AI data-center power demand | **Medium–High** |
 | **R&D & Tech Tracking** | **OpenAlex API** | Free key ($1/day free budget) | [Signup](https://openalex.org/signup?redirect=/settings/api-key) · [Docs](https://help.openalex.org/api/) | Research paper velocity for HBM, CXL, 3D NAND, GAA, optical interconnects by company/university | Medium |
 | **Patents** | **USPTO Open Data Portal API** | Free key *(needs USPTO.gov + ID.me verification)* | [Portal](https://data.uspto.gov/) · [Guide](https://data.uspto.gov/apis/getting-started) | Patent filings & foreign priority tracking across Samsung, SK hynix, Micron, TSMC, ASML | Low–Med |
 | **India Cross-Check** | **MoSPI eSankhyiki & TRADESTAT** | Free web portals | [MoSPI](https://esankhyiki.mospi.gov.in/) · [TRADESTAT](https://tradestat.commerce.gov.in/) | Emerging assembly/test & server demand cross-checks (pair with UN Comtrade `IND`) | Low–Med |
@@ -58,10 +58,10 @@ All already in `config/sources/` as `status: candidate` (Gate 1 remains closed):
 
 ## 4. Unaddressed Implementation Priorities
 
-1. **Wire saved-key adapters:** `US_CENSUS_API_KEY` (HS10 DRAM/Flash + `HS 8486` equipment + `HS 8471` servers), `JAPAN_ESTAT_APP_ID`, disclosures (`JP_EDINET_API_KEY`, `KR_DART_API_KEY`, `SEC_USER_AGENT` for hyperscaler CapEx & company master), verification/macro (`USITC`, `BEA`, `BLS`, `DE_GENESIS`, `MX_INEGI`, `BOT_*`, `WTO`, `UN_COMTRADE`). Refresh `USITC_DATAWEB_API_KEY` before **2027-01-12**.
+1. **Wire saved-key adapters:** `US_CENSUS_API_KEY` (HS10 DRAM/Flash + `HS 8486` equipment + `HS 8471` servers), `JAPAN_ESTAT_APP_ID`, disclosures (`JP_EDINET_API_KEY`, `KR_DART_API_KEY`, `SEC_USER_AGENT` for hyperscaler CapEx & company master), verification/macro (`USITC`, `BEA`, `BLS`, `DE_GENESIS`, `MX_INEGI`, `BOT_*`, `WTO`, `UN_COMTRADE`, `EIA`). Refresh `USITC_DATAWEB_API_KEY` before **2027-01-12**.
 2. **Wire keyless pulls:** `fx_ecb.yaml` (EUR/USD for all 800,747 Eurostat rows), `fx_boj.yaml`, `filings_gleif_lei.yaml`, `policy_usgs_seismic_risk.yaml`, `policy_open_meteo_risk.yaml`, `policy_us_bis_export_controls.yaml`, `trade_sg_singstat.yaml`, `trade_hk_csd.yaml`, `trade_tw_customs.yaml`, `filings_tw_mops.yaml`.
 3. **Mirror-gap reconciliation report:** Automated Exporter FOB vs Importer CIF audit across Tier 1 hubs.
-4. **Add free-tier news/RSS aggregator:** Official BIS/SEC/EU RSS + Finnhub/Marketaux (free keys) once added.
+4. **Build news/earnings aggregator:** Combine official BIS/SEC/EU RSS with saved `FINNHUB_API_KEY`, `MARKETAUX_API_KEY`, and `GNEWS_API_KEY`.
 
 ---
 
