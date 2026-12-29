@@ -1089,23 +1089,47 @@ def create_app(
                 payload = json.loads((folder / (key + ".json")).read_text(encoding="utf8"))
         # New domain panels remain separate from the context pull and are joined only at read time.
         # This keeps provenance and key-required coverage visible without fabricating missing rows.
+        context_financials = list(payload.get("financials") or [])
+        context_policy = list(payload.get("policy") or [])
         try:
             from memory_intel.orchestration.disclosures import load_disclosures
             disclosures = load_disclosures(resolved_data)
-            payload["financials"] = disclosures.get("records", [])
+            merged_fin: list[dict[str, Any]] = []
+            seen_fin: set[tuple[str, str, str, str]] = set()
+            for row in context_financials + list(disclosures.get("records") or []):
+                key_fin = (
+                    str(row.get("company") or ""),
+                    str(row.get("metric") or ""),
+                    str(row.get("period") or ""),
+                    str(row.get("source") or ""),
+                )
+                if key_fin not in seen_fin:
+                    seen_fin.add(key_fin)
+                    merged_fin.append(row)
+            payload["financials"] = merged_fin
+            present_sources = {str(r.get("source") or "") for r in merged_fin}
             payload["disclosure_coverage"] = disclosures.get("coverage", [])
             payload["disclosure_vintage"] = disclosures.get("vintage")
             payload["unavailable"] = payload.get("unavailable", []) + [
                 {"source": row.get("source", ""), "reason": row.get("reason", "")}
                 for row in disclosures.get("coverage", [])
                 if row.get("status") not in ("reported",)
+                and str(row.get("source") or "") not in present_sources
             ]
         except Exception:
             pass
         try:
             from memory_intel.orchestration.policy import load_policy
             policy = load_policy(resolved_data)
-            payload["policy"] = policy.get("policy", [])
+            merged_pol: list[dict[str, Any]] = []
+            seen_links: set[str] = set()
+            for ev in list(policy.get("policy") or []) + context_policy:
+                lnk = str(ev.get("link") or "")
+                if lnk and lnk not in seen_links:
+                    seen_links.add(lnk)
+                    merged_pol.append(ev)
+            merged_pol.sort(key=lambda e: str(e.get("date") or ""), reverse=True)
+            payload["policy"] = merged_pol
             payload["policy_vintage"] = policy.get("vintage")
             payload["unavailable"] = payload.get("unavailable", []) + policy.get("unavailable", [])
         except Exception:
