@@ -143,7 +143,7 @@ function parseGeoFeatures(raw: Record<string, unknown> | null): GlobeFeature[] {
     const gtype = String(geom.type ?? "");
     const pushRing = (rawRing: unknown) => {
       if (!Array.isArray(rawRing) || rawRing.length < 3) return;
-      const step = rawRing.length > 220 ? Math.ceil(rawRing.length / 180) : 1;
+      const step = rawRing.length > 90 ? Math.ceil(rawRing.length / 65) : 1;
       const pts: Array<[number, number]> = [];
       for (let i = 0; i < rawRing.length; i += step) {
         const pt = rawRing[i];
@@ -843,12 +843,24 @@ export function Globe3D({
       }
     };
 
-    const draw = (now: number) => {
+    let reducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const mq =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    const onMqChange = (ev: MediaQueryListEvent) => {
+      reducedMotion = ev.matches;
+    };
+    mq?.addEventListener?.("change", onMqChange);
+
+    const syncSize = () => {
       const rect = wrapper.getBoundingClientRect();
       const width = Math.max(300, rect.width);
       const height = Math.max(320, rect.height);
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-
       if (width !== lastW || height !== lastH || dpr !== lastDpr) {
         lastW = width;
         lastH = height;
@@ -857,6 +869,20 @@ export function Globe3D({
         canvas.height = Math.round(height * dpr);
         dirtyBaseRef.current = true;
       }
+    };
+    syncSize();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncSize) : null;
+    ro?.observe(wrapper);
+
+    const draw = (now: number) => {
+      if (typeof document !== "undefined" && document.hidden) {
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
+
+      const width = lastW || 300;
+      const height = lastH || 320;
+      const dpr = lastDpr || 1;
 
       // Momentum coasting after drag release
       let coasting = false;
@@ -873,8 +899,8 @@ export function Globe3D({
 
       const moving = dragRef.current.active || coasting;
 
-      // Stationary idle loop: blit cached base layer and update calm pulse overlay at ~30fps
-      if (!moving && !dirtyBaseRef.current && now - lastPulseTs < 33) {
+      // Stationary idle loop: blit cached base layer and update calm pulse overlay at ~24fps
+      if (!moving && !dirtyBaseRef.current && now - lastPulseTs < 42) {
         rafId = requestAnimationFrame(draw);
         return;
       }
@@ -891,11 +917,7 @@ export function Globe3D({
       ctx.drawImage(baseCanvas, 0, 0, width, height);
 
       // Pause pulse overlay during active drag/coast for instant 60fps rotation, or when reduced motion is preferred
-      const prefersReducedMotion =
-        typeof window !== "undefined" &&
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (!moving && !prefersReducedMotion) {
+      if (!moving && !reducedMotion) {
         drawPulseOverlay(now, width, height);
       }
 
@@ -903,7 +925,11 @@ export function Globe3D({
     };
 
     rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      mq?.removeEventListener?.("change", onMqChange);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [featureCache, arcCache, fillByCode, hubCache, selectedKey, focus?.id, showFlowLines, chinese]);
 
