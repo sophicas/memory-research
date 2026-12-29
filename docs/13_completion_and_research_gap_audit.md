@@ -32,12 +32,12 @@
 | Active promoted snapshot (`REAL_PARTIAL`) | **DONE** | `snap_20261229_035338_be305b`: 29 reporters (EU-27 + SG + HK World totals), `30,787` rows, `2026-07`–`2026-10`, `0` quarantined. |
 | Eurostat Comext long history (`2017-01`–`2026-10`) | **DONE** | Local `data/history/v20261228_224350`: `800,747` rows, all 27 EU reporters, `missing: []`. |
 | UN Comtrade public preview (`2017-01`–`2026-10`, local-only) | **PARTIAL** | `v20261229_092251` confirmed **887** available reporter-months (`USA`, `JPN`, `MYS`, `HKG`, `THA`, `SGP`, `KOR`, `VNM`) starting `2017-01`. Download in progress (114+ US months cached). Excluded from Cloud Run redistribution pending written UNSD permission. |
-| Direct US Census bilateral reporter (`HS10`) | **BLOCKED** | Needs `US_CENSUS_API_KEY`. |
+| Direct US Census bilateral reporter (`HS10`) | **PARTIAL (KEY RECEIVED)** | `US_CENSUS_API_KEY` saved in gitignored local `.env` (not yet pulled/integrated). Next agent: pull `2017-01` → latest HS10 bilateral trade (unlocks direct `US↔CN`, `US↔KR`, `US↔JP`, `US↔TW` arcs + DRAM vs Flash split). |
 | Direct Korea Customs bilateral reporter (`HSK10`) | **BLOCKED** | Needs `DATA_GO_KR_SERVICE_KEY`. |
-| Direct Japan e-Stat bilateral reporter (`HS9`) | **BLOCKED** | Needs `JAPAN_ESTAT_APP_ID`. |
+| Direct Japan e-Stat bilateral reporter (`HS9`) | **PARTIAL (KEY RECEIVED)** | `JAPAN_ESTAT_APP_ID` saved in gitignored local `.env` (not yet pulled/integrated). Next agent: pull `2017-01` → latest HS9 bilateral trade. |
 | Direct Taiwan Customs (`CCC11`) | **PARTIAL** | OGDL v1.0 open CSVs exist, but no confirmed REST API for monthly CCC11 bilateral series. |
 | China Customs (`trade_cn_gacc`) | **BLOCKED** | No official public API or bulk CSV download; anti-bot/session controls prohibit scraping. Use UN Comtrade China reporting as official fallback. |
-| DRAM vs NAND vs HBM product breakdown | **PARTIAL** | Active snapshot separates HS6 `854232` (all Memory ICs combined), `852351` (SSDs), and `847330` (computer parts incl. modules). **Does NOT yet split DRAM vs NAND/NOR Flash vs SRAM** — requires 8-/10-digit national codes (`CN8`/`HS10`/`HSK10`). Customs codes do **not** isolate HBM separately. |
+| DRAM vs NAND vs HBM product breakdown | **PARTIAL** | Active snapshot/history separates HS6 `854232` (all Memory ICs combined), `852351` (SSDs), and `847330` (computer parts incl. modules). **Next:** pull **US Census HS10**, **Japan e-Stat HS9**, and **Eurostat CN8 (`DS-045409`)** to split DRAM vs Flash vs SRAM. Customs codes do **not** isolate HBM separately. |
 
 ### Data Quality, Validation, Mirror Engine & Storage
 | Item | Status | Evidence / Notes |
@@ -52,10 +52,10 @@
 ### Context, Company Financials, Policy & Qualitative Intelligence
 | Item | Status | Evidence / Notes |
 |---|---|---|
-| Macro indicators (FRED — 4 series) | **DONE** | Live `data/context/v20261229_082127.json` using received `FRED_API_KEY`. |
-| Policy timeline (EU EUR-Lex, US BIS, NL KOOP, KR MOTIR) | **DONE** | `data/policy/p20261229_085521_604246.json` (`unavailable: []`). |
+| Macro indicators (FRED — 4 series) | **DONE** | Live `data/context/v20261229_082127.json` using received `FRED_API_KEY`; MoM%/YoY%/Low/Avg/High analytics & sorted points on `/industry`. |
+| Policy timeline (EU EUR-Lex, US BIS, NL KOOP, KR MOTIR) | **DONE** | `data/policy/p20261229_085521_604246.json` (`48` releases, `unavailable: []`); filterable by jurisdiction on `/industry`. |
 | Company Master (9 global memory manufacturers) | **DONE** | `config/company/company_master.yaml`. |
-| Company Financials — SEC EDGAR (Micron, WDC) | **DONE** | Live keyed filings merged into `/api/context` (41 total disclosure records). |
+| Company Financials — SEC EDGAR (Micron, WDC) | **DONE** | Live keyed filings merged into `/api/context` (`41` total disclosure records); filterable by company on `/industry`. |
 | Company Financials — Korea Open DART (Samsung, SK hynix) | **DONE** | Live 2025 revenue/OI pulled via `KR_DART_API_KEY`. |
 | Company Financials — Taiwan TWSE/MOPS (Nanya, Winbond) | **DONE** | Keyless monthly/YTD filings active. |
 | Company Financials — Japan EDINET (Kioxia) | **BLOCKED** | Needs `JP_EDINET_API_KEY`. |
@@ -65,13 +65,13 @@
 ### UI, Visualizations, Exports & Deployment
 | Item | Status | Evidence / Notes |
 |---|---|---|
-| Executive Overview dashboard + McKinsey slate design | **DONE** | Verbose meta commentary banners removed; clean KPI, map, trend, corridors, unit-value, and ranking layout. |
-| Interactive 3D Globe (moving 3D arrows, smooth zoom/reset, detailed coastlines) | **DONE** | Canvas2D orthographic `Globe3D.tsx`: continuous 3D-shaded arrows (never freeze during drag), smooth damped zoom/reset, `360/260` coastline detail, Top 50 routes. |
-| Interactive 2D World Map (clamped in viewport) | **DONE** | `WorldMap.tsx` with `boundingCoords` + `georoam` clamp. |
-| Map & chart adjustable time periods | **DONE** | `/api/overview?period=YYYY-MM` + Time Period selector + `All`/`3M`/`2M`/`1M` buttons on Overview charts. |
-| Trade Explorer, Mirror, Evidence, Methodology, Operator, History, Industry pages | **DONE** | Cached & paginated (20×–72× faster API responses, gzip enabled). |
+| Executive Overview dashboard + McKinsey slate design | **DONE** | Clean 2-row filter card (`Product scope` + `Time frame`: `1M`, `Quarter`, `Half Year`, `1Y`, `2Y`, `3Y`, `5Y`, `All`, custom `From – To`); meta banners removed; `Latest 4M (+SG/HK)` removed so Overview uses one consistent `2017-01`–`2026-10` dataset. |
+| Interactive 3D Globe (moving 2D arrows, smooth zoom/reset, detailed coastlines, 6-tier legend) | **DONE** | Canvas2D orthographic `Globe3D.tsx`: calm flat 2D arrows (continuous during drag/zoom), smooth damped zoom/reset, `360/260` coastline detail, 6-tier log-spaced USD brackets, Top 50 routes. |
+| Interactive 2D World Map (clamped top/bottom edges, 6-tier legend) | **DONE** | `WorldMap.tsx` with `top: 0, bottom: 0, left: "center"`, `zoom >= 1.0` clamp in `georoam`, 6-tier piecewise USD legend. |
+| Full `2017-01`–`2026-10` Trade Explorer, Corridor Matrix & Small Multiples | **DONE** | DuckDB-cached `GET /api/overview/history` & `GET /api/trade/history` (`800,747` rows, 118 months, 27 EU reporters, 228 global partners); Corridor Matrix fixed with 6-tier ramp + country groups (`EU Core`, `East Asia`, `ASEAN`, `Central Europe`, `Global Hubs`); Small Multiples supports both EU reporter and global partner groups. |
+| Actual selected date-range badges on charts | **DONE** | Displayed on Overview (Monthly Trend & Unit Values), History, and Industry (4 FRED cards). |
 | Self-contained HTML briefing, CSV (UTF-8-BOM), streamed JSON export | **DONE** | `/api/exports/json` streamed in 64 KiB chunks (bypasses Cloud Run 32 MiB cap). |
-| Cloud Run deployment | **DONE** | `https://memory-intel-dashboard-1072959718789.asia-southeast1.run.app`. |
+| Cloud Run deployment | **DONE** | Revision **`memory-intel-dashboard-00028-xdz`** (`2194714`) at `https://memory-intel-dashboard-1072959718789.asia-southeast1.run.app`. |
 | Physical Windows 10/11 launcher verification (`scripts/windows/`) | **NOT STARTED** | Scripts written and unit-tested, but not yet tested on a real Windows machine. |
 
 ---
