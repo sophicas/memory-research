@@ -16,7 +16,7 @@
 | `JP_EDINET_API_KEY` | Japan — FSA EDINET | Saved (GitHub Secrets + `.env`) | Kioxia and Japanese semiconductor filings / disclosures |
 | `KR_DART_API_KEY` | South Korea — FSS Open DART | Saved (GitHub Secrets + `.env`) | Samsung Electronics & SK hynix corporate disclosures |
 | `SEC_USER_AGENT` | US — SEC EDGAR | Saved (GitHub Secrets + `.env`) | Micron, Western Digital/Sandisk, NVIDIA, Hyperscaler 10-K/10-Q/8-K filings |
-| `DATA_GO_KR_SERVICE_KEY` | South Korea — Public Data Portal (Korea Customs Service) | **Missing** | Official KR HSK10 trade exports/imports (DRAM/NAND/HBM verification) |
+| `DATA_GO_KR_SERVICE_KEY` | South Korea — Public Data Portal (Korea Customs Service) | **Unavailable (Korean account required)** | Requires Korean identity/phone verification; replaced by UN Comtrade `KOR` + `tradedata.go.kr` + ECOS/KOSIS + partner mirrors |
 
 ---
 
@@ -45,7 +45,8 @@ Instead, use a **3-tier coverage strategy**:
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **South Korea** | **Bank of Korea ECOS Open API** | Free API key (~1,000 calls/day) | Portal: https://ecos.bok.or.kr/api/ <br> Key signup: https://ecos.bok.or.kr/api/#/AuthKeyApply | KRW/USD FX normalization, semiconductor export price indices, producer prices (PPI), BoP trade aggregates | Recommended (High) |
 | **South Korea** | **KOSIS Open API** (Statistics Korea) | Free API key (registration) | https://kosis.kr/openapi/ | Semiconductor production, shipment, and **inventory indices** (critical for memory cycle turning points) | Recommended (High) |
-| **South Korea** | **Korea Customs via data.go.kr** | Free service key | https://www.data.go.kr/ | Primary official KR HS10 (`HSK10`) trade to split DRAM vs Flash and cross-check UN Comtrade `KOR` | Missing key (`DATA_GO_KR_SERVICE_KEY`) |
+| **South Korea** | **Korea Customs via data.go.kr** | Free service key *(Korean account required)* | https://www.data.go.kr/ | Primary official KR HS10 (`HSK10`) trade to split DRAM vs Flash | Unavailable to non-residents *(replaced below)* |
+| **South Korea** | **Korea Customs Trade Statistics (`tradedata.go.kr`)** | **Keyless** web portal (Korean w/ English menu) | https://tradedata.go.kr/ | Official monthly KR trade statistics & HSK10 spot verification / manual CSV checks | Ready for manual verification |
 | **United States** | **USITC DataWeb API** | Free account + token | Sign-in: https://dataweb.usitc.gov/sign-in <br> API guide: https://www.usitc.gov/sites/default/files/applications/dataweb/api/dataweb_query_api.html | Cross-verify US Census Bureau HS6/HS10 trade values, quantities, and HTS tariff/duty rates | Recommended (High) |
 | **United States** | **BEA Data API** | Free API key | https://apps.bea.gov/api/signup/ | US GDP, ICT/data-center capital investment, and international trade accounts | Recommended (Medium) |
 | **United States** | **BLS Public Data API** | Keyless v1 / Free key v2 | Docs: https://www.bls.gov/developers/home.htm <br> Key signup: https://data.bls.gov/registrationEngine/ | Semiconductor PPI, import/export price indices, electronics employment & wage benchmarks | Recommended (Medium) |
@@ -100,14 +101,13 @@ Rather than adding small countries one by one, prioritize work that **directly i
 | B5 | **OpenDOSM Malaysia** & **CBS Netherlands** | MY E&E production; NL port trade cross-checks | Detects OSAT & Rotterdam re-export distortions | Low / **Medium** |
 | B6 | **Taiwan Open Data (`data.gov.tw`)** | Taiwan MOEA export orders & customs summaries | Leading signal for foundry/packaging/memory demand | Medium / **High** |
 
-### Priority C — Highest-Value New Free-Key Signups *(5 quick registrations)*
+### Priority C — Highest-Value New Free-Key Signups *(4 accessible registrations; `data.go.kr` replaced)*
 | Order | Source / Key | What It Unlocks | Why It Matters | Effort / Impact |
 | :--- | :--- | :--- | :--- | :--- |
-| C1 | **Korea Customs (`data.go.kr`)** → `DATA_GO_KR_SERVICE_KEY` | Official KR `HSK10` monthly exports/imports | Last missing **Tier 1 primary customs source** (DRAM/NAND/HBM hub) | Low signup / **Very High** |
+| C1 | **UN Comtrade Free Subscription Key** *(+ `tradedata.go.kr` manual checks)* | Higher quota for full `2017–2026` Asia history pulls incl. **`KOR`** | Replaces `data.go.kr` (Korean account required) and removes keyless preview throttling | Low signup / **Very High** |
 | C2 | **KOSIS Open API** | KR semiconductor production, shipment & **inventory** indices | Best public leading indicator of DRAM/NAND cycle bottoms & peaks | Low signup / **Very High** |
 | C3 | **Bank of Korea ECOS** | KRW/USD FX & semiconductor export price index | Accurate KR trade normalization & pricing trend verification | Low signup / **High** |
 | C4 | **USITC DataWeb API** | Independent US HS10 trade & HTS tariff rates | Second-source audit of US Census values + policy/tariff tracking | Low signup / **High** |
-| C5 | **UN Comtrade Free Subscription Key** | Higher quota for full `2017–2026` Asia history pulls | Replaces slow keyless preview throttling across 8+ Asian reporters | Low signup / **High** |
 
 ### Priority D — High-Value Non-Trade Signal *(Beats adding 150 small countries)*
 | Order | Dataset / Dimension | Why It Matters More Than Small-Country Trade |
@@ -123,5 +123,6 @@ Rather than adding small countries one by one, prioritize work that **directly i
 - **`trade_cn_gacc` (China Customs portal):** Remains **blocked** — no official public REST API or bulk CSV download; relies on session/anti-bot controls. Use **UN Comtrade** for China-reported trade data and partner mirror checks (`EU`, `US`, `JP`, `KR`, `TW`, `SG`, `HK`, `MY`).
 - **`qual_x_api_v2` (X / Twitter):** Remains **blocked** (`handles: []`) pending paid official X API v2 access (`X_BEARER_TOKEN`). Do not scrape X.
 - **`DRAMeXchange` / TrendForce commercial spot/contract pricing:** Remains **blocked** (paid/restricted license; no unauthorized scraping).
+- **Third-party blogs (e.g., `moneyrecipe.blog`):** Useful for **human spot-checking/commentary**, but do **not** use as an automated primary ingestion source — secondary blogs lack SLA, formal API contracts, revision audit trails, and clear redistribution rights compared to official primary/multilateral sources (UN Comtrade `KOR`, `tradedata.go.kr`, BOK ECOS, KOSIS, and partner mirror customs).
 - **UN Comtrade public redistribution:** Keep raw UN Comtrade preview artifacts local-only (excluded from public repo and Cloud Run) until written UNSD redistribution permission is confirmed.
 - **Gate 1:** `config/app.yaml` (`gate_1_approved: false`, `live_ingestion_enabled: false`) remains unchanged until explicit maintainer sign-off.
