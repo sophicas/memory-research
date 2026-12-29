@@ -658,6 +658,12 @@ export function WorldMap({
         geo: {
           map: MAP_NAME,
           roam: true,
+          boundingCoords: [
+            [-180, -60],
+            [180, 82],
+          ],
+          layoutCenter: ["50%", "52%"],
+          layoutSize: "100%",
           scaleLimit: SCALE_LIMIT,
           zoom,
           center,
@@ -688,6 +694,18 @@ export function WorldMap({
       if (params.seriesType === "map" && params.name) {
         const code = String(params.name).toUpperCase();
         setSelectedCodeRef.current(code);
+      }
+    });
+
+    // Keep 2D map safely inside viewport bounds when panning
+    chart.on("georoam", () => {
+      const opt = chart.getOption() as { geo?: Array<{ center?: [number, number]; zoom?: number }> };
+      const g = opt.geo?.[0];
+      if (!g || !Array.isArray(g.center)) return;
+      const clampedLon = Math.max(-140, Math.min(140, Number(g.center[0])));
+      const clampedLat = Math.max(-42, Math.min(62, Number(g.center[1])));
+      if (clampedLon !== g.center[0] || clampedLat !== g.center[1]) {
+        chart.setOption({ geo: [{ center: [clampedLon, clampedLat] }] });
       }
     });
 

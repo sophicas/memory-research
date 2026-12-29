@@ -13,16 +13,22 @@ export function MirrorPage() {
   const [discrepancyOnly, setDiscrepancyOnly] = useState(false);
   const [activeTab, setActiveTab] = useState<"valid" | "unmatched">("valid");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const pageSize = 100;
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    setPage(1);
+  }, [discrepancyOnly, search]);
+
+  useEffect(() => {
     api
-      .mirror({ discrepancy_only: discrepancyOnly, search: search || undefined })
+      .mirror({ discrepancy_only: discrepancyOnly, search: search || undefined, page, page_size: pageSize })
       .then(setData)
       .catch((err) =>
         setError(err instanceof Error ? err.message : tr("Failed to load mirror data", "镜像数据加载失败"))
       );
-  }, [discrepancyOnly, search]);
+  }, [discrepancyOnly, search, page]);
 
   const isValidPair = (p: MirrorResponse["pairs"][number]) => {
     const st = (p.compatibility_status || "").toLowerCase();
@@ -261,6 +267,33 @@ export function MirrorPage() {
             </tbody>
           </table>
         </div>
+        {(data?.total_count ?? 0) > pageSize && (
+          <div className="px-4 py-2.5 bg-[#f7f8fa] border-t border-[#dde2e8] flex items-center justify-between text-xs text-[#486581]">
+            <span>
+              {tr("Page", "第")} <strong className="text-[#051c2c]">{page}</strong> /{" "}
+              <strong className="text-[#051c2c]">{Math.max(1, Math.ceil((data?.total_count ?? 0) / pageSize))}</strong>{" "}
+              · {(data?.total_count ?? 0).toLocaleString()} {tr("matching records", "条匹配记录")}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 text-[#132a42] disabled:opacity-40 hover:bg-[#edf0f4]"
+              >
+                {tr("Previous", "上一页")}
+              </button>
+              <button
+                type="button"
+                disabled={page * pageSize >= (data?.total_count ?? 0)}
+                onClick={() => setPage((p) => p + 1)}
+                className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1 text-[#132a42] disabled:opacity-40 hover:bg-[#edf0f4]"
+              >
+                {tr("Next", "下一页")}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

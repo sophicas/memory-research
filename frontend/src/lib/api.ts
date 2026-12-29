@@ -28,11 +28,13 @@ export const api = {
   health: () => fetchJson<HealthResponse>("/api/health"),
   overview: (hs6 = "") => fetchJson<OverviewResponse>(hs6 ? "/api/overview?hs6=" + encodeURIComponent(hs6) : "/api/overview"),
   trade: (params: URLSearchParams) => fetchJson<TradeResponse>(`/api/trade?${params.toString()}`),
-  mirror: (params?: { discrepancy_only?: boolean; period?: string; search?: string }) => {
+  mirror: (params?: { discrepancy_only?: boolean; period?: string; search?: string; page?: number; page_size?: number }) => {
     const sp = new URLSearchParams();
     if (params?.discrepancy_only) sp.set("discrepancy_only", "true");
     if (params?.period) sp.set("period", params.period);
     if (params?.search) sp.set("search", params.search);
+    if (params?.page) sp.set("page", String(params.page));
+    if (params?.page_size) sp.set("page_size", String(params.page_size));
     const qs = sp.toString();
     return fetchJson<MirrorResponse>(`/api/mirror${qs ? `?${qs}` : ""}`);
   },

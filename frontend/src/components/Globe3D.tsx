@@ -465,7 +465,6 @@ export function Globe3D({
     if (!baseCtx) return;
 
     let rafId = 0;
-    let lastPulseTs = 0;
     let lastW = 0;
     let lastH = 0;
     let lastDpr = 0;
@@ -727,6 +726,54 @@ export function Globe3D({
           }
         }
 
+        // Static colored directional arrowheads on every visible arc (no moving dots).
+        // Placed at t ≈ 0.62 so opposing export/import arcs between the same two countries
+        // display distinct arrows in both directions without colliding.
+        for (let fi = 0; fi < arcCache.length; fi++) {
+          const entry = arcCache[fi];
+          const isFocused = focus ? entry.fl.id === focus.id : false;
+          if (focus && !isFocused) continue;
+
+          const { pts, steps, ratio, rel } = entry;
+          const idxTip = Math.min(steps, Math.max(1, Math.round(steps * 0.62)));
+          const idxPrev = idxTip - 1;
+          const o0 = idxPrev * 3;
+          const o1 = idxTip * 3;
+
+          rotScratch(pts[o0], pts[o0 + 1], pts[o0 + 2]);
+          const x0 = _px;
+          const y0 = _py;
+          const z0 = _pz;
+          rotScratch(pts[o1], pts[o1 + 1], pts[o1 + 2]);
+          const x1 = _px;
+          const y1 = _py;
+          const z1 = _pz;
+          if (z0 < HORIZON_CULL || z1 < HORIZON_CULL) continue;
+
+          const dx = x1 - x0;
+          const dy = y1 - y0;
+          const segLen = Math.hypot(dx, dy);
+          if (segLen < 0.5) continue;
+          const ux = dx / segLen;
+          const uy = dy / segLen;
+
+          const sizeScale = Math.pow(ratio, 0.55);
+          const arrowLen = (isFocused ? 7.5 : 4.6) + sizeScale * (isFocused ? 5.5 : 5.4);
+          const arrowHalfW = arrowLen * 0.48;
+          const isInt = rel === "internal";
+          const isExp = rel === "export";
+          const alpha = focus ? 0.96 : 0.62 + sizeScale * 0.34;
+          const rgb = isInt ? "251, 191, 36" : isExp ? "45, 212, 191" : "96, 165, 250";
+
+          baseCtx.beginPath();
+          baseCtx.moveTo(x1, y1);
+          baseCtx.lineTo(x1 - ux * arrowLen - uy * arrowHalfW, y1 - uy * arrowLen + ux * arrowHalfW);
+          baseCtx.lineTo(x1 - ux * arrowLen + uy * arrowHalfW, y1 - uy * arrowLen - ux * arrowHalfW);
+          baseCtx.closePath();
+          baseCtx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+          baseCtx.fill();
+        }
+
         // Hub endpoint dots (from precomputed hubCache; aligned horizon cull & focus/weight opacity)
         for (let hi = 0; hi < hubCache.length; hi++) {
           const hub = hubCache[hi];
@@ -772,90 +819,6 @@ export function Globe3D({
       }
     };
 
-    const drawPulseOverlay = (now: number, width: number, height: number) => {
-      if (!showFlowLines || arcCache.length === 0) return;
-
-      const cx = width / 2;
-      const cy = height / 2;
-      const radius = Math.min(width, height) * 0.43 * zoomRef.current;
-
-      const rLon = rotRef.current[0] * DEG2RAD;
-      const rLat = rotRef.current[1] * DEG2RAD;
-      const cosY = Math.cos(rLon);
-      const sinY = Math.sin(rLon);
-      const cosX = Math.cos(rLat);
-      const sinX = Math.sin(rLat);
-
-      const tPulseBase = (now / 1000) * 0.09; // ~11s calm traversal
-      const selActive = selected.length > 0;
-
-      for (let fi = 0; fi < arcCache.length; fi++) {
-        const entry = arcCache[fi];
-        const isFocused = focus ? entry.fl.id === focus.id : false;
-
-        // When focus is active, render pulse ONLY on the focused arc (zero orphan pulses)
-        if (focus) {
-          if (!isFocused) continue;
-        } else {
-          // Calm pulse dots attached only to visible arcs above a sensible weight floor or top corridors
-          const eligible = selActive
-            ? entry.ratio >= 0.003 || fi < 40
-            : entry.ratio >= 0.005 || fi < 60;
-          if (!eligible) continue;
-        }
-
-        const { pts, steps, ratio, rel } = entry;
-        const phase = (tPulseBase + fi * 0.17) % 1;
-        const fIdx = phase * steps;
-        const i0 = Math.floor(fIdx);
-        const i1 = Math.min(steps, i0 + 1);
-        const frac = fIdx - i0;
-
-        const o0 = i0 * 3;
-        const o1 = i1 * 3;
-        const vx = pts[o0] + (pts[o1] - pts[o0]) * frac;
-        const vy = pts[o0 + 1] + (pts[o1 + 1] - pts[o0 + 1]) * frac;
-        const vz = pts[o0 + 2] + (pts[o1 + 2] - pts[o0 + 2]) * frac;
-
-        const x1 = vx * cosY + vz * sinY;
-        const z1 = -vx * sinY + vz * cosY;
-        const y2 = vy * cosX - z1 * sinX;
-        const z2 = vy * sinX + z1 * cosX;
-
-        if (z2 < HORIZON_CULL) continue;
-
-        const px = cx + x1 * radius;
-        const py = cy - y2 * radius;
-        const isInt = rel === "internal";
-        const isExp = rel === "export";
-        const rgb = isInt ? "251, 191, 36" : isExp ? "45, 212, 191" : "96, 165, 250";
-
-        const sizeScale = Math.pow(ratio, 0.55);
-        ctx.beginPath();
-        ctx.arc(px, py, 2.0 + sizeScale * 3.0, 0, Math.PI * 2);
-        ctx.fillStyle = isInt ? "#fde68a" : isExp ? "#99f6e4" : "#bfdbfe";
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(px, py, 4.0 + sizeScale * 4.8, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${rgb}, 0.24)`;
-        ctx.fill();
-      }
-    };
-
-    let reducedMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const mq =
-      typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia("(prefers-reduced-motion: reduce)")
-        : null;
-    const onMqChange = (ev: MediaQueryListEvent) => {
-      reducedMotion = ev.matches;
-    };
-    mq?.addEventListener?.("change", onMqChange);
-
     const syncSize = () => {
       const rect = wrapper.getBoundingClientRect();
       const width = Math.max(300, rect.width);
@@ -874,7 +837,7 @@ export function Globe3D({
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncSize) : null;
     ro?.observe(wrapper);
 
-    const draw = (now: number) => {
+    const draw = () => {
       if (typeof document !== "undefined" && document.hidden) {
         rafId = requestAnimationFrame(draw);
         return;
@@ -885,7 +848,6 @@ export function Globe3D({
       const dpr = lastDpr || 1;
 
       // Momentum coasting after drag release
-      let coasting = false;
       if (!dragRef.current.active) {
         if (Math.abs(velRef.current[0]) > 0.01 || Math.abs(velRef.current[1]) > 0.01) {
           rotRef.current[0] = ((rotRef.current[0] + velRef.current[0] + 540) % 360) - 180;
@@ -893,33 +855,20 @@ export function Globe3D({
           velRef.current[0] *= 0.92;
           velRef.current[1] *= 0.92;
           dirtyBaseRef.current = true;
-          coasting = true;
         }
       }
 
-      const moving = dragRef.current.active || coasting;
-
-      // Stationary idle loop: blit cached base layer and update calm pulse overlay at ~24fps
-      if (!moving && !dirtyBaseRef.current && now - lastPulseTs < 42) {
+      // Stationary & clean: do ZERO canvas work (0% idle CPU, zero lag)
+      if (!dirtyBaseRef.current) {
         rafId = requestAnimationFrame(draw);
         return;
       }
-      lastPulseTs = now;
 
-      if (dirtyBaseRef.current) {
-        renderBaseLayer(width, height, dpr);
-        dirtyBaseRef.current = false;
-      }
-
-      // Single fast blit of cached offscreen base layer
+      renderBaseLayer(width, height, dpr);
+      dirtyBaseRef.current = false;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
       ctx.drawImage(baseCanvas, 0, 0, width, height);
-
-      // Pause pulse overlay during active drag/coast for instant 60fps rotation, or when reduced motion is preferred
-      if (!moving && !reducedMotion) {
-        drawPulseOverlay(now, width, height);
-      }
 
       rafId = requestAnimationFrame(draw);
     };
@@ -928,7 +877,6 @@ export function Globe3D({
     return () => {
       cancelAnimationFrame(rafId);
       ro?.disconnect();
-      mq?.removeEventListener?.("change", onMqChange);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [featureCache, arcCache, fillByCode, hubCache, selectedKey, focus?.id, showFlowLines, chinese]);
