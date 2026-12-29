@@ -21,6 +21,11 @@ SUBCODES = ["854232" + suffix for suffix in "11 19 31 39 45 55 61 69 75 90".spli
 PRODUCTS = ["854232", "852351", "847330"]
 # Eurostat DS-045409 product labels. MCO and multichip codes do not identify DRAM.
 CN8_LABELS = {
+    "85423211": "Multi-component ICs",
+    "85423219": "Multichip ICs",
+    "85423255": "UV EPROM",
+    "85423275": "Non-flash EEPROM",
+    "85423290": "Unspecified ICs",
     "85423231": "DRAM",
     "85423239": "DRAM",
     "85423245": "SRAM",
@@ -201,6 +206,10 @@ def query_history(root, reporter, hs6, flow, partner=""):
 
 
 def query_cn8_breakdown(root: Path, *, date_from="", date_to="", vintage=None):
+    return query_cn8_report(root, date_from=date_from, date_to=date_to, vintage=vintage)[0]
+
+
+def query_cn8_report(root: Path, *, date_from="", date_to="", vintage=None, parent_files=()):
     """Read the optional CN8 panel without adding it to the HS6 totals."""
     import duckdb
 
@@ -208,7 +217,7 @@ def query_cn8_breakdown(root: Path, *, date_from="", date_to="", vintage=None):
     if vintage is None:
         vintage = pointer.read_text(encoding="ascii").strip() if pointer.is_file() else ""
     if not vintage:
-        return []
+        return [], {}
     if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}_cn", vintage):
         raise ValueError("Invalid CN8 active pointer")
     folder = pointer.parent / vintage
@@ -217,7 +226,7 @@ def query_cn8_breakdown(root: Path, *, date_from="", date_to="", vintage=None):
         if (date_from or "0000-01") <= path.stem[6:] <= (date_to or "9999-12")
     )
     if not files:
-        return []
+        return [], {}
     clauses = ["usd IS NOT NULL"]
     params: list[str | list[str]] = [files]
     if date_from:
@@ -228,24 +237,64 @@ def query_cn8_breakdown(root: Path, *, date_from="", date_to="", vintage=None):
         params.append(date_to)
     with duckdb.connect() as db:
         rows = db.execute(
-            f"SELECT cn8, SUM(usd) AS usd, MIN(month), MAX(month) FROM read_parquet(?) WHERE {' AND '.join(clauses)} GROUP BY cn8",
+            f"""SELECT cn8, SUM(usd) AS usd, MIN(month), MAX(month),
+                   SUM(usd) FILTER (WHERE flow='import'),
+                   SUM(usd) FILTER (WHERE flow='export') FROM read_parquet(?) WHERE {' AND '.join(clauses)} GROUP BY cn8""",
             params,
         ).fetchall()
+        checks = {}
+        if parent_files and rows:
+            # Compare Comext with Comext before any route selection or mirror fills.
+            # Match by month and flow so unavailable months cannot create a false gap.
+            audit = db.execute(f"""
+                WITH detail AS (
+                    SELECT month, flow, reporter, partner, sum(usd) AS child
+                    FROM read_parquet(?) WHERE {' AND '.join(clauses)} GROUP BY ALL
+                ), parent AS (
+                    SELECT month, flow, reporter, partner, sum(usd) AS base
+                    FROM read_parquet(?) WHERE hs6='854232' AND usd IS NOT NULL
+                    GROUP BY ALL
+                ), shared AS (
+                    SELECT month, flow FROM detail INTERSECT SELECT month, flow FROM parent
+                )
+                SELECT flow, count(DISTINCT month), sum(base), sum(child),
+                       sum(greatest(coalesce(base,0)-coalesce(child,0),0)),
+                       sum(greatest(coalesce(child,0)-coalesce(base,0),0))
+                FROM parent FULL JOIN detail USING (month,flow,reporter,partner)
+                JOIN shared USING (month,flow) GROUP BY flow
+            """, [*params, list(parent_files)]).fetchall()
+            for flow, months, base, child, short, excess in audit:
+                checks[flow + "s"] = {
+                    "months": months, "parent": round(base, 2), "detail": round(child, 2),
+                    "shortfall": round(short, 2), "excess": round(excess, 2),
+                }
     grouped: dict[str, tuple[list[str], float]] = {}
-    for code, value, _, _ in rows:
+    sides: dict[str, list[float]] = {}
+    capacity = {}
+    for code, value, _, _, imports, exports in rows:
         code = str(code)
         label = CN8_LABELS.get(code, "Other memory")
         codes, amount = grouped.get(label, ([], 0.0))
+        amounts = sides.setdefault(label, [0., 0.])
+        amounts[0] += float(imports or 0)
+        amounts[1] += float(exports or 0)
+        if code in {"85423231", "85423239", "85423261", "85423269"}:
+            capacity.setdefault(label, []).append({
+                "code": code, "above_512_mbit": code.endswith("9"),
+                "imports": round(float(imports or 0), 2), "exports": round(float(exports or 0), 2),
+            })
         codes.append(code)
         grouped[label] = (codes, amount + float(value or 0))
     if not rows:
-        return []
+        return [], {}
     first = min(row[2] for row in rows)
     last = max(row[3] for row in rows)
     total = sum(amount for _, amount in grouped.values())
     return [
         {"cn8": ",".join(sorted(codes)), "label": label, "start": first, "end": last,
+         "capacity": sorted(capacity.get(label, []), key=lambda row: row["code"]),
          "total_usd": round(amount, 2),
+         "imports": round(sides[label][0], 2), "exports": round(sides[label][1], 2),
          "share_pct": round(amount * 100 / total, 1) if total else 0.0}
         for label, (codes, amount) in sorted(grouped.items(), key=lambda item: item[1][1], reverse=True)
-    ]
+    ], checks

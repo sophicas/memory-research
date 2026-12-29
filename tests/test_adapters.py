@@ -269,9 +269,17 @@ def test_raw_artifact_writer_sha256_sidecar_and_overwrite_refusal(tmp_path: Path
 # ---------------------------------------------------------------------------
 
 
-def test_registry_loads_all_28_source_configs_and_keeps_x_blocked() -> None:
+def test_registry_loads_source_catalogue_and_keeps_x_blocked() -> None:
     configs = load_source_configs()
-    assert len(configs) == 28
+    catalogue = Path(__file__).resolve().parents[1] / "config" / "sources"
+    assert set(configs) == {p.stem for p in catalogue.rglob("*.yaml")}
+    candidates = {
+        "filings_gleif_lei", "fx_boj", "macro_ca_statcan", "macro_my_opendosm",
+        "macro_nl_cbs", "policy_open_meteo_risk", "policy_uk_hmrc_tariff",
+        "policy_usgs_seismic_risk",
+    }
+    assert len(configs.keys() - candidates) >= 28
+    assert all(configs[key].status == "candidate" for key in candidates)
     assert "fx_cbc_twd" in configs
     assert "policy_nl_koop" in configs
     assert "policy_kr_motir" in configs

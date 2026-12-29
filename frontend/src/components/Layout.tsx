@@ -48,34 +48,14 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
         >
           <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider uppercase text-[11px]">
             <AlertTriangle className="h-3.5 w-3.5 text-[#9a6700] shrink-0" aria-hidden="true" />
-            {t.app.syntheticBannerTitle}
+            {tr("SYNTHETIC BASE SNAPSHOT", "基础快照为模拟数据")}
           </span>
           <span className="text-[#6b4a0e] hidden md:inline">
-            {t.app.syntheticBannerDesc}
+            {tr("Do not cite demo figures. Historical series and company filings have separate sources.",
+              "请勿引用模拟数据。历史序列及公司披露数据另有来源。")}
           </span>
           {health?.snapshot_id && (
             <span className="code-mono text-[10px] rounded-sm bg-[#f5e7c4] px-1.5 py-0.5 border border-[#e0c48a] text-[#5c3d00]">
-              {health.snapshot_id}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Executive Slate-Blue / Amber Partial Real-Data Banner */}
-      {showRealPartial && (
-        <div
-          role="alert"
-          className="no-print sticky top-0 z-50 border-b border-[#9a6700]/45 border-l-4 border-l-[#1d4ed8] bg-[#eef3f8] text-[#132a42] px-4 lg:px-6 py-1.5 text-xs flex flex-wrap items-center justify-center gap-x-3 gap-y-1"
-        >
-          <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider uppercase text-[11px] text-[#051c2c]">
-            <AlertTriangle className="h-3.5 w-3.5 text-[#9a6700] shrink-0" aria-hidden="true" />
-            {t.app.realPartialBannerTitle}
-          </span>
-          <span className="text-[#334e68] hidden md:inline">
-            {health?.banner_text ?? t.app.realPartialBannerDesc}
-          </span>
-          {health?.snapshot_id && (
-            <span className="code-mono text-[10px] rounded-sm bg-white px-1.5 py-0.5 border border-[#b8c4d0] text-[#051c2c]">
               {health.snapshot_id}
             </span>
           )}
@@ -194,6 +174,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
         <div className="flex items-center gap-3 flex-wrap">
           <span className="code-mono">{tr("Snapshot:", "快照：")} {health?.snapshot_id ?? "none"}</span>
           <span className="text-[#c2cbd6]">|</span>
+          {showRealPartial && <span>{tr("Partial coverage · See Evidence for sources", "部分数据 · 来源见证据页")}</span>}
           <span className="code-mono">{tr("Data Label:", "数据标签：")} {health?.data_label ?? "UNKNOWN"}</span>
           <span className="text-[#c2cbd6]">|</span>
           <span>Natural Earth 1:50m (ADM0_A3 / ISO_A3_EH)</span>

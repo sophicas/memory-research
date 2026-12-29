@@ -1,65 +1,40 @@
+import { economyName } from "../economyNames";
+import { CountingRule, type Counting } from "../components/CountingRule";
 import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type * as echarts from "echarts";
 import { AlertTriangle, ArrowRight } from "lucide-react";
 import { api } from "../lib/api";
-import { fmtPct, fmtUsd, fmtUsdMillions } from "../lib/format";
-import { formatFlowLabel, formatHhiLabel } from "../lib/labels";
+import { TradeSummary } from "../components/TradeSummary";
+import { fmtUsd, fmtUsdMillions } from "../lib/format";
+import { formatFlowLabel } from "../lib/labels";
+import { ChartChoices } from "../components/ChartControls";
 import { EChartBox } from "../components/EChartBox";
 import { WorldMap } from "../components/WorldMap";
 import type { OverviewResponse } from "../types";
 
-function KpiCard({
-  label,
-  value,
-  sub,
-  accent = "text-[#051c2c]",
-  to,
-}: {
-  label: string;
-  value: string;
-  sub?: string;
-  accent?: string;
-  to?: string;
-}) {
-  const inner = (
-    <>
-      <div className="text-[10px] uppercase tracking-[0.09em] text-[#64748b] font-semibold">
-        {label}
-      </div>
-      <div className={`mt-1.5 font-editorial text-xl sm:text-2xl leading-none tabular-nums ${accent}`}>
-        {value}
-      </div>
-      {sub && <div className="mt-2 text-[11px] text-[#486581] tabular-nums">{sub}</div>}
-    </>
-  );
-  if (to) {
-    return (
-      <Link
-        to={to}
-        className="block bg-white border border-[#dde2e8] hover:border-[#2251ff]/50 transition-colors rounded-sm px-4 py-3.5"
-      >
-        {inner}
-      </Link>
-    );
-  }
-  return (
-    <div className="bg-white border border-[#dde2e8] rounded-sm px-4 py-3.5">
-      {inner}
-    </div>
-  );
-}
-
 export function OverviewPage() {
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
+  const [counting,setCounting] = useState<Counting>("routes");
   const [hs6, setHs6] = useState("");
   const [timeframe, setTimeframe] = useState<string>("all");
   const [fromMonth, setFromMonth] = useState("");
   const [toMonth, setToMonth] = useState("");
   const [availablePeriods, setAvailablePeriods] = useState<string[]>([]);
   const [data, setData] = useState<OverviewResponse | null>(null);
+  const [side, setSide] = useState<"imports" | "exports">("imports");
+  const detail = (data?.cn8_breakdown ?? []).filter(row => row[side] > 0).sort((a,b) => b[side] - a[side]);
+  const [hiddenProducts,setHiddenProducts] = useState<string[]>([]);
+  const effectiveHidden = detail.length && detail.every(item=>hiddenProducts.includes(item.cn8)) ? [] :
+    hiddenProducts.filter(code=>detail.some(item=>item.cn8===code));
+  const check = data?.cn8_checks?.[side];
+  const identified = detail.filter(row => ["DRAM","Flash","SRAM","UV EPROM","Non-flash EEPROM"].includes(row.label))
+    .reduce((sum,row) => sum + row[side], 0);
+  const denominator = detail.reduce((sum,row) => sum + row[side], 0);
+  const [allReports, setAllReports] = useState(false);
+  const [loadingScope, setLoadingScope] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const shiftMonths = (ym: string, delta: number): string => {
@@ -71,24 +46,25 @@ export function OverviewPage() {
     return `${ny}-${String(nm).padStart(2, "0")}`;
   };
 
+  const latestMonth = availablePeriods.at(-1) ?? "";
+  const spans: Record<string,number> = { "1m": 0, "3m": 2, "6m": 5, "1y": 11, "2y": 23, "3y": 35, "5y": 59 };
+  const rangeEnd = timeframe === "custom" ? toMonth : timeframe === "all" ? "" : latestMonth;
+  const rangeStart = timeframe === "custom" ? fromMonth : timeframe === "all" ? "" : shiftMonths(latestMonth, -spans[timeframe]);
+  const explorer = new URLSearchParams({ counting });
+  if (rangeStart) explorer.set("date_from",rangeStart);
+  if (rangeEnd) explorer.set("date_to",rangeEnd);
+  if (hs6) explorer.set("hs_code",hs6);
+
   useEffect(() => {
     let current = true;
-    const maxP = availablePeriods[availablePeriods.length - 1] ?? "2026-10";
-    let req: Promise<OverviewResponse>;
-    if (timeframe === "custom") {
-      req = api.overviewHistory(hs6, fromMonth, toMonth);
-    } else if (timeframe === "all") {
-      req = api.overviewHistory(hs6, "", "");
-    } else {
-      const spanMap: Record<string, number> = { "1m": 0, "3m": 2, "6m": 5, "1y": 11, "2y": 23, "3y": 35, "5y": 59 };
-      const back = spanMap[timeframe] ?? 0;
-      req = api.overviewHistory(hs6, shiftMonths(maxP, -back), maxP);
-    }
+    setLoadingScope(true);
+    const req = api.overviewHistory(hs6,rangeStart,rangeEnd,counting);
     setError(null);
     req
       .then(result => {
         if (!current) return;
         setData(result);
+        setLoadingScope(false);
         if (result.available_periods && result.available_periods.length > 0) {
           setAvailablePeriods(prev =>
             result.available_periods!.length >= prev.length ? result.available_periods! : prev
@@ -100,19 +76,39 @@ export function OverviewPage() {
       });
     return () => { current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hs6, timeframe, fromMonth, toMonth]);
+  }, [hs6, rangeStart, rangeEnd, counting]);
 
-  const filteredTrend = useMemo(() => data?.monthly_trend ?? [], [data]);
+  const comparison = data?.comparable_trend;
+  const fixed = !!comparison?.monthly.length && !allReports;
+  const filteredTrend = fixed ? comparison.monthly : data?.monthly_trend ?? [];
 
   const trendOption = useMemo<echarts.EChartsOption>(() => {
     const pts = filteredTrend;
     const expLabel = chinese ? "出口（美元）" : "Exports (USD)";
-    const impLabel = chinese ? "进口（美元）" : "Imports (USD)";
+    const impLabel = data?.counting === "routes" ? tr("Import gap fills", "进口补充额") : tr("Imports (USD)", "进口（美元）");
     const totLabel = chinese ? "合计（美元）" : "Total (USD)";
     return {
       backgroundColor: "transparent",
       tooltip: {
         trigger: "axis",
+        confine: true,
+        renderMode: "richText",
+        formatter: (items) => {
+          const rows = Array.isArray(items) ? items : [items];
+          const point = pts[rows[0]?.dataIndex];
+          if (!point) return "";
+          const lines = [point.period_key, ...rows.map(item =>
+            String(item.marker ?? "") + item.seriesName + "   " + fmtUsd(Number(item.value)))];
+          const change = comparison?.coverage_changes?.[point.period_key];
+          if (change) {
+            lines.push(tr("Reporting changes vs previous month", "与上月相比的申报变化"));
+            if (change.lost.length) lines.push(tr("Lost series · ", "缺少序列 · ") + change.lost.join(", "));
+            if (change.added.length) lines.push(tr("Added series · ", "新增序列 · ") + change.added.join(", "));
+            lines.push(fixed ? tr("Chart uses continuous series only", "图表仅使用连续申报序列")
+              : tr("Coverage affects the total", "覆盖变化影响总额"));
+          }
+          return lines.join("\n");
+        },
         backgroundColor: "#ffffff",
         borderColor: "#c2cbd6",
         borderWidth: 1,
@@ -170,7 +166,7 @@ export function OverviewPage() {
         },
       ],
     };
-  }, [filteredTrend, chinese]);
+  }, [filteredTrend, chinese, data?.counting, comparison, fixed]);
 
   if (error) {
     return (
@@ -185,48 +181,18 @@ export function OverviewPage() {
   }
 
   const { kpis } = data;
-  const lead = data.top_corridors[0];
-  const latest = data.monthly_trend.at(-1);
-  const prior = data.monthly_trend.at(-2);
-  const change = latest && prior && prior.total_usd > 0 ? (latest.total_usd / prior.total_usd - 1) * 100 : null;
-
-  return (
-    <div className="space-y-6">
-      {/* Editorial Title Row */}
-      <div className="pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
-            {tr("Executive Briefing Dashboard", "高管简报总览")}
-          </div>
-          <h1 className="font-editorial text-2xl sm:text-[28px] text-[#051c2c] tracking-tight leading-tight">
-            {tr("Global Memory Trade Intelligence", "全球存储贸易情报")}
-          </h1>
-          <p className="text-xs text-[#486581] mt-1">
-            {chinese ? (
-              <>
-                HS 2022 基准（<span className="code-mono text-[#051c2c]">854232</span> 存储芯片；
-                <span className="code-mono text-[#051c2c]">852351</span> 固态硬盘单列）· 847330 含非存储计算机零件 · 默认不含转口 · 最新月份：{" "}
-                <span className="code-mono font-semibold text-[#051c2c]">{kpis.latest_period ?? "N/A"}</span>
-              </>
-            ) : (
-              <>
-                HS 2022 baseline (<span className="code-mono text-[#051c2c]">854232</span> Memory ICs;{" "}
-                <span className="code-mono text-[#051c2c]">852351</span> SSD separate) · 847330 includes non-memory computer parts · Direct flows exclude re-exports by default · Latest period:{" "}
-                <span className="code-mono font-semibold text-[#051c2c]">{kpis.latest_period ?? "N/A"}</span>
-              </>
-            )}
-          </p>
-        </div>
-        <Link
-          to="/trade"
-          className="inline-flex items-center gap-1.5 rounded-sm bg-[#051c2c] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#132a42] transition-colors"
-        >
-          {tr("Open Trade Explorer", "打开贸易浏览器")}
-          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </Link>
-      </div>
-
-      <section className="rounded-sm border border-[#dde2e8] bg-white px-4 py-3 space-y-2.5 text-xs">
+  const single = data.counting === "routes";
+  const first = filteredTrend.at(0);
+  const last = filteredTrend.at(-1);
+  const change = first && last && first !== last && first.total_usd > 0 && (!comparison || fixed)
+    ? 100 * (last.total_usd / first.total_usd - 1) : null;
+  const begin = rangeStart || data.available_periods?.[0] || data.monthly_trend[0]?.period_key;
+  const end = rangeEnd || latestMonth || data.monthly_trend.at(-1)?.period_key;
+  const dateLabel = begin && end ? (begin === end
+    ? `${begin}-01 – ${end}-${new Date(Number(end.slice(0,4)),Number(end.slice(5)),0).getDate()}`
+    : `${begin} – ${end}`) : "";
+  const controls = (
+    <section className="border-b border-[#dde2e8] bg-white px-4 py-3 space-y-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           <span className="w-24 shrink-0 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#486581]">
             {tr("Product scope", "产品范围")}
@@ -236,8 +202,8 @@ export function OverviewPage() {
               ["", "All HS6", "全部"],
               ["core", "ICs + Storage", "芯片与存储"],
               ["854232", "854232 · Memory ICs", "854232 · 存储芯片"],
-              ["852351", "852351 · SSD", "852351 · 固态硬盘"],
-              ["847330", "847330 · Parts/Modules", "847330 · 模组与零件"],
+              ["852351", "852351 · Solid-state storage", "852351 · 固态存储"],
+              ["847330", "847330 · Computer parts", "847330 · 计算机零件"],
             ] as const).map(([code, en, zh]) => (
               <button
                 type="button"
@@ -245,7 +211,6 @@ export function OverviewPage() {
                 aria-pressed={hs6 === code}
                 onClick={() => {
                   if (code !== hs6) {
-                    setData(null);
                     setHs6(code);
                   }
                 }}
@@ -259,6 +224,7 @@ export function OverviewPage() {
               </button>
             ))}
           </div>
+          {data.counting && <CountingRule value={counting} onChange={setCounting}/>}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#edf0f4]">
           <div className="flex flex-wrap items-center gap-3">
@@ -296,118 +262,96 @@ export function OverviewPage() {
               ))}
             </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <input
-              type="month"
-              min={availablePeriods[0] ?? "2017-01"}
-              max={toMonth || (availablePeriods[availablePeriods.length - 1] ?? "2026-10")}
-              value={fromMonth}
-              aria-label={tr("From month", "起始月份")}
-              onChange={(e) => {
-                setFromMonth(e.target.value);
-                setTimeframe("custom");
-              }}
-              className="rounded-sm border border-[#cbd5e1] bg-white px-2.5 py-1 text-xs text-[#132a42] focus:outline-none focus:border-[#2251ff]"
-            />
-            <span className="text-[#64748b] text-[11px]">–</span>
-            <input
-              type="month"
-              min={fromMonth || (availablePeriods[0] ?? "2017-01")}
-              max={availablePeriods[availablePeriods.length - 1] ?? "2026-10"}
-              value={toMonth}
-              aria-label={tr("To month", "结束月份")}
-              onChange={(e) => {
-                setToMonth(e.target.value);
-                setTimeframe("custom");
-              }}
-              className="rounded-sm border border-[#cbd5e1] bg-white px-2.5 py-1 text-xs text-[#132a42] focus:outline-none focus:border-[#2251ff]"
-            />
-          </div>
+          <form className="flex flex-wrap items-center gap-1.5" key={[timeframe,begin,end].join("/")}
+            onSubmit={event => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const start = form.elements.namedItem("start") as HTMLInputElement;
+              const finish = form.elements.namedItem("finish") as HTMLInputElement;
+              if (start.value > finish.value) {
+                finish.setCustomValidity(tr("End month must be on or after the start month.", "结束月份不能早于起始月份。"));
+                finish.reportValidity();
+                return;
+              }
+              setFromMonth(start.value);
+              setToMonth(finish.value);
+              setTimeframe("custom");
+            }}
+            onInput={event => {
+              (event.currentTarget.elements.namedItem("finish") as HTMLInputElement).setCustomValidity("");
+            }}>
+            {(["start","finish"] as const).map(field => (
+              <label key={field} className="flex items-center gap-1.5">
+                {field === "finish" && <span aria-hidden="true">–</span>}
+                <input required type="month" name={field}
+                  min={availablePeriods[0]} max={latestMonth || undefined}
+                  defaultValue={field === "start" ? begin : end}
+                  aria-label={field === "start" ? tr("From month","起始月份") : tr("To month","结束月份")}
+                  className="rounded-sm border border-[#cbd5e1] bg-white px-2.5 py-1 text-xs text-[#132a42] focus:outline-none focus:border-[#2251ff]"/>
+              </label>
+            ))}
+            <button type="submit" className="rounded-sm bg-[#102a43] px-3 py-1.5 text-white hover:bg-[#234664]">
+              {tr("Apply dates","应用日期")}
+            </button>
+          </form>
         </div>
       </section>
+  );
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        <KpiCard
-          label={
-            chinese
-              ? "双边申报总额（含买卖双侧）"
-              : (kpis.gross_total_label ?? "Gross reported values, both sides")
-          }
-          value={fmtUsdMillions(kpis.total_trade_usd)}
-          sub={fmtUsd(kpis.total_trade_usd)}
-          accent="text-[#051c2c]"
-        />
-        <KpiCard
-          label={tr("Exports (USD)", "出口额（美元）")}
-          value={fmtUsdMillions(kpis.export_usd)}
-          sub={
-            kpis.net_balance_usd !== null
-              ? tr(`Net: ${fmtUsdMillions(kpis.net_balance_usd)}`, `净差额：${fmtUsdMillions(kpis.net_balance_usd)}`)
-              : tr("Net: Unavailable (mirror ≠ balance)", "净差额：不可用（镜像≠差额）")
-          }
-          accent="text-[#0f766e]"
-        />
-        <KpiCard
-          label={tr("Imports (USD)", "进口额（美元）")}
-          value={fmtUsdMillions(kpis.import_usd)}
-          sub={
-            kpis.observed_status_count !== undefined && kpis.usd_coverage_count !== undefined
-              ? tr(
-                  `Obs ${kpis.observed_status_count}/${kpis.observation_count} · USD ${kpis.usd_coverage_count}/${kpis.observation_count}`,
-                  `观测 ${kpis.observed_status_count}/${kpis.observation_count} · 美元 ${kpis.usd_coverage_count}/${kpis.observation_count}`
-                )
-              : tr(`${kpis.observation_count} total rows`, `共 ${kpis.observation_count} 条记录`)
-          }
-          accent="text-[#334e68]"
-        />
-        <KpiCard
-          label={tr("Exporter HHI", "出口集中度 HHI")}
-          value={kpis.hhi !== null ? String(kpis.hhi) : "—"}
-          sub={
-            kpis.hhi_entity_count !== undefined
-              ? `n=${kpis.hhi_entity_count} · ${formatHhiLabel(kpis.hhi_classification, chinese)}`
-              : tr(
-                  `Top-3: ${fmtPct(kpis.top3_share_pct)} · ${formatHhiLabel(kpis.hhi_classification, false)}`,
-                  `前3占比：${fmtPct(kpis.top3_share_pct)} · ${formatHhiLabel(kpis.hhi_classification, true)}`
-                )
-          }
-          to="/methodology"
-        />
-        <KpiCard
-          label={tr("Mirror Triggers", "镜像差异触发")}
-          value={String(kpis.mirror_triggers_count)}
-          sub={tr(
-            `of ${kpis.mirror_eligible_trigger_count ?? 0} eligible · ${kpis.mirror_valid_count ?? kpis.mirror_pairs_count} valid (${kpis.mirror_unmatched_count ?? 0} unmatched · ≥${kpis.mirror_trigger_threshold_pct ?? 10}%)`,
-            `共 ${kpis.mirror_eligible_trigger_count ?? 0} 项可比 · ${kpis.mirror_valid_count ?? kpis.mirror_pairs_count} 有效对（${kpis.mirror_unmatched_count ?? 0} 未匹配 · ≥${kpis.mirror_trigger_threshold_pct ?? 10}%）`
+  return (
+    <div className="space-y-6">
+      {/* Editorial Title Row */}
+      <div className="pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
+            {tr("Executive Briefing Dashboard", "高管简报总览")}
+          </div>
+          <h1 className="font-editorial text-2xl sm:text-[28px] text-[#051c2c] tracking-tight leading-tight">
+            {tr("Global Memory Trade Intelligence", "全球存储贸易情报")}
+          </h1>
+          <p className="text-xs text-[#486581] mt-1">
+            {chinese ? (
+              <>
+                HS 2022 基准（<span className="code-mono text-[#051c2c]">854232</span> 存储芯片；
+                <span className="code-mono text-[#051c2c]">852351</span> 固态存储，含 SSD）· 847330 含非存储计算机零件 · 最新月份：{" "}
+                <span className="code-mono font-semibold text-[#051c2c]">{kpis.latest_period ?? "N/A"}</span>
+              </>
+            ) : (
+              <>
+                HS 2022 baseline (<span className="code-mono text-[#051c2c]">854232</span> Memory ICs;{" "}
+                <span className="code-mono text-[#051c2c]">852351</span> solid-state storage, including SSDs) · 847330 includes non-memory computer parts · Latest period:{" "}
+                <span className="code-mono font-semibold text-[#051c2c]">{kpis.latest_period ?? "N/A"}</span>
+              </>
+            )}
+          </p>
+          {data.local_preview && (!hs6 || hs6==="854232" || hs6==="core") && (
+            <p className="mt-1 text-xs text-[#486581]">
+              {tr("Local UN Comtrade preview · 854232 months loaded", "本地联合国商品贸易预览 · 已加载 854232 月数")}
+              {" · "}{Object.entries(data.preview_months??{}).map(([code,n])=>code+" "+n).join(" · ")}
+              {" · "}{tr("Partial coverage, may include re-exports", "覆盖不完整，可能包含转口")}
+            </p>
           )}
-          accent={kpis.mirror_triggers_count > 0 ? "text-[#b42318]" : "text-[#051c2c]"}
-          to="/mirror"
-        />
-        <KpiCard
-          label={tr("Issues / Stale", "校验问题 / 过期源")}
-          value={`${kpis.validation_issues_count} / ${kpis.stale_sources_count}`}
-          sub={tr(`Quarantined: ${kpis.quarantine_count}`, `已隔离：${kpis.quarantine_count}`)}
-          accent={kpis.validation_issues_count > 0 ? "text-[#9a6700]" : "text-[#0f766e]"}
-          to="/operator"
-        />
+        </div>
+        <Link
+          to={`/trade?${explorer.toString()}`}
+          className="inline-flex items-center gap-1.5 rounded-sm bg-[#051c2c] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#132a42] transition-colors"
+        >
+          {tr("Open Trade Explorer", "打开贸易浏览器")}
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </Link>
       </div>
 
-      {lead && <section className="grid md:grid-cols-2 gap-4 border-l-4 border-teal-600 bg-white p-4 text-sm">
-        <div><div className="text-xs text-slate-500">{tr("Largest reported corridor", "最大双边流向")} · {lead.periods.length}M</div>
-          <strong>{lead.flow_code === "import" ? lead.partner : lead.reporter} → {lead.flow_code === "import" ? lead.reporter : lead.partner} · {fmtUsdMillions(lead.value_usd)}</strong>
-          <div className="text-xs text-slate-500">{lead.reporter} · {formatFlowLabel(lead.flow_code, chinese)}</div>
-        </div>
-        {change !== null && <div><div className="text-xs text-slate-500">{prior?.period_key} → {latest?.period_key}</div>
-          <strong>{change > 0 ? "+" : ""}{change.toFixed(1)}% · {tr("Gross reported value", "申报总额")}</strong>
-        </div>}
-      </section>}
-      {/* Dominant Natural Earth 1:50m Map + Non-Mappable Side Rail */}
+      <TradeSummary data={data} period={loadingScope ? tr("Updating…","更新中…") : dateLabel} />
+
       <WorldMap
+        corridorQuery={new URLSearchParams({hs6, date_from:rangeStart, date_to:rangeEnd}).toString()}
         values={data.country_map_values}
         partnerValues={data.partner_map_values}
-        reporters={data.top_reporters}
-        corridors={data.all_corridors ?? data.top_corridors}
+        leaders={data.leading_routes ?? []}
+        links={data.partner_routes ?? []}
+        controls={controls}
+        dateLabel={dateLabel}
+        loading={loadingScope}
         nonMappable={data.non_mappable_rail}
       />
 
@@ -420,20 +364,27 @@ export function OverviewPage() {
                 {tr("Monthly Direct Trade Trajectory (USD)", "月度直接贸易走势（美元）")}
               </h2>
               <p className="text-[11px] text-[#64748b] mt-0.5">
-                {tr(
-                  "Exports, imports, and combined direct total (re-exports excluded)",
-                  "出口、进口及直接贸易合计（不含转口）"
-                )}
+                {single ? tr("Each month and product uses the exporter’s value for each direction. Imports fill missing reports.",
+                  "按月、产品及流向优先采用出口申报值，缺失时采用进口申报值。")
+                  : tr("Both sides may report the same movement.", "双方可能申报同一笔流动。")}
               </p>
             </div>
-            {filteredTrend.length > 0 && (
-              <span className="code-mono text-[11px] font-medium text-[#334e68] bg-[#f1f5f9] border border-[#dde2e8] rounded-sm px-2 py-0.5">
-                {filteredTrend[0].period_key === filteredTrend[filteredTrend.length - 1].period_key
-                  ? filteredTrend[0].period_key
-                  : `${filteredTrend[0].period_key} → ${filteredTrend[filteredTrend.length - 1].period_key}`}
-              </span>
-            )}
           </div>
+          {comparison && <div className="mb-3 text-xs text-slate-600">
+            {!!comparison.monthly.length && <div className="inline-flex gap-1 rounded border border-slate-200 p-1 mb-2">
+              {[false,true].map(raw=><button key={String(raw)} type="button" aria-pressed={allReports===raw}
+                onClick={()=>setAllReports(raw)} className="px-2 py-1 rounded-sm aria-pressed:bg-[#102a43] aria-pressed:text-white">
+                {raw ? tr("All reports","全部申报") : tr("Consistent coverage","连续覆盖")}
+              </button>)}
+            </div>}
+            <p>{fixed ? tr(`Chart uses ${comparison.reporter_count} reporters with monthly data for the same products and directions. Totals above use all reports.`,
+              `图表按产品及流向使用每月连续申报的 ${comparison.reporter_count} 个报告方，上方总额使用全部申报。`)
+              : tr("Coverage changes can cause abrupt changes in totals.","报告覆盖范围变化可能导致总额突变。")}</p>
+            <p>{tr("Incomplete series","申报不完整")} · {comparison.incomplete_reporters.join(", ")}</p>
+          </div>}
+          {change !== null && <div className="mb-2 text-xs tabular-nums text-slate-600" data-trend-change>
+            {first?.period_key} → {last?.period_key} · {tr("First to last month", "首月至末月")} <strong>{change>0?"+":""}{change.toFixed(1)}%</strong>
+          </div>}
           <EChartBox option={trendOption} height={260} />
         </div>
 
@@ -470,13 +421,10 @@ export function OverviewPage() {
           </div>
 
           {/* Alerts / Validation Notes */}
-          <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
+          {(data.alerts.length > 0 || kpis.stale_sources_count > 0) && <div className="rounded-sm border border-[#dde2e8] bg-white p-5">
             <h2 className="font-editorial text-base text-[#051c2c] pb-2.5 mb-3 border-b border-[#edf0f4]">
               {tr("Validation & Stale Alerts", "校验与过期告警")}
             </h2>
-            {data.alerts.length === 0 && kpis.stale_sources_count === 0 ? (
-              <div className="text-xs text-[#0f766e]">{tr("No active alerts in current snapshot.", "当前快照无活跃告警。")}</div>
-            ) : (
               <div className="space-y-2">
                 {data.alerts.slice(0, 4).map((a, idx) => (
                   <div
@@ -508,8 +456,7 @@ export function OverviewPage() {
                   </div>
                 )}
               </div>
-            )}
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -560,7 +507,7 @@ export function OverviewPage() {
               </p>
             </div>
             <Link
-              to="/trade"
+              to={`/trade?${explorer.toString()}`}
               className="text-xs font-medium text-[#2251ff] hover:underline"
             >
               {tr("Explore full dataset →", "浏览完整数据集 →")}
@@ -625,29 +572,66 @@ export function OverviewPage() {
                 {tr("Memory IC Detail (Eurostat CN8)", "存储芯片明细（Eurostat CN8）")}
               </h2>
               <p className="text-[11px] text-[#64748b] mt-0.5">
-                {tr("CN8 detail is separate from HS6 totals. Flash includes more than NAND. HBM is not reported separately.", "CN8 明细与 HS6 合计分开展示。闪存包含 NAND 等类型，海关编码不单列 HBM。")}
+                {tr("Mixed packages and unspecified ICs cannot be allocated by technology. Flash includes more than NAND. HBM is not reported separately.", "混合封装和未细分芯片无法按技术分配。闪存包含 NAND 等类型，海关编码不单列 HBM。")}
               </p>
             </div>
             <span className="code-mono text-[10px] text-[#64748b]">DS-045409 · {data.cn8_vintage ?? tr("not loaded", "未加载")}</span>
           </div>
           <div className="flex flex-wrap justify-between gap-2 text-xs text-[#486581] mb-4">
-            <span>{tr("Share of reported EU memory IC trade", "欧盟存储芯片申报贸易额占比")}</span>
+            <span>{tr("EU declarations by value · Not global market share", "欧盟申报金额占比 · 非全球市场份额")}</span>
             <span className="tabular-nums">{data.cn8_breakdown[0].start} – {data.cn8_breakdown[0].end}</span>
           </div>
           <div className="space-y-4">
-            {data.cn8_breakdown.map(item => (
-              <div key={item.cn8} className="grid grid-cols-[1fr_auto] sm:grid-cols-[8rem_1fr_4rem_8rem] items-center gap-x-4 gap-y-1 text-sm tabular-nums">
+            <div className="flex gap-2 text-xs">
+              {(["imports","exports"] as const).map(key => <button key={key} aria-pressed={side===key}
+                className="rounded border px-3 py-1.5 transition-colors aria-pressed:bg-[#102a43] aria-pressed:text-white"
+                onClick={() => setSide(key)}>{key==="imports" ? tr("Imports","进口") : tr("Exports","出口")}</button>)}
+            </div>
+            {denominator > 0 && <div className="rounded bg-[#f1f6fa] px-4 py-3 text-xs text-[#334e68] tabular-nums">
+              <div className="flex flex-wrap gap-x-6 gap-y-1">
+                <span>{tr("Detailed declarations","明细申报额")} <strong>{fmtUsdMillions(denominator)}</strong></span>
+                <span>{tr("Technology identified","可识别技术")} <strong>{(100 * identified / denominator).toFixed(1)}%</strong></span>
+                <span>{tr("Mixed or unspecified","混合或未细分")} <strong>{(100 - 100 * identified / denominator).toFixed(1)}%</strong></span>
+              </div>
+              {check && <details className="mt-2">
+                <summary className="cursor-pointer">{tr("HS6 comparison","HS6 对账")} · {check.months} {tr("shared months","个共同月份")} · {check.shortfall || check.excess
+                  ? tr("Unmatched value","未匹配金额") + " " + fmtUsdMillions(check.shortfall + check.excess)
+                  : tr("Values match","金额一致")}</summary>
+                <p className="mt-2">854232 {fmtUsdMillions(check.parent)} · CN8 {fmtUsdMillions(check.detail)} · {tr("Shortfall","缺额")} {fmtUsdMillions(check.shortfall)} · {tr("Excess","超额")} {fmtUsdMillions(check.excess)}</p>
+                <p>{tr("Compared by month, reporter and partner. Shares use detailed declarations only. No difference is assigned to a technology.", "按月份、申报方与伙伴逐项核对。占比仅依据明细申报金额，差额不分配至任何技术。")}</p>
+              </details>}
+            </div>}
+            {!denominator && <p>{tr("No positive values reported","无正值记录")}</p>}
+            <ChartChoices names={detail.map(item=>item.cn8)}
+              label={tr("Visible CN8 codes","显示的 CN8 编码")}
+              labels={detail.map(item=>item.cn8+" · "+item.label)}
+              hidden={effectiveHidden} onChange={setHiddenProducts} />
+            {effectiveHidden.length>0 && <p className="text-xs text-slate-600">{tr("Shares still use all detailed declarations.","占比仍以全部明细申报额为基准。")}</p>}
+            {detail.filter(item=>!effectiveHidden.includes(item.cn8)).map(item => (
+              <div key={item.cn8} className="grid grid-cols-[1fr_auto] sm:grid-cols-[12rem_1fr_4rem_8rem] items-center gap-x-4 gap-y-1 text-sm tabular-nums">
                 <span className="font-medium text-[#051c2c]" title={item.cn8}>
-                  {item.label === "Other memory" ? tr("Other memory", "其他存储器") : item.label === "Flash" ? tr("Flash", "闪存") : item.label}
+                  {tr(item.label, ({
+                    "Flash":"闪存", "Multi-component ICs":"多元件集成电路", "Multichip ICs":"多芯片集成电路",
+                    "Non-flash EEPROM":"非闪存 EEPROM", "Unspecified ICs":"未细分存储芯片", "UV EPROM":"紫外线可擦除 EPROM"
+                  } as Record<string,string>)[item.label] ?? item.label)}
+                  <small className="block font-mono text-[#64748b]">{item.cn8}</small>
                 </span>
                 <div aria-hidden="true" className="row-start-2 sm:row-start-auto h-3 bg-[#edf2f7] rounded-sm overflow-hidden">
-                  <div className="h-full rounded-sm" style={{
-                    width: `${item.share_pct}%`,
+                  <div className="h-full rounded-sm motion-safe:transition-[width] duration-500" style={{
+                    width: `${100 * item[side] / denominator}%`,
                     backgroundColor: item.label === "DRAM" ? "#2251ff" : item.label === "Flash" ? "#0f766e" : item.label === "SRAM" ? "#7050b5" : "#73879b"
                   }}/>
                 </div>
-                <strong className="text-right">{item.share_pct.toFixed(1)}%</strong>
-                <span className="text-right text-[#486581]">{fmtUsdMillions(item.total_usd)}</span>
+                <strong className="text-right">{(100 * item[side] / denominator < 0.1 ? "<0.1" : (100 * item[side] / denominator).toFixed(1))}%</strong>
+                <span className="text-right text-[#486581]">{fmtUsdMillions(item[side])}</span>
+                {!!item.capacity?.length && <details className="col-span-full text-xs text-[#486581]">
+                  <summary className="cursor-pointer w-fit hover:underline">{tr("Capacity per package","每封装容量")}</summary>
+                  {item.capacity.filter(part => part[side] > 0).map(part =>
+                    <div key={part.code} className="mt-1 flex justify-between rounded bg-[#f5f8fa] px-3 py-2">
+                      <span>{part.code} · {part.above_512_mbit ? ">" : "≤"} 512 Mbit</span>
+                      <span>{(100 * part[side] / item[side]).toFixed(1)}% {tr("of","占")} {item.label} · {fmtUsdMillions(part[side])}</span>
+                    </div>)}
+                </details>}
               </div>
             ))}
           </div>
@@ -680,7 +664,7 @@ export function OverviewPage() {
               <div key={panel.key} className="rounded-sm border border-[#dde2e8] bg-white p-5">
                 <div className="flex items-baseline justify-between gap-2 pb-2.5 mb-3 border-b border-[#edf0f4]">
                   <h2 className="font-editorial text-base text-[#051c2c]">{panel.title}</h2>
-                  <Link to="/trade" className="text-[11px] text-[#2251ff] hover:underline">
+                  <Link to={`/trade?${explorer.toString()}`} className="text-[11px] text-[#2251ff] hover:underline">
                     {tr("Explore →", "浏览 →")}
                   </Link>
                 </div>
@@ -696,7 +680,7 @@ export function OverviewPage() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2 mb-0.5">
                             <span className="font-medium text-[#051c2c] truncate">
-                              {r.name} <span className="code-mono text-[10px] text-[#64748b]">({r.adm0_a3})</span>
+                              {economyName(r.adm0_a3,r.name,chinese)} <span className="code-mono text-[10px] text-[#64748b]">({r.adm0_a3})</span>
                             </span>
                             <span className={`tabular-nums font-semibold shrink-0 ${panel.textColor}`}>
                               {fmtUsdMillions(r[panel.key])}

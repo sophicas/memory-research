@@ -5,7 +5,7 @@ from memory_intel.api.app import _is_non_mappable
 from memory_intel.derived.metrics import compute_mirror_counts
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.mirror.engine import MirrorComparisonEngine
-from memory_intel.orchestration.context import parse_fred, refresh_context
+from memory_intel.orchestration.context import parse_fred, parse_world_bank, refresh_context
 from memory_intel.orchestration.rich import refresh_eu
 
 
@@ -74,3 +74,34 @@ def test_regional_partner_excluded_when_detail_available():
             for p in ["TW", "EXT_EA21", "INT_NEW"]]
     accepted, _ = resolve_disjoint_rows(rows)
     assert [r["observation_id"] for r in accepted] == ["TW"]
+
+
+def test_sec_annual_comparatives_keep_fiscal_intervals_and_accessions():
+    from memory_intel.orchestration.context import parse_sec
+
+    first = dict(form="10-K", start="2024-01-01", end="2024-12-31",
+                 accn="first", filed="2025-02-01", val=9)
+    facts = {"OperatingIncomeLoss": {"units": {"USD": [
+        dict(first, start="2024-10-01", val=123),
+        dict(first, form="10-Q", val=987),
+        dict(first, filed="2026-02-01", accn="second", val=10),
+        first,
+        dict(first, start="2025-01-01", end="2025-12-31", filed="2026-02-01",
+             accn="second", val=12),
+    ]}}}
+    rows = parse_sec("fixture", {"facts": {"us-gaap": facts}}, {})
+    assert [(r["period"], r["value"]) for r in rows] == [("2025-12-31", 12), ("2024-12-31", 10)]
+    assert all(r["filing"] == "second" and r["basis"] == "annual" for r in rows)
+
+
+def test_parse_world_bank_groups_annual_country_points():
+    payload = b"""[{"page":1},[{"countryiso3code":"KOR","date":"2026","value":2.5},{"countryiso3code":"KOR","date":"2016","value":9},{"countryiso3code":"TWN","date":"2025","value":null},{"countryiso3code":"ZZZ","date":"2025","value":4}]]"""
+    assert parse_world_bank(payload) == {
+        "KOR": [["2026-01-01", 2.5]],
+        "TWN": [["2025-01-01", None]],
+    }
+
+
+def test_parse_world_bank_rejects_empty_observations():
+    with pytest.raises(ValueError, match="No World Bank observations"):
+        parse_world_bank(b'[{"page":1}, []]')

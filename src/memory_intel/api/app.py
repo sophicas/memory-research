@@ -175,7 +175,7 @@ def _load_geojson_iso2_to_adm0(geojson_path: Path) -> dict[str, dict[str, Any]]:
         info = {"entity_id": adm0, "name_en": display, "iso3": adm0, "mappable": True}
         for key in ("ISO_A2_EH", "ISO_A2"):
             code2 = str(props.get(key) or "").strip().upper()
-            if code2 and len(code2) == 2 and code2 != "-99" and code2 not in out:
+            if code2 and len(code2) == 2 and code2 != "-99" and (key == "ISO_A2" or code2 not in out):
                 out[code2] = info
     return out
 
@@ -213,7 +213,7 @@ def _product_group_label(row: dict[str, Any]) -> str:
     code = str(row.get("product_code_native") or "")
     hid = str(row.get("harmonised_product_id") or "")
     if code.startswith("852351") or "ssd" in hid.lower():
-        return "SSD (HS 852351)"
+        return "Solid-state storage (HS 852351)"
     if code.startswith("854232"):
         return "Memory ICs (HS 854232)"
     if hid:
@@ -396,7 +396,7 @@ def _build_briefing_sections(
             "title": "Scope, Taxonomy & Snapshot Reproducibility Seal",
             "label": lbl("OBSERVED"),
             "content": (
-                f"HS 2022 baseline covering memory ICs (HS 854232) with SSD (HS 852351) strictly separated. "
+                f"HS 2022 baseline covering memory ICs (HS 854232) with Solid-state storage (HS 852351) strictly separated. "
                 f"Snapshot ID: {bundle.snapshot_id or 'N/A'}. Created: {bundle.created_ts or 'N/A'}."
             ),
             "highlights": [
@@ -576,6 +576,7 @@ def create_app(
     data_dir: Path | None = None,
     backups_dir: Path | None = None,
     frontend_dist_dir: Path | None = None,
+    local_preview: str | None = None,
 ) -> FastAPI:
     """Create the configured read-only localhost FastAPI application."""
     root = Path(repo_root) if repo_root else REPO_ROOT
@@ -583,6 +584,7 @@ def create_app(
     resolved_backups = Path(backups_dir) if backups_dir else root / "backups"
     resolved_dist = Path(frontend_dist_dir) if frontend_dist_dir else root / "frontend" / "dist"
     geojson_path = root / "assets" / "geo" / "ne_50m_admin_0_countries.geojson"
+    geo_iso2_fallback = _load_geojson_iso2_to_adm0(geojson_path)
 
     catalog = CatalogReader(root)
     snapshot_reader = SnapshotReader(resolved_data)
@@ -617,7 +619,15 @@ def create_app(
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
+        if local_preview and (
+            not request.client or request.client.host not in {"127.0.0.1", "::1"}
+            or request.url.hostname not in {"127.0.0.1", "localhost", "::1"}
+            or request.headers.get("forwarded") or request.headers.get("x-forwarded-for")
+        ):
+            return Response(status_code=403)
         response = await call_next(request)
+        if local_preview and request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "private, no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -775,7 +785,6 @@ def create_app(
         import_usd = 0.0
         reporters_val.clear()
         partners_val.clear()
-        geo_iso2_fallback = _load_geojson_iso2_to_adm0(geojson_path)
         partner_map: dict[str, dict[str, Any]] = {}
         country_map.clear()
         monthly_trend.clear()
@@ -796,6 +805,12 @@ def create_app(
                     "status": row.get("quality_status"),
                     "reason": "EU subtotal excluded to avoid counting bilateral rows twice.",
                 })
+        def endpoint(row, role, code):
+            info = (iso_lookup.get(str(row.get(role + "_entity_id") or "").upper())
+                    or iso_lookup.get(code.upper()) or geo_iso2_fallback.get(code.upper()))
+            return info.get("iso3") if info and info.get("mappable") else None
+
+        snapshot_flows = []
         for row in disjoint_rows:
             st = str(row.get("quality_status") or "missing")
             period = str(row.get("period_key") or "")
@@ -805,6 +820,12 @@ def create_app(
             rep_code = str(row.get("reporter_code_native") or row.get("reporter_entity_id") or "")
             par_name = str(row.get("partner_name_native") or row.get("partner_code_native") or "Unknown")
             par_code = str(row.get("partner_code_native") or row.get("partner_entity_id") or "")
+            if (val is not None and val >= 0 and period and flow in {"import", "export"}
+                    and not _is_non_mappable(row)):
+                r, p = endpoint(row, "reporter", rep_code), endpoint(row, "partner", par_code)
+                if r and p and r != p:
+                    snapshot_flows.append(dict(r=r, p=p, month=period, flow=flow, usd=val,
+                                               hs6=str(row.get("product_code_native") or "")[:6]))
             if val is not None:
                 is_direct = flow in {"export", "import"}
                 if is_direct:
@@ -931,7 +952,7 @@ def create_app(
             {"name": k, "value_usd": round(v, 2)}
             for k, v in sorted(partners_val.items(), key=lambda item: item[1], reverse=True)[:10]
         ]
-        from memory_intel.api.route_metrics import summarize_routes
+        from memory_intel.api.route_metrics import globe_payload, snapshot_leaders, summarize_routes
         details = summarize_routes(corridors, sorted(monthly_trend))
         top_corridors = [
             {
@@ -947,8 +968,8 @@ def create_app(
         ]
 
         _PRODUCT_LABELS = {
-            "854232": "Memory ICs (DRAM / NAND / HBM)",
-            "852351": "Solid-State / Flash Storage (SSD)",
+            "854232": "Memory ICs, all types",
+            "852351": "Solid-state storage including SSDs",
             "847330": "Computer parts incl. DIMMs (broad proxy)",
         }
         prod_agg: dict[str, dict[str, Any]] = {}
@@ -1049,6 +1070,7 @@ def create_app(
             "top_partners": top_partners,
             "top_corridors": top_corridors[:120],
             "all_corridors": top_corridors,
+            **globe_payload(snapshot_leaders(snapshot_flows, all_pairs=True)),
             "product_breakdown": product_breakdown,
             "country_map_values": sorted(
                 country_map.values(), key=lambda x: x["total_usd"], reverse=True
@@ -1144,6 +1166,22 @@ def create_app(
             payload["unavailable"] = payload.get("unavailable", []) + policy.get("unavailable", [])
         except Exception:
             pass
+        payload["qualitative_sources"] = [
+            {
+                "source_id": "qual_sia",
+                "publisher": "Semiconductor Industry Association (SIA)",
+                "url": "https://www.semiconductors.org/category/press-releases/",
+                "tag": "INTERPRETATION",
+                "access": "manual citation only",
+            },
+            {
+                "source_id": "qual_wsts",
+                "publisher": "World Semiconductor Trade Statistics (WSTS)",
+                "url": "https://www.wsts.org/PRESS",
+                "tag": "INTERPRETATION",
+                "access": "manual citation only",
+            },
+        ]
         return payload
 
     @app.get("/api/health")
@@ -1229,19 +1267,43 @@ def create_app(
         _overview_cache[cache_key] = result
         return result
 
-    _overview_history_cache: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+    from memory_intel.orchestration.history_panel import HistoryPanel
+
+    preview_rows = None
+    preview_months = {}
+    if local_preview:
+        import os
+        from memory_intel.orchestration.local_preview import read_preview
+
+        if os.getenv("K_SERVICE"):
+            raise ValueError("Research previews are unavailable on Cloud Run")
+        preview_rows, preview_months = read_preview(resolved_data, local_preview)
+    history_panel = HistoryPanel(preview_rows)
+    _overview_history_cache: dict[tuple[str, ...], dict[str, Any]] = {}
 
     @app.get("/api/overview/history")
     def api_overview_history(
+        corridor: str = Query("", pattern="^([A-Z]{3}-[A-Z]{3})?$"),
+        compact: bool = False,
+        leaders_only: bool = False,
+        counting: str = Query("routes", pattern="^(routes|declarations)$"),
         hs6: str = Query(default="", pattern="^(854232|852351|847330|core)?$"),
         date_from: str = Query(default="", pattern=r"^(\d{4}-\d{2})?$"),
         date_to: str = Query(default="", pattern=r"^(\d{4}-\d{2})?$"),
     ) -> dict[str, Any]:
-        import duckdb
 
         hist_dir = resolved_data / "history"
         pointer = hist_dir / "active.txt"
         if not pointer.is_file():
+            demo = snapshot_reader.load_active()
+            if demo.is_synthetic and not corridor:
+                rows = snapshot_reader.merged_observations(demo)
+                periods = sorted({r["period_key"] for r in rows if r.get("period_key")})
+                codes = ("854232", "852351") if hs6 == "core" else (hs6,)
+                selected = [r for r in rows if str(r.get("product_code_native")).startswith(codes)
+                            and (not date_from or (r.get("period_key") or "") >= date_from)
+                            and (not date_to or (r.get("period_key") or "") <= date_to)]
+                return {**_compute_overview(demo, selected), "available_periods": periods}
             raise HTTPException(status_code=404, detail="No active history panel found.")
         vintage = pointer.read_text(encoding="ascii").strip()
         if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", vintage):
@@ -1253,8 +1315,8 @@ def create_app(
 
         cn8_pointer = resolved_data / "cn8" / "active.txt"
         cn8_vintage = cn8_pointer.read_text(encoding="ascii").strip() if hs6 in ("", "core", "854232") and cn8_pointer.is_file() else ""
-        cache_key = (vintage, cn8_vintage, hs6, date_from, date_to)
-        cached = _overview_history_cache.get(cache_key)
+        cache_key = (vintage, counting, cn8_vintage, hs6, date_from, date_to, str(compact), str(leaders_only))
+        cached = None if corridor else _overview_history_cache.get(cache_key)
         if cached is not None:
             return cached
 
@@ -1269,26 +1331,11 @@ def create_app(
                 adm0_by_ent[eid] = adm0
 
         iso2_map: dict[str, tuple[str, str, str, bool]] = {}
-        # Seed all ~242 countries from Natural Earth GeoJSON so every EU reporter
-        # and global partner maps cleanly to ADM0_A3 on the 3D globe & 2D map.
-        try:
-            import json as _json
-            geo_dir = Path("assets/geo")
-            gj_path = next(geo_dir.glob("*.geojson"), None)
-            if gj_path and gj_path.is_file():
-                gj = _json.loads(gj_path.read_text(encoding="utf-8"))
-                for feat in gj.get("features") or []:
-                    props = feat.get("properties") or {}
-                    a2 = str(props.get("ISO_A2_EH") or props.get("ISO_A2") or "").strip().upper()
-                    if not a2 or a2 == "-99" or len(a2) != 2:
-                        continue
-                    adm0 = str(props.get("ADM0_A3") or props.get("ISO_A3_EH") or props.get("ISO_A3") or "").strip().upper()
-                    if not adm0 or adm0 == "-99" or len(adm0) != 3:
-                        continue
-                    name = str(props.get("NAME_EN") or props.get("NAME") or adm0)
-                    iso2_map[a2] = (adm0, adm0, name, True)
-        except Exception:
-            pass
+        # A territory can share a fallback ISO_A2_EH with a sovereign country.
+        # Always prefer the primary ISO_A2 (e.g. AU belongs to AUS, not ATC).
+        for a2, info in geo_iso2_fallback.items():
+            adm0 = info["iso3"]
+            iso2_map[a2] = (adm0, adm0, info["name_en"], True)
         for ent in entities:
             iso2 = str(ent.get("iso2") or "").upper()
             eid = str(ent.get("entity_id") or "").upper()
@@ -1317,10 +1364,10 @@ def create_app(
                 return iso2_map[c]
             return (c, "", c, False)
 
-        con = duckdb.connect()
+        con = history_panel.cursor(files, counting)
         try:
             avail_rows = con.execute(
-                "SELECT DISTINCT month FROM read_parquet(?) ORDER BY month", [files]
+                "SELECT DISTINCT month FROM panel ORDER BY month"
             ).fetchall()
             available_periods = [str(r[0]) for r in avail_rows if r[0]]
 
@@ -1331,6 +1378,7 @@ def create_app(
             elif hs6:
                 clauses.append("hs6 = ?")
                 params.append(hs6)
+            product_sql, product_params = " AND ".join(clauses), params.copy()
             if date_from:
                 clauses.append("month >= ?")
                 params.append(date_from)
@@ -1339,74 +1387,115 @@ def create_app(
                 params.append(date_to)
             where_sql = " AND ".join(clauses)
 
+            if corridor:
+                from memory_intel.api.route_metrics import corridor_detail, previous_corridor_window, corridor_memory_detail
+
+                origin, destination = corridor.split("-")
+                def aliases(code):
+                    return sorted(k for k in iso2_map if _resolve_iso2(k)[1] == code and _resolve_iso2(k)[3])
+
+                a, b = aliases(origin), aliases(destination)
+                if not a or not b or origin == destination:
+                    raise HTTPException(status_code=404, detail="Unknown corridor")
+                rows = corridor_detail(con, where_sql, params, a, b, origin, destination)
+                previous = previous_corridor_window(
+                    con, product_sql, product_params, a, b, origin, destination,
+                    date_from or available_periods[0], date_to or available_periods[-1],
+                    available_periods[0], rows,
+                ) if available_periods else None
+                return {
+                    "vintage": vintage, "preview": local_preview, "periods": [m for m in available_periods
+                        if (not date_from or m >= date_from) and (not date_to or m <= date_to)],
+                    "rows": rows, "previous": previous,
+                    "memory_detail": corridor_memory_detail(
+                        con, resolved_data, cn8_vintage, rows, a, b, origin, destination),
+                    "cn8_vintage": cn8_vintage or None,
+                }
+
             trend_rows = con.execute(
                 f"""
                 SELECT month, flow, SUM(usd) AS total_usd
-                FROM read_parquet(?)
+                FROM panel
                 WHERE {where_sql}
                 GROUP BY month, flow
                 ORDER BY month
                 """,
-                [files, *params],
+                [*params],
             ).fetchall()
 
             rep_rows = con.execute(
                 f"""
                 SELECT reporter, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt
-                FROM read_parquet(?)
+                FROM panel
                 WHERE {where_sql}
                 GROUP BY reporter, flow
                 """,
-                [files, *params],
+                [*params],
             ).fetchall()
 
             part_rows = con.execute(
                 f"""
                 SELECT partner, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt
-                FROM read_parquet(?)
+                FROM panel
                 WHERE {where_sql}
                 GROUP BY partner, flow
                 """,
-                [files, *params],
+                [*params],
             ).fetchall()
 
+            # Always rank physical directions from the deduplicated panel.
+            # An import fallback and an export for different products or
+            # months on the same route must contribute to a single line.
+            from memory_intel.api.route_metrics import globe_payload, rank_routes
+            from memory_intel.orchestration.history_panel import comparable_trend
+            comparison = comparable_trend(con, where_sql, params, counting)
+            ranked_pairs = rank_routes(con, where_sql, params, all_pairs=True)
+            mapped_routes = []
+            for route in ranked_pairs:
+                _, source, _, source_ok = _resolve_iso2(route["origin"])
+                _, target, _, target_ok = _resolve_iso2(route["destination"])
+                if source_ok and target_ok and source != target:
+                    mapped_routes.append({**route, "origin": source, "destination": target})
+
+            # The map only needs counts. Other API clients can request the full
+            # chronology without sending repeated month strings to every map.
+            coverage_sql = "COUNT(DISTINCT month)" if compact else "LIST(DISTINCT month ORDER BY month)"
             corr_rows = con.execute(
                 f"""
-                SELECT reporter, partner, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt, COUNT(DISTINCT month) AS n_m
-                FROM read_parquet(?)
+                SELECT reporter, partner, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt, {coverage_sql} AS coverage
+                FROM panel
                 WHERE {where_sql}
                 GROUP BY reporter, partner, flow
-                ORDER BY total_usd DESC
-                LIMIT 2500
+                ORDER BY total_usd DESC, reporter, partner, flow
                 """,
-                [files, *params],
+                [*params],
             ).fetchall()
 
             prod_rows = con.execute(
                 f"""
                 SELECT hs6, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt
-                FROM read_parquet(?)
+                FROM panel
                 WHERE {where_sql}
                 GROUP BY hs6, flow
                 """,
-                [files, *params],
+                [*params],
             ).fetchall()
 
             mass_rows = con.execute(
                 f"""
                 SELECT hs6, flow, month, SUM(usd) AS total_usd, SUM(kg) AS total_kg
-                FROM read_parquet(?)
+                FROM panel
                 WHERE {where_sql} AND kg IS NOT NULL AND kg > 0
                 GROUP BY hs6, flow, month
                 ORDER BY month
                 """,
-                [files, *params],
+                [*params],
             ).fetchall()
 
             total_obs = int(
                 con.execute(
-                    f"SELECT COUNT(*) FROM read_parquet(?) WHERE {where_sql}",
-                    [files, *params],
+                    f"SELECT COUNT(*) FROM panel WHERE {where_sql}",
+                    [*params],
                 ).fetchone()[0]
                 or 0
             )
@@ -1472,18 +1561,21 @@ def create_app(
                 })
 
         corridors: list[dict[str, Any]] = []
-        for rep, part, flow, val, cnt, n_m in corr_rows:
+        for rep, part, flow, val, cnt, coverage in corr_rows:
             r_eid, _, _, r_ok = _resolve_iso2(rep)
             p_eid, _, _, p_ok = _resolve_iso2(part)
             if not (r_ok and p_ok) or r_eid == p_eid:
                 continue
+            if leaders_only and len(corridors) == 120:
+                break
             corridors.append({
                 "reporter": r_eid,
                 "partner": p_eid,
                 "flow_code": str(flow),
                 "value_usd": round(float(val or 0.0), 2),
                 "obs_count": int(cnt or 0),
-                "periods": [f"{int(n_m or 0)}m"] * int(n_m or 0),
+                "period_count": int(coverage) if compact else len(coverage),
+                **({} if compact else {"periods": coverage}),
             })
 
         # Exporter HHI
@@ -1491,8 +1583,8 @@ def create_app(
         hhi_val = round(sum((100.0 * v / exp_sum) ** 2 for v in exp_by_rep.values() if v > 0)) if exp_sum > 0 else None
 
         _PRODUCT_LABELS = {
-            "854232": "Memory ICs (DRAM / NAND / HBM)",
-            "852351": "Solid-State / Flash Storage (SSD)",
+            "854232": "Memory ICs, all types",
+            "852351": "Solid-state storage including SSDs",
             "847330": "Computer Parts incl. Memory Modules",
         }
         prod_agg: dict[str, dict[str, Any]] = {}
@@ -1518,10 +1610,12 @@ def create_app(
         ]
 
         try:
-            from memory_intel.orchestration.history import query_cn8_breakdown
-            cn8_breakdown = query_cn8_breakdown(resolved_data, date_from=date_from, date_to=date_to, vintage=cn8_vintage)
+            from memory_intel.orchestration.history import query_cn8_report
+            cn8_breakdown, cn8_checks = query_cn8_report(
+                resolved_data, date_from=date_from, date_to=date_to, vintage=cn8_vintage, parent_files=files,
+            )
         except (OSError, ValueError):
-            cn8_breakdown = []
+            cn8_breakdown, cn8_checks = [], {}
 
         mass_values = [
             {
@@ -1537,16 +1631,20 @@ def create_app(
         sorted_months = sorted(monthly_map.keys())
         bundle = snapshot_reader.load_active()
         result: dict[str, Any] = {
+            "counting": counting,
+            "local_preview": local_preview,
+            "preview_months": preview_months,
             "snapshot_meta": {
                 **bundle.banner_meta(),
-                "snapshot_id": f"history:{vintage}",
+                "snapshot_id": f"history:{vintage}" + (f"+local:{local_preview}" if local_preview else ""),
             },
             "available_periods": available_periods,
             "selected_period": f"{date_from}..{date_to}" if (date_from or date_to) else "all",
             "cn8_vintage": cn8_vintage if cn8_breakdown else None,
             "kpis": {
                 "total_trade_usd": round(export_total + import_total, 2),
-                "gross_total_label": "Gross reported values, both sides",
+                "gross_total_label": ("Directional trade estimate" if counting == "routes"
+                                      else "Gross reported values, both sides"),
                 "export_usd": round(export_total, 2),
                 "import_usd": round(import_total, 2),
                 "net_balance_usd": None,
@@ -1598,9 +1696,12 @@ def create_app(
                 for n, v in sorted(part_totals.items(), key=lambda x: x[1], reverse=True)[:15]
             ],
             "top_corridors": corridors[:120],
-            "all_corridors": corridors,
+            **globe_payload(mapped_routes),
+            "comparable_trend": comparison,
+            **({} if leaders_only else {"all_corridors": corridors}),
             "product_breakdown": product_breakdown,
             "cn8_breakdown": cn8_breakdown,
+            "cn8_checks": cn8_checks,
             "mass_values": mass_values,
             "country_map_values": sorted(country_map.values(), key=lambda x: x["total_usd"], reverse=True),
             "partner_map_values": sorted(partner_map.values(), key=lambda x: x["total_usd"], reverse=True),
@@ -1616,17 +1717,27 @@ def create_app(
         _overview_history_cache[cache_key] = result
         return result
 
-    _trade_history_facets_cache: dict[str, dict[str, list[str]]] = {}
+    _trade_history_facets_cache: dict[tuple[str, str], dict[str, list[str]]] = {}
     _trade_history_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
 
     @app.get("/api/trade/history")
     def api_trade_history(
+        counting: str = Query("routes", pattern="^(routes|declarations)$"),
         date_from: str | None = Query(default=None),
         date_to: str | None = Query(default=None),
         reporter: str | None = Query(default=None),
         partner: str | None = Query(default=None),
         flow: str | None = Query(default=None),
         hs_code: str | None = Query(default=None),
+        product_group: str | None = Query(default=None),
+        customs_regime: str | None = Query(default=None),
+        status: str | None = Query(default=None),
+        frequency: str | None = Query(default=None),
+        country_group: str | None = Query(default=None),
+        include_reexports: bool = Query(default=False),
+        source_id: str | None = Query(default=None),
+        classification_revision: str | None = Query(default=None),
+        valuation_basis: str | None = Query(default=None),
         search: str | None = Query(default=None),
         matrix_reporters: str | None = Query(default=None),
         matrix_partners: str | None = Query(default=None),
@@ -1637,12 +1748,24 @@ def create_app(
         page: int = Query(default=1, ge=1),
         page_size: int = Query(default=50, ge=1, le=500),
     ) -> dict[str, Any]:
-        import duckdb
 
         hist_dir = resolved_data / "history"
         pointer = hist_dir / "active.txt"
         if not pointer.is_file():
+            if snapshot_reader.load_active().is_synthetic:
+                return api_trade(
+                    date_from=date_from, date_to=date_to, reporter=reporter, partner=partner,
+                    flow=flow, hs_code=hs_code, product_group=product_group, source_id=source_id,
+                    valuation_basis=valuation_basis, status=status, frequency=frequency, classification_revision=classification_revision,
+                    customs_regime=customs_regime, country_group=country_group, search=search, include_reexports=include_reexports,
+                    sort_by=sort_by, sort_dir=sort_dir, page=page, page_size=page_size,
+                )
             raise HTTPException(status_code=404, detail="No active history panel found.")
+        products = {"memory": "854232", "ssd": "852351", "parts": "847330"}
+        if product_group and product_group not in products:
+            raise HTTPException(422, "HS6 history cannot isolate this product group. See Overview for EU CN8 coverage.")
+        if country_group or include_reexports or frequency not in (None, "", "M") or status not in (None, "", "observed"):
+            raise HTTPException(422, "Unsupported filter for monthly HS6 history.")
         vintage = pointer.read_text(encoding="ascii").strip()
         if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", vintage):
             raise HTTPException(status_code=404, detail="Invalid active history pointer.")
@@ -1652,14 +1775,14 @@ def create_app(
             raise HTTPException(status_code=404, detail="No history parquet files found.")
 
         cache_key = (
-            vintage,
+            vintage, counting,
             date_from or "",
             date_to or "",
             reporter or "",
             partner or "",
             flow or "",
             hs_code or "",
-            search or "",
+            product_group, customs_regime, source_id, classification_revision, valuation_basis, search or "",
             (matrix_reporters or "").upper(),
             (matrix_partners or "").upper(),
             (sm_reporters or "").upper(),
@@ -1673,32 +1796,34 @@ def create_app(
         if cached is not None:
             return cached
 
-        con = duckdb.connect()
+        con = history_panel.cursor(files, counting)
         try:
-            facets = _trade_history_facets_cache.get(vintage)
+            facets = _trade_history_facets_cache.get((vintage, counting))
             if facets is None:
-                periods = [str(r[0]) for r in con.execute("SELECT DISTINCT month FROM read_parquet(?) ORDER BY month", [files]).fetchall() if r[0]]
-                reporters_f = [str(r[0]) for r in con.execute("SELECT DISTINCT reporter FROM read_parquet(?) ORDER BY reporter", [files]).fetchall() if r[0]]
-                partners_f = [str(r[0]) for r in con.execute("SELECT DISTINCT partner FROM read_parquet(?) ORDER BY partner", [files]).fetchall() if r[0]]
-                flows_f = [str(r[0]) for r in con.execute("SELECT DISTINCT flow FROM read_parquet(?) ORDER BY flow", [files]).fetchall() if r[0]]
-                hs_f = [str(r[0]) for r in con.execute("SELECT DISTINCT hs6 FROM read_parquet(?) ORDER BY hs6", [files]).fetchall() if r[0]]
-                revs_f = [str(r[0]) for r in con.execute("SELECT DISTINCT revision FROM read_parquet(?) ORDER BY revision", [files]).fetchall() if r[0]]
+                periods = [str(r[0]) for r in con.execute("SELECT DISTINCT month FROM panel ORDER BY month").fetchall() if r[0]]
+                reporters_f = [str(r[0]) for r in con.execute("SELECT DISTINCT reporter FROM panel ORDER BY reporter").fetchall() if r[0]]
+                partners_f = [str(r[0]) for r in con.execute("SELECT DISTINCT partner FROM panel ORDER BY partner").fetchall() if r[0]]
+                flows_f = [str(r[0]) for r in con.execute("SELECT DISTINCT flow FROM panel ORDER BY flow").fetchall() if r[0]]
+                hs_f = [str(r[0]) for r in con.execute("SELECT DISTINCT hs6 FROM panel ORDER BY hs6").fetchall() if r[0]]
+                revs_f = [str(r[0]) for r in con.execute("SELECT DISTINCT revision FROM panel ORDER BY revision").fetchall() if r[0]]
                 facets = {
                     "reporters": reporters_f,
                     "partners": partners_f,
                     "flows": flows_f,
                     "hs_codes": hs_f,
-                    "product_groups": ["Memory ICs (HS 854232)", "SSD (HS 852351)", "Computer Parts (HS 847330)"],
-                    "source_ids": ["trade_eurostat_comext"],
-                    "valuation_bases": ["FOB/CIF"],
+                    "product_groups": ["Memory ICs (HS 854232)", "Solid-state storage (HS 852351)", "Computer Parts (HS 847330)"],
+                    "source_ids": [r[0] for r in con.execute("SELECT DISTINCT source_id FROM panel ORDER BY 1").fetchall()],
+                    "valuation_bases": [r[0] for r in con.execute("SELECT DISTINCT valuation FROM panel ORDER BY 1").fetchall()],
                     "statuses": ["observed"],
                     "periods": periods,
                     "frequencies": ["M"],
                     "classification_revisions": revs_f,
-                    "customs_regimes": ["direct"],
+                    "customs_regimes": [r[0] for r in con.execute(
+                        "SELECT DISTINCT IF(source_id='trade_un_comtrade','total','direct') FROM panel ORDER BY 1"
+                    ).fetchall()],
                     "country_groups": [],
                 }
-                _trade_history_facets_cache[vintage] = facets
+                _trade_history_facets_cache[vintage, counting] = facets
 
             clauses: list[str] = ["usd IS NOT NULL"]
             params: list[Any] = []
@@ -1717,9 +1842,22 @@ def create_app(
             if flow and flow.strip():
                 clauses.append("LOWER(flow) = ?")
                 params.append(flow.strip().lower())
-            if hs_code and hs_code.strip():
+            if product_group:
+                clauses.append("hs6 = ?")
+                params.append(products[product_group])
+            if customs_regime:
+                clauses.append("IF(source_id='trade_un_comtrade','total','direct') = ?")
+                params.append(customs_regime)
+            if hs_code == "core":
+                clauses.append("hs6 IN ('854232','852351')")
+            elif hs_code and hs_code.strip():
                 clauses.append("hs6 LIKE ?")
                 params.append(f"{hs_code.strip()}%")
+            for column, value in (("source_id", source_id), ("valuation", valuation_basis),
+                                  ("revision", classification_revision)):
+                if value:
+                    clauses.append(f"{column} = ?")
+                    params.append(value)
             if search and search.strip():
                 q = f"%{search.strip().upper()}%"
                 clauses.append("(UPPER(reporter) LIKE ? OR UPPER(partner) LIKE ? OR UPPER(hs6) LIKE ? OR UPPER(flow) LIKE ?)")
@@ -1741,30 +1879,30 @@ def create_app(
             offset = (page - 1) * page_size
 
             total_count = int(
-                con.execute(f"SELECT COUNT(*) FROM read_parquet(?) WHERE {where_sql}", [files, *params]).fetchone()[0] or 0
+                con.execute(f"SELECT COUNT(*) FROM panel WHERE {where_sql}", [*params]).fetchone()[0] or 0
             )
             page_rows = con.execute(
                 f"""
-                SELECT month, reporter, partner, hs6, flow, revision, euros, usd, kg
-                FROM read_parquet(?)
+                SELECT month, reporter, partner, hs6, flow, revision, euros, usd, kg, source_id, valuation
+                FROM panel
                 WHERE {where_sql}
-                ORDER BY {order_col} {order_dir}, usd DESC
+                ORDER BY {order_col} {order_dir}, usd DESC, month, reporter, partner, hs6, flow
                 LIMIT ? OFFSET ?
                 """,
-                [files, *params, page_size, offset],
+                [*params, page_size, offset],
             ).fetchall()
 
             rank_rows = con.execute(
-                f"SELECT reporter, SUM(usd) AS v FROM read_parquet(?) WHERE {where_sql} GROUP BY reporter ORDER BY v DESC LIMIT 12",
-                [files, *params],
+                f"SELECT reporter, SUM(usd) AS v FROM panel WHERE {where_sql} GROUP BY reporter ORDER BY v DESC LIMIT 12",
+                [*params],
             ).fetchall()
             part_rank_rows = con.execute(
-                f"SELECT partner, SUM(usd) AS v FROM read_parquet(?) WHERE {where_sql} GROUP BY partner ORDER BY v DESC LIMIT 12",
-                [files, *params],
+                f"SELECT partner, SUM(usd) AS v FROM panel WHERE {where_sql} GROUP BY partner ORDER BY v DESC LIMIT 12",
+                [*params],
             ).fetchall()
             comp_rows = con.execute(
-                f"SELECT hs6, SUM(usd) AS v FROM read_parquet(?) WHERE {where_sql} GROUP BY hs6 ORDER BY v DESC",
-                [files, *params],
+                f"SELECT hs6, SUM(usd) AS v FROM panel WHERE {where_sql} GROUP BY hs6 ORDER BY v DESC",
+                [*params],
             ).fetchall()
             top_reps = [str(r[0]) for r in rank_rows[:8]]
             top_parts = [str(r[0]) for r in part_rank_rows[:10]]
@@ -1787,19 +1925,19 @@ def create_app(
                 mrows = con.execute(
                     f"""
                     SELECT reporter, partner, SUM(usd) AS v
-                    FROM read_parquet(?)
+                    FROM panel
                     WHERE {where_sql} AND reporter IN ({rep_in}) AND partner IN ({part_in})
                     GROUP BY reporter, partner
                     """,
-                    [files, *params],
+                    [*params],
                 ).fetchall()
                 matrix_cells = [
                     {"reporter": str(r), "partner": str(p), "value_usd": round(float(v or 0.0), 2)}
                     for r, p, v in mrows
                 ]
             all_rep_sums = con.execute(
-                f"SELECT reporter, SUM(usd) AS v FROM read_parquet(?) WHERE {where_sql} GROUP BY reporter",
-                [files, *params],
+                f"SELECT reporter, SUM(usd) AS v FROM panel WHERE {where_sql} GROUP BY reporter",
+                [*params],
             ).fetchall()
             custom_sm_part = [
                 c.strip().upper()
@@ -1823,26 +1961,26 @@ def create_app(
                 small_mult_rows = con.execute(
                     f"""
                     SELECT {sm_col}, month, SUM(usd) AS v
-                    FROM read_parquet(?)
+                    FROM panel
                     WHERE {where_sql} AND {sm_col} IN ({rep_in6})
                     GROUP BY {sm_col}, month
                     ORDER BY month
                     """,
-                    [files, *params],
+                    [*params],
                 ).fetchall()
         finally:
             con.close()
 
         _PLAB = {
             "854232": "Memory ICs (HS 854232)",
-            "852351": "SSD (HS 852351)",
+            "852351": "Solid-state storage (HS 852351)",
             "847330": "Computer Parts (HS 847330)",
         }
         rows_out = [
             {
                 "observation_id": f"hist_{m}_{rep}_{part}_{hs6}_{fl}",
-                "source_id": "trade_eurostat_comext",
-                "dataset_id": "DS-045409",
+                "source_id": source,
+                "dataset_id": "UN Comtrade preview" if source == "trade_un_comtrade" else "DS-045409",
                 "reporter_code_native": str(rep),
                 "reporter_name_native": str(rep),
                 "partner_code_native": str(part),
@@ -1854,24 +1992,24 @@ def create_app(
                 "product_desc_native": _PLAB.get(str(hs6), f"HS {hs6}"),
                 "classification_system": "HS",
                 "classification_revision": str(rev or "HS2022"),
-                "customs_regime": "direct",
-                "native_value": float(eur) if eur is not None else None,
-                "native_currency": "EUR",
-                "source_usd_value": None,
-                "derived_usd_value": round(float(usd), 2) if usd is not None else None,
+                "customs_regime": "total" if source == "trade_un_comtrade" else "direct",
+                "native_value": float(eur) if eur is not None else float(usd) if source == "trade_un_comtrade" else None,
+                "native_currency": "USD" if source == "trade_un_comtrade" else "EUR",
+                "source_usd_value": float(usd) if source == "trade_un_comtrade" else None,
+                "derived_usd_value": None if source == "trade_un_comtrade" else round(float(usd), 2),
                 "canonical_usd_value": round(float(usd), 2) if usd is not None else None,
                 "quantity_1": round(float(kg), 2) if kg is not None else None,
                 "quantity_1_unit": "kg",
                 "implied_unit_value_usd": round(float(usd) / float(kg), 2) if (usd is not None and kg and float(kg) > 0) else None,
                 "unit_value_valid": bool(usd is not None and kg and float(kg) > 0),
-                "valuation_basis": "FOB" if fl == "export" else "CIF",
-                "re_export_indicator": False,
+                "valuation_basis": basis,
+                "re_export_indicator": None if source == "trade_un_comtrade" else False,
                 "quality_status": "observed",
-                "licence_status": "permitted",
-                "vintage_id": vintage,
+                "licence_status": "local_only" if source == "trade_un_comtrade" else "permitted",
+                "vintage_id": local_preview if source == "trade_un_comtrade" else vintage,
                 "is_synthetic": False,
             }
-            for m, rep, part, hs6, fl, rev, eur, usd, kg in page_rows
+            for m, rep, part, hs6, fl, rev, eur, usd, kg, source, basis in page_rows
         ]
 
         hhi_total = sum(float(v or 0.0) for _, v in all_rep_sums if v and float(v) > 0)
@@ -1887,7 +2025,10 @@ def create_app(
 
         bundle = snapshot_reader.load_active()
         result: dict[str, Any] = {
-            "snapshot_meta": {**bundle.banner_meta(), "snapshot_id": f"history:{vintage}"},
+            "counting": counting,
+            "local_preview": local_preview,
+            "preview_months": preview_months,
+            "snapshot_meta": {**bundle.banner_meta(), "snapshot_id": f"history:{vintage}" + (f"+local:{local_preview}" if local_preview else "")},
             "rows": rows_out,
             "total_count": total_count,
             "page": page,
@@ -1897,7 +2038,8 @@ def create_app(
             "active_filters": {
                 k: v for k, v in {
                     "date_from": date_from, "date_to": date_to, "reporter": reporter,
-                    "partner": partner, "flow": flow, "hs_code": hs_code, "search": search,
+                    "partner": partner, "flow": flow, "hs_code": hs_code, "search": search, "source_id": source_id,
+                    "classification_revision": classification_revision, "valuation_basis": valuation_basis,
                 }.items() if v
             },
             "facets": facets,
@@ -2173,7 +2315,7 @@ def create_app(
                 "partners": sorted(f_partners),
                 "flows": sorted(f_flows),
                 "hs_codes": sorted(f_hs),
-                "product_groups": ["Memory ICs (HS 854232)", "SSD (HS 852351)", "DRAM", "NAND"],
+                "product_groups": ["Memory ICs (HS 854232)", "Solid-state storage (HS 852351)", "DRAM", "NAND"],
                 "source_ids": sorted(f_sources),
                 "valuation_bases": sorted(f_val_bases),
                 "statuses": sorted(f_statuses),

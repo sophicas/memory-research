@@ -30,8 +30,8 @@ for (const width of [1440, 1024, 768, 390]) {
         await expect(reporter).toHaveAttribute('aria-pressed', 'true');
         await page.evaluate(() => window.scrollTo(0, 0));
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-        await expect(page.getByText('China ← Republic of Korea')).toBeVisible();
-        await expect(page.getByText('Republic of Korea → China')).toBeVisible();
+        await expect(page.getByText('Republic of Korea → China', { exact: true })).toHaveCount(2);
+
         await page.screenshot({ path: 'test-results/overview-' + width + '.png', fullPage: true });
       }
       const result = await new AxeBuilder({ page }).withRules([
@@ -44,10 +44,277 @@ for (const width of [1440, 1024, 768, 390]) {
 }
 
 test('overview failure is visible and a reload recovers', async ({ page }) => {
-  await page.route('**/api/overview*', route => route.fulfill({ status: 503, body: 'offline' }));
+  await page.route('**/api/overview/history**', route => route.fulfill({ status: 503, body: 'offline' }));
   await page.goto('/');
   await expect(page.getByText(/Failed to load Executive Overview/)).toBeVisible();
-  await page.unroute('**/api/overview*');
+  await page.unroute('**/api/overview/history**');
   await page.reload();
   await expect(page.locator('canvas').first()).toBeVisible();
+});
+
+test('industry custom range waits for Apply and rejects reversed dates', async ({ page }) => {
+  await page.goto('/industry', { waitUntil: 'networkidle' });
+  const from = page.getByLabel('From month', { exact: true });
+  const to = page.getByLabel('To month', { exact: true });
+  await from.fill('2026-09');
+  await to.fill('2026-02');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByText('End month must be on or after start month.', { exact: true })).toBeVisible();
+  await to.fill('2026-10');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByText('End month must be on or after start month.', { exact: true })).toHaveCount(0);
+  await expect(from).toHaveValue('2026-09');
+  await expect(to).toHaveValue('2026-10');
+});
+
+test('globe shows the leading route once and exposes its coverage on hover', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const card = page.locator('[data-map-expanded]');
+  await expect(card.getByRole('button',{name:'2D Map'})).toHaveCount(0);
+  await expect(card.getByRole('combobox',{name:'Route ranks'})).toHaveCount(0);
+  await expect(card.locator('[aria-live]')).toContainText(/^1 route/);
+  const globe = card.locator('canvas[aria-label*="rotatable"]');
+  await globe.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const box = (await globe.boundingBox())!;
+  const radius = Math.min(box.height,box.width) * .43;
+  // Projected midpoint of the fixture's Korea → China arc at default rotation.
+  const position = { x: box.width/2 + .685*radius, y: box.height/2 - .407*radius };
+  await globe.hover({ position });
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toContainText('Korea');
+  await expect(tip).toContainText('China');
+  await expect(tip).toContainText('$10');
+  await expect(tip).toContainText('2025-11');
+  await expect(tip).toContainText('Top import source');
+  await expect(tip).toContainText('Top export destination');
+  // The snapshot fixture has no history parquet. Supply a separate bilateral fixture.
+  await page.route("**/api/overview/history?*corridor=KOR-CHN", request => request.fulfill({
+    json: {vintage:"v20261201_000000", previous:null,
+      memory_detail:[{month:"2025-11",origin:"KOR",code:"85423231",label:"DRAM",usd:7}],
+      periods:["2025-10","2025-11"], rows:[
+      {month:"2025-11",origin:"KOR",destination:"CHN",hs6:"854232",value_usd:10,exporter_usd:10,importer_usd:11},
+      {month:"2025-11",origin:"CHN",destination:"KOR",hs6:"854232",value_usd:4,exporter_usd:null,importer_usd:4},
+    ]},
+  }));
+  await globe.click({ position });
+  await expect(card.getByText("Monthly corridor trend")).toBeVisible();
+  await card.getByText("Previous period · Unavailable").click();
+  await expect(card.getByText(/Requires equal-length/)).toBeVisible();
+  const month = card.getByRole("slider",{name:"Inspect month"});
+  await expect(month).toHaveAttribute("aria-valuetext",/Net \+\$6$/);
+  const perspective = card.getByRole("group",{name:"View trade from"});
+  await perspective.getByRole("button",{name:"CHN"}).click();
+  await expect(month).toHaveAttribute("aria-valuetext",/Net -\$6$/);
+  await card.getByText("Memory ICs · EU CN8 detail").click();
+  await expect(card.getByText("DRAM · 85423231")).toBeVisible();
+  await month.press("Home");
+  await expect(card.getByText("No reports for this month")).toBeVisible();
+  await expect(card.getByText("DRAM · 85423231")).toHaveCount(0);
+  await card.getByLabel("Product month").selectOption("all");
+  await expect(card.getByText("Memory ICs · EU CN8 detail")).toBeVisible();
+  await expect(month).toHaveAttribute("aria-valuetext",/^2025-10 .*Net —$/);
+  const download = page.waitForEvent("download");
+  await card.getByText("Download corridor CSV").click();
+  expect((await download).suggestedFilename()).toBe("KOR-CHN-v20261201_000000.csv");
+  await expect(card.getByText("Matched mirror gap · 10.0%")).toBeVisible();
+  await expect(page.getByText('Corridor breakdown', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close corridor details' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close corridor details' }).click();
+  await expect(page.getByText('Corridor breakdown', { exact: true })).toHaveCount(0);
+  await page.mouse.move(1,1);
+  await expect(tip).toHaveCount(0);
+  // Reopen a fully covered pair and exercise a matched previous period.
+  await page.route("**/api/overview/history?*corridor=KOR-CHN", request => request.fulfill({
+    json: {vintage:"v20261201_000000", preview:"v20261201_000000", periods:["2025-11"],
+      previous:{start:"2025-10",end:"2025-10",totals:{KOR:8}},
+      rows:[{month:"2025-11",origin:"KOR",destination:"CHN",hs6:"854232",
+        value_usd:10,exporter_usd:10,importer_usd:null}]},
+  }));
+  await globe.click({position});
+  await card.getByText(/Previous period · 2025-10/).click();
+  await expect(card.getByText("25.0%",{exact:true})).toBeVisible();
+  await expect(card.getByText("Download corridor CSV")).toHaveCount(0);
+  const inspect = card.getByRole("button",{name:/Line details/});
+  await inspect.click();
+  await expect(card.getByText("Corridor breakdown")).toHaveCount(0);
+  await globe.click({position});
+  await expect(card.getByText("Corridor breakdown")).toHaveCount(0);
+  const selected = card.getByRole("button",{name:/^Remove /});
+  await expect(selected).toHaveCount(1);
+  await selected.click();
+  await expect(selected).toHaveCount(0);
+  // Selecting a country changes the camera. Restore the fixture projection.
+  await page.reload({waitUntil:"networkidle"});
+  await globe.evaluate(el => el.scrollIntoView({block:"center"}));
+  await card.getByRole('button',{name:'Flows',exact:true}).click();
+  await globe.hover({position});
+  await expect(page.getByText('Top export destination',{exact:false})).toHaveCount(0);
+  await globe.click({position:{x:box.width/2+.575*radius,y:box.height/2-.323*radius}});
+  await expect(card.getByRole('button',{name:/^Remove /})).toHaveCount(1);
+  await card.getByRole('button',{name:/^Remove /}).click();
+  await expect(card.getByRole('button',{name:/^Remove /})).toHaveCount(0);
+});
+
+for (const fallback of [false, true]) {
+  test('expand the globe, zoom and exit with Escape, fallback=' + fallback, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    if (fallback) await page.addInitScript(() => {
+      Object.defineProperty(Element.prototype, 'requestFullscreen', { value: undefined });
+    });
+    await page.goto('/');
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('Fullscreen').click();
+    await expect(button('Exit fullscreen')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(!fallback);
+    const globe = page.locator('canvas[aria-label*="rotatable"]');
+    await expect.poll(() => globe.evaluate(el => el.clientHeight)).toBeGreaterThan(600);
+    const period = page.locator('[data-globe-period]');
+    await button('1M').click();
+    await expect(period).toHaveText(/^(\d{4}-\d{2})-01 – \1-\d{2}$/);
+    await button('854232 · Memory ICs').click();
+    await expect(period).not.toHaveText('Updating…');
+    await expect(button('Exit fullscreen')).toBeVisible();
+    await button('Zoom in').click();
+    await button('Reset').first().click();
+    await page.keyboard.press('Escape');
+    await expect(button('Fullscreen')).toBeVisible();
+    await button('Fullscreen').click();
+    await button('Exit fullscreen').click();
+    await expect(button('Fullscreen')).toBeVisible();
+  });
+}
+
+test('economy selection expands to all partners, including non-leaders and small islands', async ({page}) => {
+  await page.route('**/api/overview/history**', async route=>{
+    const response=await route.fetch();
+    const json=await response.json();
+    json.partner_routes=[
+      ['KOR','MDV',100,1,'2025-11','2025-11',100,0,1,1],
+      ['MDV','KOR',200,1,'2025-11','2025-11',200,0,1,1],
+    ];
+    await route.fulfill({response,json});
+  });
+  await page.goto('/', {waitUntil:'networkidle'});
+  const card=page.locator('[data-map-expanded]');
+  const count=card.locator('[aria-live]');
+  const search=card.getByRole('searchbox');
+  await expect(count).toContainText(/^1 route/);
+  const globe=card.locator('canvas[aria-label*="rotatable"]');
+  await expect(globe).toHaveAttribute("data-visible-pins",/\bSGP\b/);
+  await expect(globe).not.toHaveAttribute("data-visible-pins",/\b(CHN|KOR|AUS|JPN)\b/);
+  await search.fill('MDV');
+  await search.press('Enter');
+  await expect(count).toContainText(/^2 routes/);
+  await expect(card.locator('[data-globe-flag="MDV"]')).toBeVisible();
+  await card.getByLabel("Minimum directional value").selectOption("1000000000");
+  await expect(count).toContainText(/^0 routes/);
+  await card.getByLabel("Minimum directional value").selectOption("0");
+  await expect(globe).toHaveAttribute("data-visible-pins",/\bMDV\b/);
+  await card.getByRole('button',{name:'Outgoing',exact:true}).click();
+  await expect(count).toContainText(/^1 route/);
+  await card.getByRole('button',{name:'Remove MDV'}).click();
+  await search.fill('KOR');
+  await search.press('Enter');
+  await expect(count).toContainText(/^3 routes/);
+  await expect(globe).toHaveAttribute("data-visible-pins",/\bKOR\b/);
+  await card.getByRole("button",{name:"Remove KOR"}).click();
+  await expect(globe).not.toHaveAttribute("data-visible-pins",/\bKOR\b/);
+});
+
+
+test("editing a month waits for an explicit submission", async ({page}) => {
+  await page.goto("/");
+  const start = page.getByLabel("From month", {exact:true});
+  const finish = page.getByLabel("To month", {exact:true});
+  const period = page.locator("[data-globe-period]");
+  await expect(period).toContainText(/\d{4}-\d{2}/);
+  const previous = await period.innerText();
+  const last = await finish.inputValue();
+  const queries: string[] = [];
+  page.on("request", req => {
+    if (req.url().includes("/api/overview/history")) queries.push(req.url());
+  });
+  await start.fill("");
+  await start.fill(last);
+  await finish.focus();
+  await expect(period).toHaveText(previous);
+  expect(queries).toHaveLength(0);
+  await page.getByRole("button", {name:"Apply dates"}).click();
+  await expect(period).toContainText(last + "-01");
+  await expect.poll(() => queries.length).toBe(1);
+});
+
+test("chart controls isolate series and dates without reloading the globe", async ({page})=>{
+  await page.route("**/api/overview/history**",async route=>{
+    const response=await route.fetch();
+    const data=await response.json();
+    data.monthly_trend=Array.from({length:24},(_,i)=>({
+      period_key:new Date(Date.UTC(2024,i,1)).toISOString().slice(0,7),
+      export_usd:i, import_usd:1,total_usd:i+1,
+    }));
+    await route.fulfill({response,json:data});
+  });
+  await page.goto("/",{waitUntil:"networkidle"});
+  const period=page.locator("[data-globe-period]");
+  const scope=await period.innerText();
+  const chart=page.locator('[data-chart="time"]').first();
+  await expect(chart.locator("..").getByText(/^[0-9]{4}-[0-9]{2} → [0-9]{4}-[0-9]{2}$/)).toHaveCount(0);
+  const start=chart.getByLabel("Chart from");
+  await chart.getByLabel("Chart window").selectOption("12");
+  await expect(start).toHaveValue("12");
+  await chart.getByLabel("Chart to").selectOption("17");
+  await expect(chart.getByLabel("Chart window")).toHaveValue("custom");
+  await expect(start.locator("option")).toHaveCount(18);
+  await chart.getByLabel("Chart style").selectOption("line");
+  const exports=chart.getByRole("button",{name:/Exports/});
+  await exports.click();
+  await expect(exports).toHaveAttribute("aria-pressed","false");
+  await chart.getByText("Enlarge").click();
+  await expect(chart.locator("canvas")).toHaveCSS("height","460px");
+  await chart.getByLabel("Reset chart").click();
+  await expect(start).toHaveValue("0");
+  await expect(exports).toHaveAttribute("aria-pressed","true");
+  await expect(period).toHaveText(scope);
+});
+
+test("Flows off clears both moving and static arrows at deep zoom",async ({page})=>{
+  await page.goto("/",{waitUntil:"networkidle"});
+  const card=page.locator("[data-map-expanded]");
+  const globe=card.locator('canvas[aria-label*="rotatable"]');
+  await globe.scrollIntoViewIfNeeded();
+  const visiblePixels=()=>globe.evaluate(el=>{
+    const canvas=el as HTMLCanvasElement;
+    return canvas.getContext("2d")!.getImageData(0,0,canvas.width,canvas.height).data.some(v=>v!==0);
+  });
+  await expect.poll(visiblePixels).toBe(true);
+  const flow=card.getByRole("button",{name:"Flows",exact:true});
+  await flow.click();
+  await expect.poll(visiblePixels).toBe(false);
+  const search=card.getByRole("searchbox");
+  await search.fill("SGP");
+  await search.press("Enter");
+  await expect(card.locator('[data-globe-flag="SGP"]')).toBeVisible();
+  await expect(flow).toHaveAttribute("aria-pressed","false");
+  for(let i=0;i<12;i++) await card.getByRole("button",{name:"Zoom in",exact:true}).click();
+  await expect(globe).toHaveAttribute("data-zoom","10.00");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await globe.press("ArrowLeft");
+  await expect.poll(visiblePixels).toBe(false);
+  await card.getByRole("button",{name:"Remove SGP"}).click();
+  await expect(card.locator("[data-globe-flag]")).toHaveCount(0);
+});
+
+test("landscape fullscreen leaves room for the globe",async({page})=>{
+  await page.setViewportSize({width:844,height:390});
+  await page.goto("/",{waitUntil:"networkidle"});
+  const card=page.locator("[data-map-expanded]");
+  await card.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  const globe=card.locator('canvas[aria-label*="rotatable"]');
+  await expect.poll(()=>globe.evaluate(el=>el.clientHeight)).toBeGreaterThan(300);
+  await card.getByRole("button",{name:"Filters",exact:true}).click();
+  await card.getByLabel("Route filter").selectOption("mirror");
+  await card.getByRole("button",{name:"Close filters"}).click();
+  await card.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(card.getByLabel("Route filter")).toHaveValue("mirror");
 });

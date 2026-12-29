@@ -186,11 +186,41 @@ def test_query_cn8_breakdown_keeps_detail_separate(tmp_path: Path) -> None:
     ]), folder / "panel_2025-01.parquet")
     result = query_cn8_breakdown(tmp_path)
     assert [(r["label"], r["share_pct"]) for r in result] == [("SRAM", 60), ("DRAM", 40)]
+    assert (result[0]["imports"], result[0]["exports"]) == (60, 0)
     assert result[0]["start"] == result[0]["end"] == "2025-01"
+    from memory_intel.orchestration.history import query_cn8_report
+
+    parent = tmp_path / "hs6.parquet"
+    row = dict(month="2025-01", reporter="NL", partner="KR", hs6="854232", flow="import", usd=90.)
+    pq.write_table(pa.Table.from_pylist([
+        row, dict(row, partner="TW", usd=10.), dict(row, month="2024-12"),
+        dict(row, hs6="852351"), dict(row, flow="export"),
+    ]), parent)
+    detail, checks = query_cn8_report(tmp_path, parent_files=[str(parent)])
+    assert detail[1]["capacity"] == [
+        {"code": "85423231", "above_512_mbit": False, "imports": 40., "exports": 0.}
+    ]
+    # Equal aggregate values must not cancel opposing bilateral discrepancies.
+    assert checks == {"imports": {
+        "months": 1, "parent": 100., "detail": 100., "shortfall": 10., "excess": 10.,
+    }}
     assert query_cn8_breakdown(tmp_path, date_to="2024-12") == []
     assert query_cn8_breakdown(tmp_path, date_from="2025-02") == []
     from memory_intel.orchestration.history import CN8_LABELS, SUBCODES
     assert [CN8_LABELS.get(code, "Other memory") for code in sorted(SUBCODES)] == [
-        "Other memory", "Other memory", "DRAM", "DRAM", "SRAM",
-        "Other memory", "Flash", "Flash", "Other memory", "Other memory",
+        "Multi-component ICs", "Multichip ICs", "DRAM", "DRAM", "SRAM",
+        "UV EPROM", "Flash", "Flash", "Non-flash EEPROM", "Unspecified ICs",
     ]
+
+
+def test_australia_primary_code_wins_over_territorial_aliases(tmp_path: Path) -> None:
+    from memory_intel.api.app import _load_geojson_iso2_to_adm0
+
+    path = tmp_path / "countries.geojson"
+    for codes in (["ATC", "AUS", "IOA"], ["AUS", "IOA", "ATC"]):
+        path.write_text(json.dumps({"features": [
+            {"properties": {"ADM0_A3": code, "ISO_A2_EH": "AU",
+                            "ISO_A2": "AU" if code == "AUS" else "-99"}}
+            for code in codes
+        ]}), encoding="utf-8")
+        assert _load_geojson_iso2_to_adm0(path)["AU"]["iso3"] == "AUS"

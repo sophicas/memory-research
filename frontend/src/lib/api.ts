@@ -33,11 +33,14 @@ export const api = {
     const qs = sp.toString();
     return fetchJson<OverviewResponse>(`/api/overview${qs ? `?${qs}` : ""}`);
   },
-  overviewHistory: (hs6 = "", dateFrom = "", dateTo = "") => {
+  overviewHistory: (hs6 = "", dateFrom = "", dateTo = "", counting = "routes") => {
     const sp = new URLSearchParams();
     if (hs6) sp.set("hs6", hs6);
     if (dateFrom) sp.set("date_from", dateFrom);
     if (dateTo) sp.set("date_to", dateTo);
+    sp.set("compact", "true");
+    sp.set("leaders_only", "true");
+    sp.set("counting", counting);
     const qs = sp.toString();
     return fetchJson<OverviewResponse>(`/api/overview/history${qs ? `?${qs}` : ""}`);
   },

@@ -53,7 +53,36 @@ export interface HealthResponse {
   frontend_built: boolean;
 }
 
+export interface LeadingRoute {
+  origin: string;
+  destination: string;
+  value_usd: number;
+  period_count: number;
+  first_month: string;
+  last_month: string;
+  exporter_usd: number;
+  mirror_usd: number;
+  top_outgoing: boolean;
+  top_incoming: boolean;
+  export_share: number;
+  import_share: number;
+}
+
+export type PartnerRoute = [origin:string, destination:string, usd:number, months:number,
+  first:string, last:string, exporter:number, mirror:number, outgoing:number, incoming:number];
+
 export interface OverviewResponse {
+  partner_routes?: PartnerRoute[];
+  comparable_trend?: {
+    reporter_count: number;
+    incomplete_reporters: string[];
+    coverage_changes?: Record<string, {lost: string[]; added: string[]}>;
+    monthly: OverviewResponse["monthly_trend"];
+  } | null;
+  leading_routes?: LeadingRoute[];
+  counting?: "routes" | "declarations";
+  local_preview?: string | null;
+  preview_months?: Record<string,number>;
   available_periods?: string[];
   selected_period?: string;
   cn8_vintage?: string | null;
@@ -105,7 +134,8 @@ export interface OverviewResponse {
     flow_code: string;
     value_usd: number;
     obs_count: number;
-    periods: string[];
+    periods?: string[];
+    period_count?: number;
   }>;
   country_map_values: Array<{
     adm0_a3: string;
@@ -134,7 +164,12 @@ export interface OverviewResponse {
     obs_count: number;
     share_pct: number;
   }>;
+  cn8_checks?: Partial<Record<"imports" | "exports", {
+    months: number; parent: number; detail: number; shortfall: number; excess: number;
+  }>>;
   cn8_breakdown?: Array<{
+    capacity?: Array<{code: string; above_512_mbit: boolean; imports: number; exports: number}>;
+    imports: number; exports: number;
     cn8: string;
     start: string;
     end: string;
@@ -221,6 +256,9 @@ export interface TradeObservation {
 }
 
 export interface TradeResponse {
+  counting?: "routes" | "declarations";
+  local_preview?: string | null;
+  preview_months?: Record<string,number>;
   snapshot_meta: SnapshotMeta;
   rows: TradeObservation[];
   total_count: number;

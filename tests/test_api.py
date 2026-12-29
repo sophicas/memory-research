@@ -363,3 +363,150 @@ def test_real_partial_banner_meta_health_and_briefing(tmp_path: Path) -> None:
     assert "LIVE PARTIAL DATA — WAVE 1" in headline
     assert "NOT complete global trade totals" in headline
 
+
+
+def test_history_counts_each_direction_once_before_filters(api_client, tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    folder = tmp_path / "data" / "history" / "v20261201_000000"
+    folder.mkdir(parents=True)
+    (folder.parent / "active.txt").write_text(folder.name, encoding="ascii")
+
+    def row(reporter, partner, flow, usd, month="2026-01", hs6="854232"):
+        return dict(month=month, reporter=reporter, partner=partner, flow=flow,
+                    usd=usd, euros=usd, kg=2.0, hs6=hs6, revision="HS2022")
+
+    rows = [
+        row("DE", "FR", "export", 100),
+        row("FR", "DE", "import", 110),
+        row("DE", "FR", "import", 90),  # opposite direction
+        row("FR", "DE", "import", 18, hs6="852351"),
+        row("DE", "FR", "export", 0, "2026-02"),
+        row("FR", "DE", "import", 50, "2026-02"),
+        row("FR", "JP", "import", 7, "2026-02"),
+        row("EU", "JP", "import", 1000),
+        row("FR", "WW", "export", 5000),
+        row("FR", "JP", "import", 4, hs6="85423231"),
+    ]
+    pq.write_table(pa.Table.from_pylist(rows), folder / "panel_test.parquet")
+
+    cn = folder.parents[1] / "cn8" / "v20261201_000000_cn"
+    cn.mkdir(parents=True)
+    (cn.parent / "active.txt").write_text(cn.name, encoding="ascii")
+    pq.write_table(pa.Table.from_pylist([
+        dict(month="2026-01", reporter=r, partner=p, flow=f, usd=usd, cn8=code)
+        for r, p, f, usd, code in [
+            ("DE", "FR", "export", 70, "85423231"),
+            ("FR", "DE", "import", 88, "85423231"),
+            ("DE", "FR", "import", 90, "85423261"),
+            ("DE", "JP", "export", 50, "85423261"),
+        ]
+    ]), cn / "panel_2026-01.parquet")
+    path = "/api/overview/history?corridor=DEU-FRA"
+    detail = api_client.get(path).json()
+    assert sum(r["value_usd"] for r in detail["rows"]) == 208
+    assert [(r["origin"], r["label"], r["usd"]) for r in detail["memory_detail"]] == [
+        ("DEU", "DRAM", 70), ("FRA", "Flash", 90)]
+    assert api_client.get(path + "&hs6=852351").json()["memory_detail"] == []
+    assert api_client.get(path + "&date_from=2026-02").json()["memory_detail"] == []
+    assert detail["periods"] == ["2026-01", "2026-02"]
+    scoped = api_client.get(path + "&hs6=854232&date_to=2026-01").json()["rows"]
+    assert [(r["origin"], r["value_usd"], r["importer_usd"]) for r in scoped] == [
+        ("DEU", 100, 110), ("FRA", 90, 90)]
+    february = api_client.get(path + "&date_from=2026-02").json()
+    assert february["rows"][0]["value_usd"] == 0
+    assert february["previous"] is None  # reverse direction and storage missing
+
+    for mode, amount, count in [("routes", 215, 5), ("declarations", 375, 7), ("routes", 215, 5)]:
+        args = dict(counting=mode)
+        overview = api_client.get("/api/overview/history", params=args).json()
+        trade = api_client.get("/api/trade/history", params=args).json()
+        assert overview["kpis"]["total_trade_usd"] == trade["aggregations"]["hhi"]["total_usd"] == amount
+        assert overview["kpis"]["observation_count"] == trade["total_count"] == count
+        assert sum(x["total_usd"] for x in overview["monthly_trend"]) == amount
+        assert sum(x["canonical_usd_value"] for x in trade["rows"]) == amount
+
+    for filters, expected in [
+        ({"product_group": "memory"}, 197), ({"product_group": "ssd"}, 18),
+        ({"product_group": "parts"}, 0), ({"customs_regime": "total"}, 0),
+        ({"customs_regime": "direct"}, 215), ({"product_group": "memory", "flow": "export"}, 100),
+    ]:
+        filtered = api_client.get("/api/trade/history", params=filters).json()
+        assert sum(r["canonical_usd_value"] for r in filtered["rows"]) == expected
+    for invalid in ["product_group=dram", "product_group=nand", "include_reexports=true"]:
+        assert api_client.get("/api/trade/history?" + invalid).status_code == 422
+
+    comparison = overview["comparable_trend"]
+    assert comparison["incomplete_reporters"] == ["DE", "FR"]
+    assert [x["total_usd"] for x in comparison["monthly"]] == [100, 7]
+    assert api_client.get("/api/overview/history?date_from=2026-02").json()["comparable_trend"] is None
+    leaders = overview["leading_routes"]
+    assert [a["value_usd"] for a in leaders] == [118, 90, 7]
+    assert leaders[0]["period_count"] == 2
+    assert (leaders[0]["exporter_usd"], leaders[0]["mirror_usd"]) == (100, 18)
+    assert (leaders[2]["exporter_usd"], leaders[2]["mirror_usd"]) == (0, 7)
+    assert leaders[0]["top_outgoing"] and leaders[0]["top_incoming"]
+    assert leaders[0]["export_share"] == 100
+    assert leaders[0]["import_share"] == 94.4
+    assert leaders[2]["top_outgoing"] and not leaders[2]["top_incoming"]
+    gross = api_client.get("/api/overview/history?counting=declarations&leaders_only=true").json()
+    assert "all_corridors" not in gross and gross["leading_routes"] == leaders
+    feb = api_client.get("/api/overview/history?date_from=2026-02").json()
+    assert [a["value_usd"] for a in feb["leading_routes"]] == [7]
+
+    compact = api_client.get("/api/overview/history?compact=true").json()
+    assert overview["top_corridors"][0]["periods"] == ["2026-01", "2026-02"]
+    assert compact["top_corridors"][0]["period_count"] == 2
+    assert compact["all_corridors"] == [
+        {key: value for key, value in route.items() if key != "periods"}
+        for route in overview["all_corridors"]
+    ]
+    assert sum(route["value_usd"] for route in compact["all_corridors"]) == 215
+    assert api_client.get("/api/overview/history").json()["all_corridors"] == overview["all_corridors"]
+
+    params = dict(flow="import", reporter="FR", partner="DE", hs_code="854232")
+    assert api_client.get("/api/trade/history", params=params).json()["total_count"] == 0
+    params["counting"] = "declarations"
+    assert api_client.get("/api/trade/history", params=params).json()["total_count"] == 2
+    assert api_client.get("/api/overview/history?date_from=2026-02").json()["kpis"]["total_trade_usd"] == 7
+    assert api_client.get("/api/overview/history?counting=unknown").status_code == 422
+
+
+def test_fixed_panel_restores_partner_imports_before_comparison(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from memory_intel.orchestration.history_panel import HistoryPanel, comparable_trend
+
+    path = tmp_path / "tiny.parquet"
+    def report(month, rep, partner, flow, value):
+        return dict(month=month, reporter=rep, partner=partner, hs6="854232", flow=flow,
+                    revision="HS2022", euros=value, usd=value, kg=None)
+    pq.write_table(pa.Table.from_pylist([
+        report("2025-12", "KR", "DE", "export", 90),
+        report("2025-12", "DE", "KR", "import", 100),
+        report("2026-01", "DE", "KR", "import", 101),
+    ]), path)
+    panel = HistoryPanel()
+    con = panel.cursor([str(path)], "routes")
+    assert con.execute("SELECT sum(usd) FROM panel").fetchone()[0] == 191
+    result = comparable_trend(con, "TRUE", [], "routes")
+    assert result["incomplete_reporters"] == ["KR"]
+    assert result["coverage_changes"] == {"2026-01": {"lost": ["KR"], "added": []}}
+    assert [x["total_usd"] for x in result["monthly"]] == [100,101]
+    from memory_intel.api.route_metrics import previous_corridor_window
+    args = (con, "TRUE", [], ["KR"], ["DE"], "KOR", "DEU", "2026-01", "2026-01", "2025-12")
+    row = dict(month="2026-01", origin="KOR", hs6="854232", exporter_usd=None)
+    assert previous_corridor_window(*args, [row]) is None  # mirror replaces exporter
+    assert previous_corridor_window(*args, [{**row, "exporter_usd": 95}]) == {
+        "start": "2025-12", "end": "2025-12", "totals": {"KOR": 90}}
+    con.close()
+
+
+def test_context_exposes_qualitative_sources_without_numeric_merge(api_client):
+    response = api_client.get('/api/context')
+    assert response.status_code == 200
+    sources = response.json()['qualitative_sources']
+    assert {row['source_id'] for row in sources} == {'qual_sia', 'qual_wsts'}
+    assert all(row['tag'] == 'INTERPRETATION' for row in sources)
+    assert all(row['access'] == 'manual citation only' for row in sources)

@@ -7,6 +7,7 @@ import httpx
 from memory_intel.ingestion.errors import IngestionError
 from memory_intel.ingestion.fetcher_service import fetch_all_pages
 from memory_intel.ingestion.preflight import candidate_requests
+from memory_intel.ingestion.japan_trade import trade_plans
 from memory_intel.ingestion.raw_writer import RawArtifactWriter
 from memory_intel.ingestion.registry import build_default_registry
 
@@ -33,16 +34,17 @@ def pull_trade(month, product, env_file: Path, data_dir: Path, japan_table=None)
         try:
             adapter.enforce_live_guards()
             total = 0
-            for idx, params in enumerate(requests[source]):
-                if source == "trade_jp_estat":
-                    params.update(cd_time=month.replace("-", ""), cd_cat01=product)
+            plans = requests[source]
+            if source == "trade_jp_estat":
+                plans = trade_plans(data_dir, japan_table, month, product)
+            for idx, params in enumerate(plans):
                 pages, _ = fetch_all_pages(adapter, vintage, raw_writer=writer,
                     artifact_prefix=f"{source}_{product}_{idx}", **params)
                 if any(p.http_status != 200 or p.is_synthetic for p in pages):
                     raise ValueError("Rejected non-200 or synthetic page")
                 total += sum(len(p.records) for p in pages)
             status[source] = dict(vintage=vintage, raw_records=total)
-        except (IngestionError, httpx.HTTPError, ValueError) as exc:
+        except (IngestionError, httpx.HTTPError, ValueError, FileNotFoundError, KeyError) as exc:
             status[source] = type(exc).__name__
     return status
 
@@ -54,7 +56,6 @@ def pull_trade_range(start_month, end_month, product, env_file: Path, data_dir: 
     counts and status. Credentials are loaded from the ignored env file and are
     never written to the manifest or request metadata.
     """
-    from calendar import monthrange
     from dotenv import dotenv_values
     import json
     import re
@@ -88,18 +89,25 @@ def pull_trade_range(start_month, end_month, product, env_file: Path, data_dir: 
             continue
         adapter = registry.create_adapter(source, env=env)
         source_result = {"status": "ok", "months": 0, "records": 0}
+        adapter.enforce_live_guards()
+        # Validate the entire requested table range before requesting any Japan pages.
+        planned = {month_key: trade_plans(data_dir, japan_table, month_key, product)
+                   for month_key in months} if source == "trade_jp_estat" else {}
         for month_key in months:
-            params = candidate_requests(month_key, product, japan_table)[source][0]
-            if source == "trade_jp_estat":
-                params.update(cd_time=month_key.replace("-", ""), cd_cat01=product)
-            pages, _ = fetch_all_pages(
-                adapter, vintage, raw_writer=writer,
-                artifact_prefix=f"{source}_{product}_{month_key}", **params,
-            )
-            if any(page.http_status != 200 or page.is_synthetic for page in pages):
-                raise ValueError(f"Rejected response for {source} {month_key}")
+            plans = planned.get(month_key) or candidate_requests(month_key, product, japan_table)[source]
+            if not plans:
+                raise ValueError(f"No request plan for {source} {month_key}")
+            monthly_count = 0
+            for idx, params in enumerate(plans):
+                pages, _ = fetch_all_pages(
+                    adapter, vintage, raw_writer=writer,
+                    artifact_prefix=f"{source}_{product}_{month_key}_{idx}", **params,
+                )
+                if not pages or any(page.http_status != 200 or page.is_synthetic for page in pages):
+                    raise ValueError(f"Rejected response for {source} {month_key}")
+                monthly_count += sum(len(page.records) for page in pages)
             source_result["months"] += 1
-            source_result["records"] += sum(len(page.records) for page in pages)
+            source_result["records"] += monthly_count
         manifest["sources"][source] = source_result
     out = data_dir / "raw" / "keyed" / f"{vintage}.json"
     out.parent.mkdir(parents=True, exist_ok=True)

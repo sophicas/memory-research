@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from typing import Any
 
 from memory_intel.ingestion.base import BaseSourceAdapter, FetchResult, utc_now_rfc3339
@@ -576,6 +577,7 @@ class JapanEStatAdapter(BaseSourceAdapter):
         limit: int = 100000,
         cd_time: str | None = None,
         cd_cat01: str | None = None,
+        dimensions: dict[str, str] | None = None,
     ) -> tuple[str, dict[str, Any], dict[str, str]]:
         if not 1 <= limit <= 100000:
             raise ValueError("e-Stat API limit must be between 1 and 100000.")
@@ -597,6 +599,13 @@ class JapanEStatAdapter(BaseSourceAdapter):
             params["cdTime"] = cd_time.strip()
         if cd_cat01:
             params["cdCat01"] = cd_cat01.strip()
+        for axis, codes in (dimensions or {}).items():
+            if not re.fullmatch(r"time|tab|area|cat[0-9]{2}", axis) or not re.fullmatch(r"[0-9]+(,[0-9]+)*", codes):
+                raise ValueError("Invalid e-Stat filter")
+            field = "cd" + axis.capitalize()
+            if field in params:
+                raise ValueError("Duplicate e-Stat filter")
+            params[field] = codes
         return self.base_url, params, {"Accept": "application/json"}
 
     def fetch(
@@ -608,6 +617,7 @@ class JapanEStatAdapter(BaseSourceAdapter):
         limit: int = 100000,
         cd_time: str | None = None,
         cd_cat01: str | None = None,
+        dimensions: dict[str, str] | None = None,
         **kwargs: Any,
     ) -> FetchResult:
         url, params, headers = self.build_request(
@@ -616,6 +626,7 @@ class JapanEStatAdapter(BaseSourceAdapter):
             limit=limit,
             cd_time=cd_time,
             cd_cat01=cd_cat01,
+            dimensions=dimensions,
         )
         response = self._http_get(url, params=params, headers=headers)
         records = self.parse(response.content)

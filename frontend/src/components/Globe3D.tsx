@@ -1,6 +1,11 @@
+import { economyName } from "../economyNames";
+import type { LeadingRoute } from "../types";
+import { TradeLegend, tradeTiers } from "./TradeLegend";
+import { directionMark, MapDetails } from "./MapDetails";
+import { flagUrl, smallEconomies, selectionColor } from "./MapFlags";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../i18n";
-import { fmtUsd } from "../lib/format";
+
 
 export interface GlobeCountryValue {
   adm0_a3: string;
@@ -12,14 +17,10 @@ export interface GlobeCountryValue {
   obs_count: number;
 }
 
-export interface RouteMetrics {
-  monthly: { period: string; usd: number | null; share: number | null }[];
-  share: number | null;
-  products: Record<string, number>;
-}
-
 export interface GlobeFlowArc {
-  details?: RouteMetrics;
+  details: LeadingRoute;
+  reverse?: GlobeFlowArc;
+  counterpart?: LeadingRoute;
   id: string;
   fromCode: string;
   fromName: string;
@@ -27,18 +28,12 @@ export interface GlobeFlowArc {
   toCode: string;
   toName: string;
   toCoord: [number, number];
-  flowCode: "export" | "import";
+  flowCode: "export" | "import" | "internal";
   valueUsd: number;
 }
 
-export function relativeFlow(a: GlobeFlowArc, selected: string[]): "export" | "import" | "internal" {
-  const from = selected.includes(a.fromCode);
-  const to = selected.includes(a.toCode);
-  if (from && to) return "internal";
-  return from ? "export" : to ? "import" : a.flowCode;
-}
-
 interface GlobeFeature {
+  flag?: string;
   code: string;
   name: string;
   rings: Array<Array<[number, number]>>; // [lon, lat] degrees
@@ -47,24 +42,26 @@ interface GlobeFeature {
 }
 
 interface Globe3DProps {
+  corridorQuery: string;
+  expanded?: boolean;
+  inspectLines: boolean;
+  periodLabel: string;
   geoJson: Record<string, unknown> | null;
   activeValues: GlobeCountryValue[];
   flows: GlobeFlowArc[];
   selected: string[];
-  focus?: GlobeFlowArc;
-  onPick?: (id: string) => void;
   onSelectCountry: (code: string | null) => void;
   showFlowLines: boolean;
   perspective: "reporter" | "partner";
   resetToken: number;
   zoomSignal?: { seq: number; factor: number };
-  directReporterCodes?: ReadonlySet<string>;
+  partnerAmounts: ReadonlyMap<string,GlobeCountryValue>;
 }
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 const MIN_ZOOM = 1.0;
-const MAX_ZOOM = 4.0;
+const MAX_ZOOM = 10;
 const HORIZON_CULL = -0.02;
 const DEFAULT_ROT: [number, number] = [-62, 18]; // [lonDeg, latDeg] balanced global view across Eurasia & Pacific
 const ARC_STEPS = 24;
@@ -117,7 +114,7 @@ const GRATICULE_LINES: Float32Array[] = (() => {
   return lines;
 })();
 
-function parseGeoFeatures(raw: Record<string, unknown> | null): GlobeFeature[] {
+function parseGeoFeatures(chinese:boolean, raw: Record<string, unknown> | null): GlobeFeature[] {
   if (!raw || !Array.isArray(raw.features)) return [];
   const out: GlobeFeature[] = [];
   for (const f of raw.features as Array<Record<string, unknown>>) {
@@ -132,7 +129,7 @@ function parseGeoFeatures(raw: Record<string, unknown> | null): GlobeFeature[] {
         : isoEh && isoEh !== "-99"
         ? isoEh
         : String(props.NAME ?? "UNKNOWN").toUpperCase();
-    const name = String(props.NAME_EN ?? props.NAME ?? code);
+    const name = economyName(code,String(props.NAME_EN ?? props.NAME ?? code),chinese);
 
     let minLon = Infinity;
     let maxLon = -Infinity;
@@ -181,7 +178,8 @@ function parseGeoFeatures(raw: Record<string, unknown> | null): GlobeFeature[] {
         [0, 0]
       );
     }
-    out.push({ code, name, rings, centroid, bbox: [minLon, maxLon, minLat, maxLat] });
+    const iso2 = [props.ISO_A2, props.ISO_A2_EH].map(String).find(s=>/^[a-z]{2}$/i.test(s));
+    out.push({ code, name, flag:iso2 ? flagUrl(iso2) : undefined, rings, centroid, bbox: [minLon, maxLon, minLat, maxLat] });
   }
   return out;
 }
@@ -202,35 +200,72 @@ function pointInRing(x: number, y: number, ring: Array<[number, number]>): boole
 interface ArcCacheEntry {
   fl: GlobeFlowArc;
   pts: Float32Array; // (ARC_STEPS + 1) * 3 lifted unit-sphere coords
+  screen: Float32Array;
   steps: number;
   ratio: number;
-  rel: "export" | "import" | "internal";
 }
 
-interface HubCacheEntry {
-  code: string;
-  vec: Vec3; // scaled by 1.004
-  maxRatio: number;
-  isAggregate: boolean;
+// Test the exact projected segments used for the visible strokes. A hidden
+// vertex breaks the path so the pointer cannot hit a chord across the globe.
+function closestRoute(entries: ArcCacheEntry[], x:number, y:number) {
+  let best = 16;
+  let result: GlobeFlowArc | null = null;
+  for (const {screen,fl} of entries) {
+    for (let i=2; i<screen.length; i+=2) {
+      const ax=screen[i-2], ay=screen[i-1], bx=screen[i], by=screen[i+1];
+      if (!Number.isFinite(ax+bx) || x<Math.min(ax,bx)-4 || x>Math.max(ax,bx)+4 ||
+          y<Math.min(ay,by)-4 || y>Math.max(ay,by)+4) continue;
+      const dx=bx-ax, dy=by-ay;
+      const t=Math.max(0,Math.min(1, ((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy || 1)));
+      const d=(x-ax-t*dx)**2+(y-ay-t*dy)**2;
+      if (d<best) { best=d; result=fl; }
+    }
+  }
+  return result;
+}
+
+// A drag never needs all vertices of the 1:50m coastlines. Simplify in
+// sphere coordinates once, so a turn across the date line stays continuous.
+function motionRing(ring: Float32Array) {
+  if (ring.length < 24) return ring;
+  const points = [ring[0],ring[1],ring[2]];
+  for (let i=3; i<ring.length-3; i+=3) {
+    const last=points.length-3;
+    const dx=ring[i]-points[last], dy=ring[i+1]-points[last+1], dz=ring[i+2]-points[last+2];
+    if (dx*dx+dy*dy+dz*dz > .000025) points.push(ring[i],ring[i+1],ring[i+2]);
+  }
+  if(points.length<9) return ring;
+  points.push(ring[ring.length-3],ring[ring.length-2],ring[ring.length-1]);
+  return new Float32Array(points);
 }
 
 export function Globe3D({
+  expanded = false, inspectLines, periodLabel, corridorQuery,
   geoJson,
   activeValues,
   flows,
   selected,
-  focus,
-  onPick: _onPick,
   onSelectCountry,
   showFlowLines,
   perspective,
   resetToken,
   zoomSignal,
-  directReporterCodes,
+  partnerAmounts,
 }: Globe3DProps) {
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const selectedCode = selected.length === 1 ? selected[0] : null;
+
+  const flagNodes = useRef(new Map<string, HTMLImageElement>());
+  const markerHits = useRef<{code:string;x:number;y:number}[]>([]);
+  const pinAt = (x:number,y:number) => {
+    let nearest, distance=7*7;
+    for (const pin of markerHits.current) {
+      const d=(pin.x-x)**2+(pin.y-y)**2;
+      if (d<distance) { nearest=pin; distance=d; }
+    }
+    return nearest;
+  };
   const selectedKey = selected.join(",");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const baseLayerRef = useRef<HTMLCanvasElement | null>(null);
@@ -254,6 +289,15 @@ export function Globe3D({
     x: 0,
     y: 0,
   });
+  const routeRef = useRef<GlobeFlowArc | null>(null);
+  const [routeHover, setRouteHover] = useState<{route: GlobeFlowArc; right:boolean; country?:string} | null>(null);
+  const [routeSelected, setRouteSelected] = useState<{route: GlobeFlowArc; right:boolean; country?:string} | null>(null);
+  const clearRoute = () => {
+    routeRef.current=null;
+    setRouteHover(null);
+    dirtyBaseRef.current=true;
+  };
+  useEffect(() => { clearRoute(); setRouteSelected(null); }, [flows, showFlowLines, resetToken, zoomSignal, expanded, inspectLines]);
   const hoverRef = useRef<{ code: string; name: string; x: number; y: number } | null>(null);
   const [tooltip, setTooltip] = useState<{
     code: string;
@@ -262,7 +306,7 @@ export function Globe3D({
     y: number;
   } | null>(null);
 
-  const features = useMemo(() => parseGeoFeatures(geoJson), [geoJson]);
+  const features = useMemo(() => parseGeoFeatures(chinese, geoJson), [geoJson,chinese]);
 
   // Precompute flat Float32Array rings once per geoJson load
   const featureCache = useMemo(
@@ -279,7 +323,7 @@ export function Globe3D({
             buf[i * 3 + 1] = v[1];
             buf[i * 3 + 2] = v[2];
           }
-          return buf;
+          return {full:buf, moving:motionRing(buf)};
         }),
       })),
     [features]
@@ -296,33 +340,7 @@ export function Globe3D({
     [activeValues]
   );
 
-  // 6 log-spaced USD value tiers so small, medium & giant traders are clearly distinguishable
-  const valueTiers = useMemo(() => {
-    const fmt = (v: number) => {
-      if (v >= 1e9) return `$${(v / 1e9).toFixed(v >= 1e10 ? 0 : 1)}B`;
-      if (v >= 1e6) return `$${(v / 1e6).toFixed(v >= 1e8 ? 0 : 1)}M`;
-      if (v >= 1e3) return `$${(v / 1e3).toFixed(0)}K`;
-      return `$${Math.round(v)}`;
-    };
-    // Choose clean rounded breakpoints scaled to maxVal
-    const stops = [0.002, 0.01, 0.04, 0.12, 0.35].map((p) => maxVal * p);
-    const colors = [
-      "#416482", // Tier 1: very low
-      "#4f86ab", // Tier 2: low
-      "#369ab5", // Tier 3: lower-mid
-      "#23b3a6", // Tier 4: mid-high
-      "#3b82f6", // Tier 5: high
-      "#74f0dc", // Tier 6: top hub
-    ];
-    return [
-      { min: 0, max: stops[0], color: colors[0], label: `< ${fmt(stops[0])}` },
-      { min: stops[0], max: stops[1], color: colors[1], label: `${fmt(stops[0])}–${fmt(stops[1])}` },
-      { min: stops[1], max: stops[2], color: colors[2], label: `${fmt(stops[1])}–${fmt(stops[2])}` },
-      { min: stops[2], max: stops[3], color: colors[3], label: `${fmt(stops[2])}–${fmt(stops[3])}` },
-      { min: stops[3], max: stops[4], color: colors[4], label: `${fmt(stops[3])}–${fmt(stops[4])}` },
-      { min: stops[4], max: Infinity, color: colors[5], label: `≥ ${fmt(stops[4])}` },
-    ];
-  }, [maxVal]);
+  const valueTiers = useMemo(() => tradeTiers(maxVal), [maxVal]);
 
   // Precompute country fill color strings outside the draw loop
   const fillByCode = useMemo(() => {
@@ -351,7 +369,7 @@ export function Globe3D({
       const b = lonLatToVec3(fl.toCoord[0], fl.toCoord[1]);
       const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
       const dist = Math.acos(dot);
-      const peakAlt = 1.0 + Math.min(0.42, dist * 0.24);
+      const peakAlt = 1.0 + Math.min(0.095, dist * 0.065);
       const pts = new Float32Array((ARC_STEPS + 1) * 3);
       for (let i = 0; i <= ARC_STEPS; i++) {
         const t = i / ARC_STEPS;
@@ -365,43 +383,18 @@ export function Globe3D({
       return {
         fl,
         pts,
+        screen: new Float32Array((ARC_STEPS + 1)*2).fill(NaN),
         steps: ARC_STEPS,
         ratio: fl.valueUsd / maxFlow,
-        rel: relativeFlow(fl, selected),
       };
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flows, maxFlow, selectedKey]);
 
-  // Precompute hub endpoints once per flows change (no per-frame Set or projectPoint trig)
-  const hubCache = useMemo<HubCacheEntry[]>(() => {
-    const map = new Map<string, HubCacheEntry>();
-    const add = (code: string, coord: [number, number], ratio: number) => {
-      const existing = map.get(code);
-      if (existing) {
-        if (ratio > existing.maxRatio) existing.maxRatio = ratio;
-        return;
-      }
-      const v = lonLatToVec3(coord[0], coord[1]);
-      map.set(code, {
-        code,
-        vec: [v[0] * 1.004, v[1] * 1.004, v[2] * 1.004],
-        maxRatio: ratio,
-        isAggregate: code.startsWith("EU"),
-      });
-    };
-    for (let i = 0; i < arcCache.length; i++) {
-      const { fl, ratio } = arcCache[i];
-      add(fl.fromCode, fl.fromCoord, ratio);
-      add(fl.toCode, fl.toCoord, ratio);
-    }
-    return Array.from(map.values());
-  }, [arcCache]);
-
   // Mark base layer dirty when any visual dependency changes
   useEffect(() => {
     dirtyBaseRef.current = true;
-  }, [featureCache, arcCache, fillByCode, hubCache, selectedKey, focus?.id, showFlowLines, chinese]);
+  }, [featureCache, arcCache, fillByCode, selectedKey, showFlowLines, chinese]);
 
   // Smoothly reset camera on Reset View trigger
   useEffect(() => {
@@ -430,6 +423,8 @@ export function Globe3D({
 
   // Hit-test country polygons on the visible front hemisphere with bbox pre-filter
   const hitTestCountry = (mx: number, my: number, width: number, height: number): GlobeFeature | null => {
+    const pin=pinAt(mx,my);
+    if(pin) return features.find(f=>f.code===pin.code)??null;
     const cx = width / 2;
     const cy = height / 2;
     const radius = Math.min(width, height) * 0.43 * zoomRef.current;
@@ -480,9 +475,7 @@ export function Globe3D({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    if (!baseLayerRef.current) {
-      baseLayerRef.current = document.createElement("canvas");
-    }
+    if (!baseLayerRef.current) return;
     const baseCanvas = baseLayerRef.current;
     const baseCtx = baseCanvas.getContext("2d");
     if (!baseCtx) return;
@@ -493,6 +486,7 @@ export function Globe3D({
     let lastDpr = 0;
     dirtyBaseRef.current = true;
 
+    let wasMoving = false;
     const renderBaseLayer = (width: number, height: number, dpr: number) => {
       if (baseCanvas.width !== Math.round(width * dpr) || baseCanvas.height !== Math.round(height * dpr)) {
         baseCanvas.width = Math.round(width * dpr);
@@ -507,7 +501,7 @@ export function Globe3D({
       const radius = Math.min(width, height) * 0.43 * zoomRef.current;
 
       // Subtle atmospheric backdrop
-      baseCtx.fillStyle = "#f7f9fc";
+      baseCtx.fillStyle = "#020914";
       baseCtx.fillRect(0, 0, width, height);
 
       // Cached halo & ocean radial gradients
@@ -516,7 +510,7 @@ export function Globe3D({
         const halo = baseCtx.createRadialGradient(cx, cy, radius * 0.92, cx, cy, radius * 1.18);
         halo.addColorStop(0, "rgba(34, 81, 255, 0.14)");
         halo.addColorStop(0.55, "rgba(51, 78, 104, 0.06)");
-        halo.addColorStop(1, "rgba(247, 249, 252, 0)");
+        halo.addColorStop(1, "rgba(2, 9, 20, 0)");
 
         const ocean = baseCtx.createRadialGradient(
           cx - radius * 0.32,
@@ -526,9 +520,9 @@ export function Globe3D({
           cy,
           radius
         );
-        ocean.addColorStop(0, "#193a5a");
-        ocean.addColorStop(0.65, "#0d2640");
-        ocean.addColorStop(1, "#051c2c");
+        ocean.addColorStop(0, "#175372");
+        ocean.addColorStop(0.65, "#0b2a48");
+        ocean.addColorStop(1, "#061329");
 
         gc = { cx, cy, radius, halo, ocean };
         gradCacheRef.current = gc;
@@ -591,7 +585,11 @@ export function Globe3D({
       }
       baseCtx.stroke();
 
+      const interacting = dragRef.current.active || targetRotRef.current !== null ||
+        targetZoomRef.current !== null || Math.abs(velRef.current[0])+Math.abs(velRef.current[1]) > .1;
+      wasMoving = interacting;
       // Draw countries using flat Float32Array rings + precomputed fill colors + sub-pixel decimation
+      const focus = routeRef.current;
       const hoveredCode = hoverRef.current?.code;
       for (let ci = 0; ci < featureCache.length; ci++) {
         const feat = featureCache[ci];
@@ -601,21 +599,23 @@ export function Globe3D({
 
         const isSelected = selected.includes(feat.code);
         const isHovered = hoveredCode === feat.code;
-        let fill = fillByCode.get(feat.code) ?? "#23405d";
-        if (isHovered) fill = "#60a5fa";
-        if (isSelected) fill = "#2251ff";
+        const fill = fillByCode.get(feat.code) ?? "#23405d";
+
 
         baseCtx.fillStyle = fill;
         baseCtx.strokeStyle = isSelected
-          ? "#ffffff"
+          ? selectionColor
           : isHovered
           ? "#dbeafe"
           : "rgba(5, 28, 44, 0.55)";
-        baseCtx.lineWidth = isSelected ? 1.4 : 0.55;
+        baseCtx.lineWidth = isSelected ? 1.7 : isHovered ? 1.15 : 0.55;
 
+        // Batch islands under the same fill and stroke. Keep all boundaries
+        // during inspection, coarsen sub-pixel detail while moving.
+        baseCtx.beginPath();
+        let visibleRings = false;
         for (let ri = 0; ri < feat.vecRings.length; ri++) {
-          const ring = feat.vecRings[ri];
-          baseCtx.beginPath();
+          const ring = interacting && radius < 540 ? feat.vecRings[ri].moving : feat.vecRings[ri].full;
           let anyFront = false;
           let started = false;
           let lastPx = 0;
@@ -633,7 +633,7 @@ export function Globe3D({
               } else {
                 const ddx = _px - lastPx;
                 const ddy = _py - lastPy;
-                if (ddx * ddx + ddy * ddy >= 0.35 || i === lastIdx) {
+                if (ddx * ddx + ddy * ddy >= (interacting ? 2.25 : 0.35) || i === lastIdx) {
                   baseCtx.lineTo(_px, _py);
                   lastPx = _px;
                   lastPy = _py;
@@ -645,9 +645,16 @@ export function Globe3D({
           }
           if (anyFront) {
             baseCtx.closePath();
-            baseCtx.fill();
-            baseCtx.stroke();
+            visibleRings = true;
           }
+        }
+        if (visibleRings) {
+          baseCtx.fill("evenodd");
+          if (isHovered || isSelected) {
+            baseCtx.fillStyle = isSelected ? "rgba(103,216,245,.22)" : "rgba(228,246,255,.14)";
+            baseCtx.fill("evenodd");
+          }
+          baseCtx.stroke();
         }
       }
       baseCtx.restore();
@@ -662,12 +669,15 @@ export function Globe3D({
       // Batched static 3D great-circle flow arcs (<= 6 style buckets + optional focused/internal)
       if (showFlowLines && arcCache.length > 0) {
         baseCtx.lineCap = "round";
-        const selActive = selected.length > 0;
 
-        const strokeArcPath = (targetCtx: CanvasRenderingContext2D, pts: Float32Array) => {
+
+        const strokeArcPath = (targetCtx: CanvasRenderingContext2D, {pts,screen}: ArcCacheEntry) => {
           let started = false;
           for (let i = 0; i < pts.length; i += 3) {
             rotScratch(pts[i], pts[i + 1], pts[i + 2]);
+            const j=i/3*2;
+            screen[j]=_pz >= HORIZON_CULL ? _px : NaN;
+            screen[j+1]=_py;
             if (_pz >= HORIZON_CULL) {
               if (!started) {
                 targetCtx.moveTo(_px, _py);
@@ -681,123 +691,66 @@ export function Globe3D({
           }
         };
 
-        if (focus) {
-          // 1 muted batch for all unfocused arcs
+        // Batch white routes by weight. Direction is encoded only on arrowheads.
+        baseCtx.save();
+        baseCtx.shadowColor="rgba(219,242,255,.85)";
+        baseCtx.shadowBlur=interacting ? 0 : 3;
+        for (const weight of [0,1,2]) {
           baseCtx.beginPath();
-          let focusedEntry: ArcCacheEntry | null = null;
-          for (let fi = 0; fi < arcCache.length; fi++) {
-            const entry = arcCache[fi];
-            if (entry.fl.id === focus.id) {
-              focusedEntry = entry;
-              continue;
-            }
-            strokeArcPath(baseCtx, entry.pts);
+          for (const entry of arcCache) {
+            const tier=focus ? (entry.fl.id===focus.id?2:0) : entry.ratio>=.28?2:entry.ratio>=.06?1:0;
+            if(tier===weight) strokeArcPath(baseCtx,entry);
           }
-          baseCtx.strokeStyle = "rgba(148, 163, 184, 0.14)";
-          baseCtx.lineWidth = 0.85;
+          baseCtx.strokeStyle="#fff";
+          baseCtx.globalAlpha=focus ? (weight === 2 ? .96 : .09) : [.26,.48,.8][weight];
+          baseCtx.lineWidth=[.65,1.05,1.6][weight];
           baseCtx.stroke();
-
-          // 1 highlighted stroke for focused arc
-          if (focusedEntry) {
-            const rgb =
-              focusedEntry.rel === "internal"
-                ? "251, 191, 36"
-                : focusedEntry.rel === "export"
-                ? "45, 212, 191"
-                : "96, 165, 250";
-            baseCtx.beginPath();
-            strokeArcPath(baseCtx, focusedEntry.pts);
-            baseCtx.strokeStyle = `rgba(${rgb}, 0.94)`;
-            baseCtx.lineWidth = 2.6 + focusedEntry.ratio * 2.2;
-            baseCtx.stroke();
-          }
-        } else {
-          // Batch ALL arcs into 6 export/import buckets (+ optional internal) => <= 7 stroke() calls
-          const buckets: Array<{
-            items: ArcCacheEntry[];
-            stroke: string;
-            width: number;
-          }> = [
-            { items: [], stroke: "rgba(45, 212, 191, 0.22)", width: selActive ? 1.15 : 0.85 },
-            { items: [], stroke: "rgba(45, 212, 191, 0.44)", width: selActive ? 1.8 : 1.45 },
-            { items: [], stroke: "rgba(45, 212, 191, 0.76)", width: selActive ? 2.6 : 2.3 },
-            { items: [], stroke: "rgba(96, 165, 250, 0.22)", width: selActive ? 1.15 : 0.85 },
-            { items: [], stroke: "rgba(96, 165, 250, 0.44)", width: selActive ? 1.8 : 1.45 },
-            { items: [], stroke: "rgba(96, 165, 250, 0.76)", width: selActive ? 2.6 : 2.3 },
-            { items: [], stroke: "rgba(251, 191, 36, 0.62)", width: 1.9 },
-          ];
-          for (let fi = 0; fi < arcCache.length; fi++) {
-            const entry = arcCache[fi];
-            if (entry.rel === "internal") {
-              buckets[6].items.push(entry);
-            } else {
-              const tier = entry.ratio >= 0.28 ? 2 : entry.ratio >= 0.06 ? 1 : 0;
-              const offset = entry.rel === "export" ? 0 : 3;
-              buckets[offset + tier].items.push(entry);
-            }
-          }
-          for (let bi = 0; bi < buckets.length; bi++) {
-            const b = buckets[bi];
-            if (b.items.length === 0) continue;
-            baseCtx.beginPath();
-            for (let i = 0; i < b.items.length; i++) {
-              strokeArcPath(baseCtx, b.items[i].pts);
-            }
-            baseCtx.strokeStyle = b.stroke;
-            baseCtx.lineWidth = b.width;
-            baseCtx.stroke();
-          }
         }
+        baseCtx.restore();
 
-        // Hub endpoint dots (from precomputed hubCache; aligned horizon cull & focus/weight opacity)
-        for (let hi = 0; hi < hubCache.length; hi++) {
-          const hub = hubCache[hi];
-          rotScratch(hub.vec[0], hub.vec[1], hub.vec[2]);
-          if (_pz < HORIZON_CULL) continue;
-
-          const isSel = selected.includes(hub.code);
-          const isFocusEnd = focus ? focus.fromCode === hub.code || focus.toCode === hub.code : false;
-
-          // When focus is active, hide/dim unfocused dots so zero orphan dots remain
-          if (focus && !isFocusEnd && !isSel) continue;
-
-          // Without focus, avoid bright opaque dots on tiny near-invisible corridors
-          const isSignificant = hub.maxRatio >= 0.008 || isSel || isFocusEnd || hub.isAggregate;
-          if (!isSignificant && hub.maxRatio < 0.001) continue;
-
-          const dotR = isSel || isFocusEnd ? 4.8 : hub.maxRatio >= 0.05 ? 3.2 : hub.maxRatio >= 0.008 ? 2.4 : 1.7;
-          const alpha = isSel || isFocusEnd ? 1.0 : hub.maxRatio >= 0.008 ? 0.9 : 0.38;
-
-          baseCtx.save();
-          baseCtx.globalAlpha = alpha;
-          baseCtx.beginPath();
-          baseCtx.arc(_px, _py, dotR, 0, Math.PI * 2);
-          baseCtx.fillStyle = isSel || isFocusEnd ? "#ffffff" : "#e2e8f0";
-          baseCtx.fill();
-          baseCtx.strokeStyle = isSel || isFocusEnd ? "#2251ff" : "#051c2c";
-          baseCtx.lineWidth = isSel || isFocusEnd ? 2 : 0.9;
-          baseCtx.stroke();
-
-          if (hub.isAggregate) {
-            baseCtx.font = "600 10px Inter, system-ui, sans-serif";
-            const label = chinese ? "EU27 枢纽" : "EU27 Hub";
-            const tw = baseCtx.measureText(label).width;
-            const lx = _px - tw / 2;
-            const ly = _py - 14;
-            baseCtx.fillStyle = "rgba(5, 28, 44, 0.86)";
-            baseCtx.fillRect(lx - 4, ly - 9, tw + 8, 13);
-            baseCtx.fillStyle = "#f8fafc";
-            baseCtx.fillText(label, lx, ly + 1);
-          }
-          baseCtx.restore();
-        }
       }
+      markerHits.current = [];
+      const visiblePins: string[] = [];
+      for (const img of flagNodes.current.values()) img.hidden = true;
+      const positions: [number,number][] = [];
+      for (const {code, centroidVec} of featureCache) {
+        const active = selected.includes(code);
+        if (!active && !smallEconomies.has(code)) continue;
+        rotScratch(centroidVec[0], centroidVec[1], centroidVec[2]);
+        if (_pz <= 0) continue;
+        // Split neighbouring click targets at low zoom without drawing leaders.
+        const offset = Math.max(0, 6 - radius * 0.004);
+        const x = _px + (code === "MAC" ? -offset : code === "HKG" ? offset : 0);
+        if (x < 0 || x > width || _py < 0 || _py > height) continue;
+        markerHits.current.push({code, x, y:_py});
+        const img = flagNodes.current.get(code);
+        if (img) {
+          const left = Math.max(2,Math.min(width-34,x-(code==="MAC"?32:code==="HKG"?0:16)));
+          let top = _py < 36 ? _py+9 : _py-34;
+          while (positions.some(([a,b])=>Math.abs(a-left)<33 && Math.abs(b-top)<26)) top -= 27;
+          if (top<0) top = _py+9;
+          positions.push([left,top]);
+          img.style.transform = "translate("+left+"px,"+top+"px)";
+          img.hidden = false;
+        }
+        baseCtx.beginPath();
+        visiblePins.push(code);
+        baseCtx.arc(x, _py, active ? 4 : 2.4, 0, Math.PI*2);
+        baseCtx.fillStyle = active ? "#fff" : "#a2d5e8";
+        baseCtx.fill();
+        baseCtx.lineWidth = active ? 2 : 1;
+        baseCtx.strokeStyle = active ? selectionColor : "#07172a";
+        baseCtx.stroke();
+      }
+      canvas.dataset.zoom = zoomRef.current.toFixed(2);
+      const pins = visiblePins.join(" ");
+      if (canvas.dataset.visiblePins !== pins) canvas.dataset.visiblePins = pins;
     };
 
     const syncSize = () => {
       const rect = wrapper.getBoundingClientRect();
-      const width = Math.max(300, rect.width);
-      const height = Math.max(320, rect.height);
+      const width = Math.max(1, rect.width);
+      const height = Math.max(1, rect.height);
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       if (width !== lastW || height !== lastH || dpr !== lastDpr) {
         lastW = width;
@@ -822,88 +775,35 @@ export function Globe3D({
     let prefersReduced = Boolean(reducedMotionMq?.matches);
     const onMqChange = (ev: MediaQueryListEvent) => {
       prefersReduced = ev.matches;
+      dirtyBaseRef.current = true;
     };
     reducedMotionMq?.addEventListener?.("change", onMqChange);
 
-    const drawMovingArrowsOverlay = (width: number, height: number, dpr: number, phase: number) => {
-      if (!showFlowLines || arcCache.length === 0) return;
-      const cx = width / 2;
-      const cy = height / 2;
-      const radius = Math.min(width, height) * 0.43 * zoomRef.current;
-
-      const rLon = rotRef.current[0] * DEG2RAD;
-      const rLat = rotRef.current[1] * DEG2RAD;
-      const cosY = Math.cos(rLon);
-      const sinY = Math.sin(rLon);
-      const cosX = Math.cos(rLat);
-      const sinX = Math.sin(rLat);
-
-      const rotScratch = (vx: number, vy: number, vz: number) => {
-        const x1 = vx * cosY + vz * sinY;
-        const z1 = -vx * sinY + vz * cosY;
-        const y2 = vy * cosX - z1 * sinX;
-        _pz = vy * sinX + z1 * cosX;
-        _px = cx + x1 * radius;
-        _py = cy - y2 * radius;
-      };
-
+    const drawMovingArrowsOverlay = (dpr: number, phase: number) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const focus = routeRef.current;
+      const occupied:number[]=[];
       for (let fi = 0; fi < arcCache.length; fi++) {
         const entry = arcCache[fi];
         const isFocused = focus ? entry.fl.id === focus.id : false;
         if (focus && !isFocused) continue;
 
-        const { pts, steps, ratio, rel } = entry;
-        // Continuous moving directional dart with per-arc phase offset
-        // so bidirectional pairs clearly show 3D arrows traveling both ways.
-        const t = (phase + (fi * 0.173) % 1) % 1;
-        const exact = t * steps;
-        const i0 = Math.min(steps - 1, Math.max(0, Math.floor(exact)));
-        const frac = exact - i0;
-        const i1 = i0 + 1;
-        const o0 = i0 * 3;
-        const o1 = i1 * 3;
-
-        const vx = pts[o0] + (pts[o1] - pts[o0]) * frac;
-        const vy = pts[o0 + 1] + (pts[o1 + 1] - pts[o0 + 1]) * frac;
-        const vz = pts[o0 + 2] + (pts[o1 + 2] - pts[o0 + 2]) * frac;
-
-        rotScratch(pts[o0], pts[o0 + 1], pts[o0 + 2]);
-        const px0 = _px;
-        const py0 = _py;
-        const pz0 = _pz;
-        rotScratch(pts[o1], pts[o1 + 1], pts[o1 + 2]);
-        const px1 = _px;
-        const py1 = _py;
-        const pz1 = _pz;
-        rotScratch(vx, vy, vz);
-        const ax = _px;
-        const ay = _py;
-        const az = _pz;
-        if (az < HORIZON_CULL || pz0 < HORIZON_CULL || pz1 < HORIZON_CULL) continue;
-
-        const dx = px1 - px0;
-        const dy = py1 - py0;
-        const segLen = Math.hypot(dx, dy);
-        if (segLen < 0.35) continue;
-        const ux = dx / segLen;
-        const uy = dy / segLen;
-        // Perspective-free flat 2D directional arrowhead
-        const sizeScale = Math.pow(ratio, 0.55);
-        const arrowLen = (isFocused ? 8.2 : 5.2) + sizeScale * (isFocused ? 5.2 : 5.0);
-        const arrowHalfW = arrowLen * 0.48;
-        const isInt = rel === "internal";
-        const isExp = rel === "export";
-        const alpha = focus ? 0.96 : 0.72 + sizeScale * 0.26;
-        const rgb = isInt ? "251, 191, 36" : isExp ? "45, 212, 191" : "96, 165, 250";
-
-        ctx.beginPath();
-        ctx.moveTo(ax + ux * arrowLen * 0.5, ay + uy * arrowLen * 0.5);
-        ctx.lineTo(ax - ux * arrowLen * 0.55 - uy * arrowHalfW, ay - uy * arrowLen * 0.55 + ux * arrowHalfW);
-        ctx.lineTo(ax - ux * arrowLen * 0.55 + uy * arrowHalfW, ay - uy * arrowLen * 0.55 - ux * arrowHalfW);
-        ctx.closePath();
-        ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
-        ctx.fill();
+        // The base pass already projected this path. Reuse the same points
+        // for both directions and hit tests, including the horizon mask.
+        const {screen, steps, fl} = entry;
+        for (let side=0; side<(fl.reverse ? 2 : 1); side++) {
+          const t = (phase + fi * .173 + side * .21) % 1;
+          const index = (side ? 1-t : t) * steps;
+          const start = Math.min(steps-1, Math.floor(index));
+          const f = index - start;
+          const j = start * 2;
+          const x = screen[j], y = screen[j+1];
+          const dx = screen[j+2]-x, dy = screen[j+3]-y;
+          if (!Number.isFinite(dx) || dx*dx+dy*dy < .001) continue;
+          const angle = Math.atan2(dy,dx) + (side ? Math.PI : 0);
+          directionMark(ctx,x+dx*f,y+dy*f,angle,side ? fl.reverse!.flowCode : fl.flowCode,
+            t,isFocused,occupied,arcCache.length>80 && !focus);
+        }
       }
     };
 
@@ -968,7 +868,7 @@ export function Globe3D({
         }
       }
 
-      if (cameraMoved) {
+      if (cameraMoved || (wasMoving && !dragRef.current.active)) {
         dirtyBaseRef.current = true;
       }
 
@@ -979,30 +879,41 @@ export function Globe3D({
         dirtyBaseRef.current = false;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(baseCanvas, 0, 0, width, height);
-        drawMovingArrowsOverlay(width, height, dpr, prefersReduced ? 0.62 : arrowPhase);
+        if (showFlowLines) drawMovingArrowsOverlay(dpr, prefersReduced ? 0.62 : arrowPhase);
         lastOverlayTs = ts;
       } else if (overlayDue) {
         lastOverlayTs = ts;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(baseCanvas, 0, 0, width, height);
-        drawMovingArrowsOverlay(width, height, dpr, arrowPhase);
+        drawMovingArrowsOverlay(dpr, arrowPhase);
       }
 
       rafId = requestAnimationFrame(draw);
     };
 
-    rafId = requestAnimationFrame(draw);
+    const visibility = new IntersectionObserver(([entry]) => {
+      cancelAnimationFrame(rafId);
+      if (entry.isIntersecting) {
+        lastFrameTs = 0;
+        dirtyBaseRef.current = true;
+        rafId = requestAnimationFrame(draw);
+      }
+    });
+    visibility.observe(wrapper);
     return () => {
+      visibility.disconnect();
       cancelAnimationFrame(rafId);
       ro?.disconnect();
       reducedMotionMq?.removeEventListener?.("change", onMqChange);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [featureCache, arcCache, fillByCode, hubCache, selectedKey, focus?.id, showFlowLines, chinese]);
+  }, [featureCache, arcCache, fillByCode, selectedKey, showFlowLines, chinese]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    clearRoute();
+    hoverRef.current=null;
+    setTooltip(null);
+    dirtyBaseRef.current=true;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { active: true, moved: false, x: e.clientX, y: e.clientY };
     targetRotRef.current = null;
@@ -1029,6 +940,21 @@ export function Globe3D({
       return;
     }
 
+    const overMarker = pinAt(mx,my);
+    const route = showFlowLines && inspectLines && !overMarker ? closestRoute(arcCache,mx,my) : null;
+    if (route) {
+      const right=mx<rect.width/2;
+      const country=hitTestCountry(mx,my,rect.width,rect.height)?.name;
+      if (routeRef.current !== route || right !== routeHover?.right || country !== routeHover?.country) {
+        hoverRef.current=null;
+        setTooltip(null);
+        routeRef.current=route;
+        setRouteHover({route,right,country});
+        dirtyBaseRef.current=true;
+      }
+      return;
+    }
+    clearRoute();
     const hit = hitTestCountry(mx, my, rect.width, rect.height);
     const prev = hoverRef.current;
     if (hit) {
@@ -1052,12 +978,26 @@ export function Globe3D({
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const wasClick = dragRef.current.active && !dragRef.current.moved;
     dragRef.current.active = false;
+    dirtyBaseRef.current = true;
     if (wasClick) {
       const rect = e.currentTarget.getBoundingClientRect();
-      const hit = hitTestCountry(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const hitRoute = showFlowLines && inspectLines && !pinAt(mx, my) ? closestRoute(arcCache, mx, my) : null;
+      if (hitRoute) {
+        const right = mx < rect.width / 2;
+        const country = hitTestCountry(mx, my, rect.width, rect.height)?.name;
+        setRouteSelected({route: hitRoute, right, country});
+        setRouteHover({route: hitRoute, right, country});
+        dirtyBaseRef.current = true;
+        return;
+      }
+      const hit = hitTestCountry(mx, my, rect.width, rect.height);
       if (hit) {
-        onSelectCountry(selectedCode?.toUpperCase() === hit.code ? null : hit.code);
+        setRouteSelected(null);
+        onSelectCountry(hit.code);
       } else {
+        setRouteSelected(null);
         onSelectCountry(null);
       }
     }
@@ -1069,6 +1009,8 @@ export function Globe3D({
     if (!canvas) return;
     const onNativeWheel = (e: WheelEvent) => {
       e.preventDefault();
+      clearRoute();
+    hoverRef.current=null;setTooltip(null);dirtyBaseRef.current=true;
       const factor = e.deltaY > 0 ? 0.88 : 1.14;
       const base = targetZoomRef.current ?? zoomRef.current;
       targetZoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, base * factor));
@@ -1077,20 +1019,27 @@ export function Globe3D({
     return () => canvas.removeEventListener("wheel", onNativeWheel);
   }, []);
 
-  const hoveredVal = tooltip ? valueByCode.get(tooltip.code) : undefined;
-  const isHoveredPartnerOnly =
-    Boolean(tooltip) &&
-    Boolean(directReporterCodes && directReporterCodes.size > 0) &&
-    !directReporterCodes!.has(tooltip!.code.toUpperCase());
+  const directValue = tooltip ? valueByCode.get(tooltip.code) : undefined;
+  const fallback = tooltip && !directValue && perspective==="reporter" ? partnerAmounts.get(tooltip.code) : undefined;
+  const hoveredVal = directValue ?? fallback;
+  const isHoveredPartnerOnly = Boolean(fallback);
 
   return (
-    <div ref={wrapperRef} className="relative h-[420px] sm:h-[460px] bg-[#f7f9fc] select-none overflow-hidden">
+    <div ref={wrapperRef} className={`relative ${expanded?"flex-1 min-h-0":"h-[420px] sm:h-[clamp(460px,60vh,700px)]"} bg-[#020914] select-none overflow-hidden`}>
+      {selected.map(code=>{
+        const feature=features.find(f=>f.code===code);
+        return feature?.flag && <img key={code} data-globe-flag={code} alt={feature.name}
+          src={feature.flag} ref={img=>{if(img) flagNodes.current.set(code,img); else flagNodes.current.delete(code);}}
+          className="absolute left-0 top-0 pointer-events-none z-[2] h-6 w-8 rounded-sm border-2 border-[#8ce5fa] bg-[#061329] shadow-md" />;
+      })}
+      <canvas aria-hidden="true" ref={baseLayerRef} className="absolute inset-0 h-full w-full pointer-events-none" />
       <canvas
         ref={canvasRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={() => {
+          clearRoute();
           dragRef.current.active = false;
           if (hoverRef.current !== null) {
             hoverRef.current = null;
@@ -1136,101 +1085,33 @@ export function Globe3D({
             velRef.current = [0, 0];
           }
         }}
-        className="w-full h-full cursor-grab active:cursor-grabbing block touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2251ff]"
+        className="relative w-full h-full cursor-grab active:cursor-grabbing block touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2251ff]"
         aria-label={tr("Interactive 3D rotatable global trade flow globe (arrow keys rotate, +/- zoom, R reset)", "可旋转交互式三维全球贸易流向地球仪（方向键旋转，+/- 缩放，R 重置）")}
       />
 
-      {/* Stepped 6-tier scale legend */}
-      {activeValues.length > 0 && (
-        <div className="pointer-events-none absolute left-4 bottom-4 rounded-sm bg-white/92 backdrop-blur border border-[#dde2e8] px-3 py-2 text-[10px] text-[#334e68] shadow-xs">
-          <div className="font-semibold mb-1.5 text-[#051c2c]">
-            {perspective === "partner"
-              ? tr("Partner Trade (USD)", "伙伴贸易额（美元）")
-              : tr("Reporter Trade (USD)", "报告方贸易额（美元）")}
-          </div>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums">
-            {valueTiers.map((tier) => (
-              <div key={tier.label} className="flex items-center gap-1.5">
-                <span
-                  className="inline-block w-3 h-2.5 rounded-[1px] shrink-0 border border-[#051c2c]/15"
-                  style={{ backgroundColor: tier.color }}
-                />
-                <span className="whitespace-nowrap">{tier.label}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {activeValues.length > 0 && <TradeLegend valueTiers={valueTiers} chinese={!!chinese} partner={perspective === "partner"} />}
 
       {/* Subtle hint — hidden below sm so it never collides with scale legend at 390px */}
       <div className="hidden sm:block pointer-events-none absolute right-4 bottom-4 rounded-sm bg-white/85 backdrop-blur border border-[#dde2e8] px-2.5 py-1 text-[10px] text-[#486581]">
         {tr(
-          "Drag to spin 360° • Scroll to zoom (1x–4x) • Click any country to isolate flows",
-          "拖拽 360° 旋转 • 滚轮缩放（1x–4x）• 点击国家/地区筛选流向"
+          "Drag to rotate • Scroll to zoom (1x–10x) • Click any country to isolate flows",
+          "拖拽 360° 旋转 • 滚轮缩放（1x–10x）• 点击国家/地区筛选流向"
         )}
       </div>
 
-      {/* Hover tooltip */}
-      {tooltip && (
-        <div
-          className="pointer-events-none absolute z-20 rounded-sm border border-[#c2cbd6] bg-white px-3 py-2 text-xs shadow-md max-w-[260px]"
-          style={{
-            left: Math.min(tooltip.x + 14, (wrapperRef.current?.clientWidth ?? 600) - 240),
-            top: Math.max(8, tooltip.y - 12),
-          }}
-        >
-          <div className="font-editorial text-[13px] text-[#051c2c]">
-            <strong>{tooltip.name}</strong>{" "}
-            <span className="code-mono text-[10px] text-[#64748b]">({tooltip.code})</span>
-          </div>
-          {hoveredVal ? (
-            <div className="mt-1 pt-1 border-t border-[#edf0f4] space-y-0.5 tabular-nums">
-              <div>
-                {tr("Total:", "合计：")} <strong>{fmtUsd(hoveredVal.total_usd)}</strong>
-              </div>
-              <div className="text-[#0f766e]">
-                {perspective === "partner"
-                  ? tr("Exports to partner", "对伙伴出口")
-                  : tr("Exports", "出口")}
-                : {fmtUsd(hoveredVal.export_usd)}
-              </div>
-              <div className="text-[#2251ff]">
-                {perspective === "partner"
-                  ? tr("Imports from partner", "自伙伴进口")
-                  : tr("Imports", "进口")}
-                : {fmtUsd(hoveredVal.import_usd)}
-              </div>
-              {isHoveredPartnerOnly && (
-                <div className="text-[10px] text-[#64748b] pt-0.5 leading-snug">
-                  {tr(
-                    "Partner-reported only (no direct reporter feed active in this snapshot).",
-                    "仅限对手方上报（当前快照未接入该经济体直报数据）。"
-                  )}
-                </div>
-              )}
-              <div className="text-[10px] text-[#64748b] pt-0.5">
-                {tr("Click to isolate all trade", "点击筛选该经济体全部流向")}
-              </div>
-            </div>
-          ) : (
-            <div className="text-[#64748b] text-[11px] mt-0.5 space-y-0.5">
-              <div>
-                {perspective === "partner"
-                  ? tr("No observed partner rows • Click to clear", "无观测伙伴记录 • 点击清除")
-                  : tr("No observed reporter rows • Click to clear", "无观测报告方记录 • 点击清除")}
-              </div>
-              {isHoveredPartnerOnly && (
-                <div className="text-[10px] leading-snug">
-                  {tr(
-                    "Partner-reported only (no direct reporter feed active in this snapshot).",
-                    "仅限对手方上报（当前快照未接入该经济体直报数据）。"
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      <div data-globe-period className="absolute top-3 left-3 pointer-events-none rounded bg-[#091f34]/95 px-3 py-1.5 text-xs font-medium tabular-nums text-white">{periodLabel}</div>
+       <MapDetails corridorQuery={corridorQuery} chinese={chinese} partner={perspective==="partner"} onClose={routeSelected ? () => { setRouteSelected(null); clearRoute(); hoverRef.current = null; setTooltip(null); } : undefined} detail={(routeSelected ?? routeHover) ? (() => {
+        const current = routeSelected ?? routeHover!;
+        return {
+        name:current.route.fromName+" → "+current.route.toName,
+        reverse:current.route.reverse?.details ?? (routeSelected ? current.route.counterpart : undefined),
+        reverseName:current.route.toName+" → "+current.route.fromName,
+        right:current.right, clickCountry:routeSelected ? undefined : current.country, routeValue:current.route.valueUsd, route:current.route.details
+        };
+       })() : tooltip && {
+        name:tooltip.name,code:tooltip.code,amount:hoveredVal,partnerOnly:isHoveredPartnerOnly,
+        selected:selected.includes(tooltip.code),right:tooltip.x<(wrapperRef.current?.clientWidth??600)/2
+      }}/>
     </div>
   );
 }

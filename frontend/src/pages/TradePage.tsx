@@ -1,3 +1,5 @@
+import { economyName } from "../economyNames";
+import { CountingRule } from "../components/CountingRule";
 import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -72,13 +74,15 @@ export function TradePage() {
   const page = Number(searchParams.get("page") ?? "1") || 1;
 
   useEffect(() => {
+    let current=true;
     setLoading(true);
     setError(null);
     api
       .trade(searchParams)
-      .then((res) => setData(res))
-      .catch((err) => setError(err instanceof Error ? err.message : tr("Failed to query trade data", "贸易数据查询失败")))
-      .finally(() => setLoading(false));
+      .then((res) => current && setData(res))
+      .catch((err) => current && setError(err instanceof Error ? err.message : tr("Failed to query trade data", "贸易数据查询失败")))
+      .finally(() => { if(current) setLoading(false); });
+    return () => {current=false;};
   }, [searchParams]);
 
   const updateFilter = (key: string, value: string) => {
@@ -88,6 +92,8 @@ export function TradePage() {
     } else {
       next.set(key, value);
     }
+    if (key === "hs_code") next.delete("product_group");
+    if (key === "product_group") next.delete("hs_code");
     if (key !== "page") next.set("page", "1");
     setSearchParams(next, { replace: true });
   };
@@ -138,7 +144,7 @@ export function TradePage() {
         ),
         cell: (info) => (
           <div>
-            <div className="font-medium text-slate-900">{info.getValue()}</div>
+            <div className="font-medium text-slate-900">{economyName(info.row.original.reporter_code_native,info.getValue(),chinese)}</div>
             <div className="code-mono text-[10px] text-slate-500">
               {info.row.original.reporter_code_native}
             </div>
@@ -157,7 +163,7 @@ export function TradePage() {
         ),
         cell: (info) => (
           <div>
-            <div className="font-medium text-slate-900">{info.getValue()}</div>
+            <div className="font-medium text-slate-900">{economyName(info.row.original.partner_code_native,info.getValue(),chinese)}</div>
             <div className="code-mono text-[10px] text-slate-500">
               {info.row.original.partner_code_native}
             </div>
@@ -325,7 +331,7 @@ export function TradePage() {
         textStyle: { color: "#051c2c", fontSize: 12 },
         formatter: (params: unknown) => {
           const p = params as { value?: [number, number, number]; data?: { value?: [number, number, number] } };
-          const v = p.value ?? p.data?.value ?? [0, 0, 0];
+          const v = (p.data as {source?: number[]} | undefined)?.source ?? p.value ?? p.data?.value ?? [0, 0, 0];
           return `${reporters[v[1]]} ↔ ${partners[v[0]]}: <b>${fmtUsd(v[2])}</b>`;
         },
       },
@@ -397,8 +403,8 @@ export function TradePage() {
           <h1 className="font-editorial text-2xl text-[#051c2c]">{tr("Trade Explorer", "贸易明细")}</h1>
           <p className="text-xs text-[#486581] mt-1">
             {tr(
-              "15 composable filters · URL bookmark sync · Frozen-header TanStack Table · Filtered CSV (BOM) / JSON exports",
-              "15 项可组合筛选 · URL 书签同步 · 冻结表头 TanStack 表格 · 筛选后 CSV (BOM) / JSON 导出"
+              "One side per route prefers exporter reports before filtering. Switch to all declarations for full reporter totals.",
+              "单向去重在筛选前优先使用出口申报。查看完整申报额请选择双方申报。"
             )}
           </p>
         </div>
@@ -425,10 +431,15 @@ export function TradePage() {
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#edf0f4]">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#051c2c]">
             <Filter className="h-3.5 w-3.5 text-[#334e68]" aria-hidden="true" />
-            <span>{tr("Composable Filters (15)", "可组合筛选 (15)")}</span>
+            <span>{tr("Filters", "筛选")}</span>
+            {data?.counting && <CountingRule value={searchParams.get("counting")==="declarations"?"declarations":"routes"}
+              onChange={value=>updateFilter("counting",value)}/>}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <label className="inline-flex items-center gap-1.5 text-xs text-[#334e68] cursor-pointer select-none">
+            {data?.local_preview ? (
+              <span className="text-xs text-[#486581]">{tr("Local UN Comtrade preview · No redistribution","本地联合国商品贸易预览 · 不可转发")}</span>
+            ) : <>
+            {!data?.counting && (<label className="inline-flex items-center gap-1.5 text-xs text-[#334e68] cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={searchParams.get("include_reexports") === "true"}
@@ -438,7 +449,7 @@ export function TradePage() {
                 className="h-3.5 w-3.5 rounded-sm border-[#c2cbd6] accent-[#051c2c]"
               />
               <span>{tr("Include re-exports", "包含转口（复出口）")}</span>
-            </label>
+            </label>)}
             <a
               href={api.exportCsvUrl(searchParams, true)}
               className="inline-flex items-center gap-1 rounded-sm border border-[#0f766e]/40 bg-[#f0f7f6] px-2.5 py-1 text-xs font-medium text-[#0f766e] hover:bg-[#e1f1ef]"
@@ -453,6 +464,7 @@ export function TradePage() {
               <Download className="h-3 w-3" aria-hidden="true" />
               {tr("JSON", "导出 JSON")}
             </a>
+            </>}
             <button
               type="button"
               onClick={resetFilters}
@@ -532,6 +544,7 @@ export function TradePage() {
               className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             >
               <option value="">{tr("All HS Codes", "全部 HS 编码")}</option>
+              {data?.counting && <option value="core">{tr("ICs + Storage","芯片与存储")}</option>}
               {(facets?.hs_codes ?? []).map((h) => (
                 <option key={h} value={h}>{h}</option>
               ))}
@@ -546,9 +559,13 @@ export function TradePage() {
             >
               <option value="">{tr("All Groups", "全部产品组")}</option>
               <option value="memory">{tr("Memory ICs (HS 854232)", "存储器集成电路 (HS 854232)")}</option>
-              <option value="ssd">{tr("SSD (HS 852351)", "固态硬盘 / SSD (HS 852351)")}</option>
-              <option value="dram">DRAM</option>
-              <option value="nand">{tr("NAND / Flash", "NAND / 闪存")}</option>
+              <option value="ssd">{tr("Solid-state storage (HS 852351)", "固态存储 (HS 852351)")}</option>
+              {data?.counting ? (
+                <option value="parts">{tr("Computer parts (HS 847330)", "计算机零件 (HS 847330)")}</option>
+              ) : <>
+                <option value="dram">DRAM</option>
+                <option value="nand">{tr("NAND / Flash", "NAND / 闪存")}</option>
+              </>}
             </select>
           </label>
           <label className="space-y-1">
@@ -577,7 +594,7 @@ export function TradePage() {
               ))}
             </select>
           </label>
-          <label className="space-y-1">
+          {(!data?.counting || (facets?.statuses?.length ?? 0) > 1) && (<label className="space-y-1">
             <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.status.en, FILTER_LABELS.status.zh)}</span>
             <select
               value={searchParams.get("status") ?? ""}
@@ -589,8 +606,8 @@ export function TradePage() {
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
-          </label>
-          <label className="space-y-1">
+          </label>)}
+          {(!data?.counting || (facets?.frequencies?.length ?? 0) > 1) && (<label className="space-y-1">
             <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.frequency.en, FILTER_LABELS.frequency.zh)}</span>
             <select
               value={searchParams.get("frequency") ?? ""}
@@ -602,7 +619,7 @@ export function TradePage() {
                 <option key={f} value={f}>{f}</option>
               ))}
             </select>
-          </label>
+          </label>)}
           <label className="space-y-1">
             <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.classification_revision.en, FILTER_LABELS.classification_revision.zh)}</span>
             <select
@@ -616,7 +633,7 @@ export function TradePage() {
               ))}
             </select>
           </label>
-          <label className="space-y-1">
+          {(!data?.counting || (facets?.customs_regimes?.length ?? 0) > 1) && (<label className="space-y-1">
             <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.customs_regime.en, FILTER_LABELS.customs_regime.zh)}</span>
             <select
               value={searchParams.get("customs_regime") ?? ""}
@@ -628,8 +645,8 @@ export function TradePage() {
                 <option key={r} value={r}>{r}</option>
               ))}
             </select>
-          </label>
-          <label className="space-y-1">
+          </label>)}
+          {(!data?.counting || (facets?.country_groups?.length ?? 0) > 1) && (<label className="space-y-1">
             <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.country_group.en, FILTER_LABELS.country_group.zh)}</span>
             <select
               value={searchParams.get("country_group") ?? ""}
@@ -641,7 +658,7 @@ export function TradePage() {
                 <option key={g} value={g}>{g}</option>
               ))}
             </select>
-          </label>
+          </label>)}
           <label className="space-y-1 col-span-2">
             <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.search.en, FILTER_LABELS.search.zh)}</span>
             <div className="relative">
@@ -1062,11 +1079,11 @@ export function TradePage() {
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
                   <div>
                     <dt className="text-slate-500">{tr("Reporter", "报告经济体")}</dt>
-                    <dd className="font-semibold">{selectedRow.reporter_name_native} ({selectedRow.reporter_code_native})</dd>
+                    <dd className="font-semibold">{economyName(selectedRow.reporter_code_native,selectedRow.reporter_name_native,chinese)} ({selectedRow.reporter_code_native})</dd>
                   </div>
                   <div>
                     <dt className="text-slate-500">{tr("Partner", "贸易伙伴")}</dt>
-                    <dd className="font-semibold">{selectedRow.partner_name_native} ({selectedRow.partner_code_native})</dd>
+                    <dd className="font-semibold">{economyName(selectedRow.partner_code_native,selectedRow.partner_name_native,chinese)} ({selectedRow.partner_code_native})</dd>
                   </div>
                   <div>
                     <dt className="text-slate-500">{tr("Period / Frequency", "期间 / 频率")}</dt>
