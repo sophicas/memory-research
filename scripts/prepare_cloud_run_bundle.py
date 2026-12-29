@@ -1,0 +1,65 @@
+"""Build a safe Cloud Run source bundle from code plus promoted local data.
+
+The bundle is disposable and must never be committed. Only promoted snapshot,
+history, context, policy, and disclosure data are copied. Raw artifacts,
+backups, credentials, and local tooling are rejected or excluded.
+"""
+from __future__ import annotations
+
+import argparse
+import shutil
+from pathlib import Path
+
+EXCLUDED_ROOTS = {".git", ".venv", "venv", "node_modules", ".pytest_cache", ".agents", ".codex", "data", "backups"}
+ALLOWED_DATA = {"snapshots", "history", "context", "policy", "disclosures"}
+PROCFILE = "web: python3 -m uvicorn memory_intel.api.app:app --app-dir src --host 0.0.0.0 --port 8080\n"
+GCLOUDIGNORE = """.git/\n.env*\n.venv/\nvenv/\nnode_modules/\nbackups/\nraw/\n*.pyc\n"""
+
+
+def prepare_bundle(source: Path, output: Path) -> Path:
+    source = source.resolve()
+    output = output.resolve()
+    if output == source or source in output.parents:
+        raise ValueError("Output bundle must be outside the source tree")
+    if output.exists():
+        raise FileExistsError(output)
+    data = source / "data"
+    required = [data / "snapshots" / "last_good.pointer", data / "history" / "active.txt"]
+    missing = [str(path) for path in required if not path.is_file()]
+    if missing:
+        raise ValueError("Missing required promoted data: " + ", ".join(missing))
+    output.mkdir(parents=True)
+    for child in source.iterdir():
+        if child.name in EXCLUDED_ROOTS or child.name.startswith(".env"):
+            continue
+        target = output / child.name
+        if child.is_dir():
+            shutil.copytree(child, target)
+        else:
+            shutil.copy2(child, target)
+    bundle_data = output / "data"
+    bundle_data.mkdir()
+    for name in sorted(ALLOWED_DATA):
+        src = data / name
+        if src.is_dir():
+            shutil.copytree(src, bundle_data / name)
+    (output / "Procfile").write_text(PROCFILE, encoding="utf-8")
+    (output / ".gcloudignore").write_text(GCLOUDIGNORE, encoding="utf-8")
+    forbidden = [p for p in output.rglob("*") if p.is_file() and ("raw" in p.parts or "backups" in p.parts or p.name.startswith(".env"))]
+    if forbidden:
+        raise RuntimeError("Forbidden files in bundle: " + ", ".join(map(str, forbidden)))
+    return output
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source", type=Path, default=Path.cwd())
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    bundle = prepare_bundle(args.source, args.output)
+    print(bundle)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

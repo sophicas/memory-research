@@ -188,3 +188,22 @@ def test_scanner_detects_synthetic_secrets() -> None:
     assert scan_text_for_secrets("clean research note without credentials") == []
     assert parse_env_example_violations("UN_COMTRADE_API_KEY=\nAPP_PORT=8000\n") == []
     assert parse_env_example_violations("X_BEARER_TOKEN=not-empty\n") != []
+
+
+def test_cloud_run_bundle_excludes_raw_and_credentials(tmp_path):
+    from scripts.prepare_cloud_run_bundle import prepare_bundle
+
+    source = tmp_path / "source"
+    (source / "data" / "snapshots").mkdir(parents=True)
+    (source / "data" / "history").mkdir(parents=True)
+    (source / "data" / "raw").mkdir(parents=True)
+    (source / "data" / "snapshots" / "last_good.pointer").write_text("snap-x")
+    (source / "data" / "history" / "active.txt").write_text("v-x")
+    (source / "data" / "raw" / "secret.json").write_text("raw")
+    (source / ".env").write_text("TOKEN=hidden")
+    (source / "README.md").write_text("ok")
+    bundle = prepare_bundle(source, tmp_path / "bundle")
+    assert (bundle / "README.md").is_file()
+    assert (bundle / "Procfile").is_file()
+    assert not (bundle / ".env").exists()
+    assert not (bundle / "data" / "raw").exists()
