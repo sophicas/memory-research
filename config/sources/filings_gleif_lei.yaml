@@ -1,0 +1,94 @@
+source_id: filings_gleif_lei
+module: filings
+authority_tier: 2
+status: candidate
+schema_version: "1.0.0"
+expected_lag_days: 7
+
+publisher: "Global Legal Entity Identifier Foundation (GLEIF)"
+dataset: "GLEIF Global LEI Index API (v1)"
+url: "https://api.gleif.org/api/v1/"
+access_method: "REST API (JSON:API, keyless)"
+reporter_coverage: "Global (ISO 17442 Legal Entity Identifiers)"
+partner_coverage: "Direct & ultimate parent-child corporate relationships"
+product_coverage: "Corporate legal entity master, registered jurisdictions, subsidiaries, parent groups (Section 10)"
+classification: "ISO 17442 LEI / BIC / ISIN mapping"
+frequency: "daily"
+historical_depth: "2014+ (current & historical LEI records)"
+revision_policy: "Updated continuously as Local Operating Units renew/amend LEIs"
+publication_lag: "Near real-time"
+units: "Structured entity metadata & relationship records"
+valuation: "N/A (entity master reference)"
+terms: "https://www.gleif.org/en/lei-data/access-and-use-lei-data"
+commercial_use_rights: "Permitted — CC0 public domain dedication for LEI data"
+automated_access_rights: "Permitted via official keyless REST API (verified HTTP 200 on 2026-12-29)"
+local_retention_rights: "Permitted"
+redistribution_rights: "Permitted (external distribution restricted by project policy)"
+attribution_requirements: "Optional (CC0); cite GLEIF Global LEI Index for provenance."
+authentication_requirements: "None required"
+api_key_requirements: "None"
+rate_limits: "UNVERIFIED — Apply polite request pacing and local caching"
+contact: "https://www.gleif.org/en/lei-data/gleif-api"
+limitations: "Covers legal entities holding an LEI; does not include financial statements or JV equity percentages."
+last_review_date: "2026-12-29"
+retirement_status: candidate
+
+rights_checklist:
+  schema_version: "1.0.0"
+  project_usage_classification: personal_non_commercial_research
+  source_terms_note: "GLEIF Global LEI Index (CC0). Verified HTTP 200 on 2026-12-29. Gate 1 status: candidate pending maintainer sign-off."
+  decision_status: pending_review
+  unresolved_questions:
+    - "Pin LEI codes for Samsung, SK hynix, Micron, WD/Sandisk, Kioxia, Nanya, Winbond, TSMC, ASML, and key OSAT/hyperscaler entities."
+  reviewer: null
+  review_date: "2026-12-29"
+  approval_date: null
+  items:
+    one_off_manual_access:
+      status: permitted
+      note: "Public web access."
+    automated_access:
+      status: permitted
+      note: "Official keyless JSON API (verified HTTP 200)."
+    commercial_internal_research:
+      status: permitted
+      note: "CC0 license."
+    local_storage:
+      status: permitted
+      note: "Local storage permitted."
+    retention_of_raw_files:
+      status: permitted
+      note: "Local retention permitted."
+    retention_of_derived_observations:
+      status: permitted
+      note: "Entity master graph permitted with provenance."
+    reuse_in_internal_dashboard:
+      status: permitted
+      note: "Internal dashboard display permitted."
+    exported_reports:
+      status: permitted
+      note: "Exported briefings permitted with citation."
+    internal_distribution:
+      status: permitted
+      note: "Permitted."
+    external_distribution:
+      status: restricted
+      note: "Project policy prohibits external publication."
+    attribution:
+      status: permitted
+      note: "Cite GLEIF."
+    caching:
+      status: permitted
+      note: "Local caching recommended."
+    backups:
+      status: permitted
+      note: "Local backups permitted."
+    revision_history:
+      status: permitted
+      note: "Relationship history tracking permitted."
+    api_use:
+      status: permitted
+      note: "Official api.gleif.org/api/v1/ endpoint."
+    rate_limit_compliance:
+      status: unresolved
+      note: "Apply conservative client-side pacing."
