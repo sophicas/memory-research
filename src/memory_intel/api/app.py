@@ -586,6 +586,17 @@ def create_app(
 
     catalog = CatalogReader(root)
     snapshot_reader = SnapshotReader(resolved_data)
+
+    def _warm_snapshot_cache() -> None:
+        # Warm the immutable active snapshot off the request path.  This keeps
+        # the first browser load responsive without changing promotion semantics.
+        try:
+            snapshot_reader.load_active()
+        except Exception:
+            pass
+
+    app_warm_thread = threading.Thread(target=_warm_snapshot_cache, name="snapshot-warm", daemon=True)
+    app_warm_thread.start()
     job_registry = JobRegistry(resolved_data / "audit" / "refresh_jobs")
     audit_log = AuditLog(resolved_data / "audit" / "audit_log.jsonl")
 
