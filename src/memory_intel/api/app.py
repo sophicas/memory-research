@@ -1218,7 +1218,7 @@ def create_app(
         _overview_cache[cache_key] = result
         return result
 
-    _overview_history_cache: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    _overview_history_cache: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
 
     @app.get("/api/overview/history")
     def api_overview_history(
@@ -1240,7 +1240,9 @@ def create_app(
         if not files:
             raise HTTPException(status_code=404, detail="No history parquet files found.")
 
-        cache_key = (vintage, hs6, date_from, date_to)
+        cn8_pointer = resolved_data / "cn8" / "active.txt"
+        cn8_vintage = cn8_pointer.read_text(encoding="ascii").strip() if cn8_pointer.is_file() else ""
+        cache_key = (vintage, cn8_vintage, hs6, date_from, date_to)
         cached = _overview_history_cache.get(cache_key)
         if cached is not None:
             return cached
