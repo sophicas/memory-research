@@ -617,6 +617,37 @@ export function OverviewPage() {
         </div>
       )}
 
+      {data.cn8_breakdown && data.cn8_breakdown.length > 0 && (
+        <section className="rounded-sm border border-[#dde2e8] bg-white p-5">
+          <div className="pb-2.5 mb-3 border-b border-[#edf0f4] flex items-baseline justify-between gap-2">
+            <div>
+              <h2 className="font-editorial text-base text-[#051c2c]">
+                {tr("Memory IC Detail (Eurostat CN8)", "存储芯片明细（Eurostat CN8）")}
+              </h2>
+              <p className="text-[11px] text-[#64748b] mt-0.5">
+                {tr("CN8 detail is shown separately from HS6 totals. HBM is not isolated in customs codes.", "CN8 明细与 HS6 合计分开展示，海关编码不单列 HBM。")}
+              </p>
+            </div>
+            <span className="code-mono text-[10px] text-[#64748b]">DS-045409</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {data.cn8_breakdown.map((item) => (
+              <div key={item.cn8} className="rounded-sm border border-[#edf0f4] bg-[#fafbfc] p-3">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-[#051c2c]">{item.label}</span>
+                  <span className="code-mono text-[10px] text-[#64748b]">{item.share_pct}%</span>
+                </div>
+                <div className="mt-1 text-sm font-semibold tabular-nums text-[#132a42]">{fmtUsdMillions(item.total_usd)}</div>
+                <div className="mt-2 h-1.5 rounded-full bg-[#dbeafe] overflow-hidden">
+                  <div className="h-full bg-[#2251ff]" style={{ width: `${Math.max(0, Math.min(100, item.share_pct))}%` }} />
+                </div>
+                <div className="mt-1 code-mono text-[10px] text-[#64748b]">{item.cn8}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Standalone Export & Import Reporter Rankings */}
       {data.country_map_values.length > 0 && (
         <section className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -133,6 +133,12 @@ export interface OverviewResponse {
     obs_count: number;
     share_pct: number;
   }>;
+  cn8_breakdown?: Array<{
+    cn8: string;
+    label: string;
+    total_usd: number;
+    share_pct: number;
+  }>;
   map_join_spec: {
     primary_key: string;
     fallback_key: string;

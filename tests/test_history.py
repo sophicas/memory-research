@@ -9,7 +9,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from memory_intel.orchestration.history import parse_panel, query_history
+from memory_intel.orchestration.history import parse_panel, query_cn8_breakdown, query_history
 
 
 def _cell(
@@ -170,4 +170,21 @@ def test_query_history_returns_series_partners_and_null_unit_value(tmp_path: Pat
     assert tw_res["series"] == [
         ("2024-01", "HS2022", None, None, None),
         ("2025-01", "HS2022", 110.0, 33.33, None),
+    ]
+
+
+def test_query_cn8_breakdown_keeps_detail_separate(tmp_path: Path) -> None:
+    assert query_cn8_breakdown(tmp_path) == []
+    vintage = "v20261229_000000_cn"
+    folder = tmp_path / "cn8" / vintage
+    folder.mkdir(parents=True)
+    (tmp_path / "cn8" / "active.txt").write_text(vintage, encoding="ascii")
+    (folder / "manifest.json").write_text(json.dumps({"vintage": vintage}), encoding="utf-8")
+    pq.write_table(pa.Table.from_pylist([
+        {"month": "2025-01", "reporter": "NL", "partner": "KR", "cn8": "85423231", "flow": "import", "usd": 40.0},
+        {"month": "2025-01", "reporter": "NL", "partner": "KR", "cn8": "85423245", "flow": "import", "usd": 60.0},
+    ]), folder / "panel_2025-01.parquet")
+    assert query_cn8_breakdown(tmp_path) == [
+        {"cn8": "85423245", "label": "Flash", "total_usd": 60.0, "share_pct": 60.0},
+        {"cn8": "85423231", "label": "SRAM", "total_usd": 40.0, "share_pct": 40.0},
     ]

@@ -978,7 +978,6 @@ def create_app(
             }
             for p in sorted(prod_agg.values(), key=lambda x: x["total_usd"], reverse=True)
         ]
-
         hhi_info = shared_summary["exporter_hhi"]
         mirror_counts = shared_summary["mirror"]
         cov = shared_summary["coverage"]
@@ -1505,6 +1504,12 @@ def create_app(
             for p in sorted(prod_agg.values(), key=lambda x: x["total_usd"], reverse=True)
         ]
 
+        try:
+            from memory_intel.orchestration.history import query_cn8_breakdown
+            cn8_breakdown = query_cn8_breakdown(resolved_data, date_from=date_from, date_to=date_to)
+        except (OSError, ValueError):
+            cn8_breakdown = []
+
         mass_values = [
             {
                 "hs6": str(code),
@@ -1581,6 +1586,7 @@ def create_app(
             "top_corridors": corridors[:120],
             "all_corridors": corridors,
             "product_breakdown": product_breakdown,
+            "cn8_breakdown": cn8_breakdown,
             "mass_values": mass_values,
             "country_map_values": sorted(country_map.values(), key=lambda x: x["total_usd"], reverse=True),
             "partner_map_values": sorted(partner_map.values(), key=lambda x: x["total_usd"], reverse=True),
