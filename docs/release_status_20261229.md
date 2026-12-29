@@ -23,6 +23,7 @@
 
 - Cloud Run remains live at revision `memory-intel-dashboard-00028-xdz` and serves the promoted `REAL_PARTIAL` snapshot. A deployment attempt from the current branch was rejected before build because the account lacks `serviceusage.services.enable` for Artifact Registry. No live revision changed.
 - GitHub pushes are currently succeeding on `feat/full-orca-sync-20261229`; the branch is kept separate from `origin/main`.
+- Safe bundle command: `python scripts/prepare_cloud_run_bundle.py --output <temporary-directory>`. Cloud Run deployment still requires a maintainer or project administrator to enable Artifact Registry/Cloud Build or grant `serviceusage.services.enable`.
 - Wave 2 US Census, Korean KOSIS and Japan e-Stat pulls remain key-required. No credentials were present.
 - SEC, DART and EDINET coverage remains key_required. TWSE and SK hynix rows are real and labelled REAL_PARTIAL (`data/disclosures/active.json`, 31 records).
 - UN Comtrade Asia data are intentionally local-only pending written redistribution permission.
