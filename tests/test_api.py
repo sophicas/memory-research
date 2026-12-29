@@ -178,7 +178,7 @@ def test_evidence_endpoint_shows_blocked_x_api_and_moneyrecipe_lead(api_client: 
     assert qual_by_id["qual_x_api_v2"]["status"] == "blocked"
     assert qual_by_id["qual_x_api_v2"]["handles"] == []
 
-    lead_ids = {l["lead_id"]: l for l in body["leads"]}
+    lead_ids = {lead["lead_id"]: lead for lead in body["leads"]}
     assert "lead_moneyrecipe" in lead_ids
     assert lead_ids["lead_moneyrecipe"]["status"] == "UNVERIFIED_LEAD"
     assert lead_ids["lead_moneyrecipe"]["excluded_from_production"] is True

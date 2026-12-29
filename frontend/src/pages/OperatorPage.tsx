@@ -92,11 +92,13 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
       <div className="pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
-            Pipeline Operations &amp; Audit
+            {chinese ? "流水线运维与审计" : "Pipeline Operations & Audit"}
           </div>
           <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "操作台" : <>Operator Console</>}</h1>
           <p className="text-xs text-[#486581] mt-1">
-            Snapshots, 13-step async refresh, quarantine queue, hash-chained audit log &amp; source status matrix
+            {chinese
+              ? "快照管理、13 步异步刷新、隔离队列、哈希链审计日志与数据源状态矩阵"
+              : "Snapshots, 13-step async refresh, quarantine queue, hash-chained audit log & source status matrix"}
           </p>
         </div>
         <button
@@ -105,7 +107,7 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
           className="inline-flex items-center gap-1.5 rounded-sm border border-[#c2cbd6] bg-white px-3 py-1.5 text-xs text-[#132a42] hover:bg-[#f7f8fa]"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          Reload Status
+          {chinese ? "重新加载状态" : "Reload Status"}
         </button>
       </div>
 

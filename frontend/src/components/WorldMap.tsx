@@ -1001,9 +1001,9 @@ export function WorldMap({
 
       {viewMode === "globe" && showFlowLines && <aside className="bg-white border border-[#dde2e8] rounded-sm min-w-0">
         <div className="p-4 border-b">
-          <h3 className="font-editorial text-lg">{chinese?"主要贸易流向":"Leading routes"}</h3>
-          <p className="text-xs text-slate-600">{chinese?"选择路线查看方向。":"Origin → Destination. Click a route to highlight it, then click again to clear."}</p>
-          <p className="text-xs mt-2 text-slate-500">{totalFlowCount} / {ranked.length} · {chinese?"按申报金额排序":"by reported USD"}</p>
+          <h3 className="font-editorial text-lg">{chinese ? "全部双边流向" : "All bilateral routes"}</h3>
+          <p className="text-xs text-slate-600">{chinese ? "点击路线查看详情，再次点击取消。" : "Origin → Destination. Click a route to highlight it, then click again to clear."}</p>
+          <p className="text-xs mt-2 text-slate-500">{totalFlowCount} / {ranked.length} · {chinese ? "按申报金额排序" : "by reported USD"}</p>
         </div>
         <div className="max-h-[515px] overflow-auto divide-y">
           {displayedGlobeFlows.map((a,i)=><button type="button" key={a.id} onClick={()=>pickRoute(a.id)}

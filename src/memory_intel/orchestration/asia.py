@@ -124,7 +124,7 @@ def _availability(session: requests.Session, reporters: Iterable[str], periods: 
         body = json.loads(payload.decode("utf-8"))
     else:
         body, response = _http_json(session, AVAILABILITY_URL, params)
-        ref = writer.write(source_id=SOURCE_ID, vintage=vintage, artifact_id="availability", ext="json", payload=response.content, url=AVAILABILITY_URL, params=params, http_status=200, content_type=response.headers.get("content-type"), retrieved_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        writer.write(source_id=SOURCE_ID, vintage=vintage, artifact_id="availability", ext="json", payload=response.content, url=AVAILABILITY_URL, params=params, http_status=200, content_type=response.headers.get("content-type"), retrieved_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
     available: set[tuple[str, str]] = set()
     by_code = {v: k for k, v in GLOBAL_REPORTERS.items()}
     rows: list[dict[str, Any]] = []
@@ -285,7 +285,8 @@ def query_asia(root: Path, reporter: str, hs6: str, flow: str, partner: str = ""
     kg = selected[selected.kg.notna() & ~selected.kg_estimated].groupby(["month", "revision"], as_index=False)[["usd", "kg"]].sum()
     merged = values.merge(total, on=["month", "revision"], how="left").merge(kg, on=["month", "revision"], how="left", suffixes=("", "_kg"))
     series = [(str(r.month), str(r.revision), round(float(r.value_usd), 2), round(float(r.value_usd) * 100 / float(r.total), 2) if r.total else 0.0, round(float(r.usd) / float(r.kg), 2) if pd.notna(r.kg) and r.kg else None) for r in merged.itertuples()]
-    latest = str(max(scoped.month)); prior = f"{int(latest[:4])-1}{latest[4:]}"
+    latest = str(max(scoped.month))
+    prior = f"{int(latest[:4])-1}{latest[4:]}"
     latest_values = scoped[scoped.month == latest].groupby("partner", as_index=False).usd.sum().rename(columns={"usd": "latest"})
     prior_values = scoped[scoped.month == prior].groupby("partner", as_index=False).usd.sum().rename(columns={"usd": "prior"})
     rankings = latest_values.merge(prior_values, on="partner", how="outer").fillna(0).sort_values("latest", ascending=False)

@@ -25,17 +25,19 @@ export function MirrorPage() {
       <div className="pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
-            Bilateral Reconciliation Diagnostics
+            {chinese ? "双边核对诊断" : "Bilateral Reconciliation Diagnostics"}
           </div>
           <h1 className="font-editorial text-2xl text-[#051c2c]">{chinese ? "镜像贸易比较" : <>Mirror Comparison Explorer</>}</h1>
           <p className="text-xs text-[#486581] mt-1">
-            Strict 8-key paired bilateral flows · FOB &amp; CIF kept explicitly separate · Trigger ≥ 10.0%
+            {chinese
+              ? "严格 8 键配对双边流向 · FOB 与 CIF 明确分离 · 触发阈值 ≥ 10.0%"
+              : "Strict 8-key paired bilateral flows · FOB & CIF kept explicitly separate · Trigger ≥ 10.0%"}
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
           <input
             type="text"
-            placeholder="Filter pairs or status…"
+            placeholder={chinese ? "筛选配对或状态…" : "Filter pairs or status…"}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42] placeholder:text-[#64748b]"
@@ -47,7 +49,7 @@ export function MirrorPage() {
               onChange={(e) => setDiscrepancyOnly(e.target.checked)}
               className="accent-[#051c2c]"
             />
-            <span className="text-[#132a42]">Flagged ≥10% only</span>
+            <span className="text-[#132a42]">{chinese ? "仅显示 ≥10% 异常" : "Flagged ≥10% only"}</span>
           </label>
         </div>
       </div>

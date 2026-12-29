@@ -26,7 +26,10 @@ export function IndustryPage() {
 
   useEffect(() => {
     fetch("/api/context")
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
       .then(setData)
       .catch(() => setFailed(true));
   }, []);
