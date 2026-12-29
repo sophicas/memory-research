@@ -79,17 +79,25 @@ export function OverviewPage() {
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [hs6, setHs6] = useState("");
+  const [period, setPeriod] = useState("");
+  const [availablePeriods, setAvailablePeriods] = useState<string[]>([]);
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
-    api.overview(hs6)
-      .then(result => { if (current) setData(result); })
+    api.overview(hs6, period)
+      .then(result => {
+        if (!current) return;
+        setData(result);
+        if (result.available_periods && result.available_periods.length > 0) {
+          setAvailablePeriods(result.available_periods);
+        }
+      })
       .catch(err => { if (current) setError(err instanceof Error ? err.message : tr("Failed to load overview", "总览数据加载失败")); });
     return () => { current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hs6]);
+  }, [hs6, period]);
 
   const trendOption = useMemo<echarts.EChartsOption>(() => {
     const pts = data?.monthly_trend ?? [];
@@ -272,14 +280,43 @@ export function OverviewPage() {
         </Link>
       </div>
 
-      <div className="flex flex-wrap gap-2 items-center text-xs">
-        <strong>{tr("Product scope", "产品范围")}</strong>
-        {[["", "All HS6", "全部"], ["core","ICs + storage","芯片与存储"],
-          ["854232","854232 · Memory ICs","854232 · 存储芯片"], ["852351","852351 · Storage","852351 · 存储设备"],
-          ["847330","847330 · Computer parts","847330 · 计算机零件"]].map(([code,en,zh]) =>
-          <button type="button" key={code} aria-pressed={hs6===code} onClick={() => {
-            if (code!==hs6) {setData(null);setHs6(code);}
-          }} className={`border rounded-sm px-3 py-2 ${hs6===code?"bg-[#102a43] text-white":"bg-white"}`}>{chinese ? zh : en}</button>)}
+      <div className="flex flex-wrap gap-x-6 gap-y-2 items-center text-xs">
+        <div className="flex flex-wrap gap-2 items-center">
+          <strong>{tr("Product scope", "产品范围")}</strong>
+          {[["", "All HS6", "全部"], ["core","ICs + storage","芯片与存储"],
+            ["854232","854232 · Memory ICs","854232 · 存储芯片"], ["852351","852351 · Storage","852351 · 存储设备"],
+            ["847330","847330 · Computer parts","847330 · 计算机零件"]].map(([code,en,zh]) =>
+            <button type="button" key={code} aria-pressed={hs6===code} onClick={() => {
+              if (code!==hs6) {setData(null);setHs6(code);}
+            }} className={`border rounded-sm px-3 py-2 ${hs6===code?"bg-[#102a43] text-white":"bg-white"}`}>{chinese ? zh : en}</button>)}
+        </div>
+        {availablePeriods.length > 0 && (
+          <div className="flex items-center gap-2">
+            <label htmlFor="overview-period-select" className="font-semibold text-[#051c2c]">
+              {tr("Time period", "时间周期")}
+            </label>
+            <select
+              id="overview-period-select"
+              value={period}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (next !== period) {
+                  setPeriod(next);
+                }
+              }}
+              className="border border-[#cbd5e1] rounded-sm bg-white px-2.5 py-1.5 text-xs text-[#051c2c] font-medium focus:outline-none focus:border-[#2251ff]"
+            >
+              <option value="">
+                {tr(`All months (${availablePeriods[0]} – ${availablePeriods[availablePeriods.length - 1]})`, `全部月份（${availablePeriods[0]} – ${availablePeriods[availablePeriods.length - 1]}）`)}
+              </option>
+              {[...availablePeriods].reverse().map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
       {/* Restrained Scope, Source Vintages & Warning Strip */}
       {(() => {

@@ -143,7 +143,7 @@ function parseGeoFeatures(raw: Record<string, unknown> | null): GlobeFeature[] {
     const gtype = String(geom.type ?? "");
     const pushRing = (rawRing: unknown) => {
       if (!Array.isArray(rawRing) || rawRing.length < 3) return;
-      const step = rawRing.length > 90 ? Math.ceil(rawRing.length / 65) : 1;
+      const step = rawRing.length > 360 ? Math.ceil(rawRing.length / 260) : 1;
       const pts: Array<[number, number]> = [];
       for (let i = 0; i < rawRing.length; i += step) {
         const pt = rawRing[i];
@@ -253,6 +253,8 @@ export function Globe3D({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const rotRef = useRef<[number, number]>([...DEFAULT_ROT]);
   const zoomRef = useRef(1.0);
+  const targetRotRef = useRef<[number, number] | null>(null);
+  const targetZoomRef = useRef<number | null>(null);
   const velRef = useRef<[number, number]>([0, 0]);
   const dragRef = useRef<{ active: boolean; moved: boolean; x: number; y: number }>({
     active: false,
@@ -378,20 +380,19 @@ export function Globe3D({
     dirtyBaseRef.current = true;
   }, [featureCache, arcCache, fillByCode, hubCache, selectedKey, focus?.id, showFlowLines, chinese]);
 
-  // Reset camera on Reset View trigger
+  // Smoothly reset camera on Reset View trigger
   useEffect(() => {
     if (resetToken === 0) return;
-    rotRef.current = [...DEFAULT_ROT];
-    zoomRef.current = 1.0;
+    targetRotRef.current = [...DEFAULT_ROT];
+    targetZoomRef.current = 1.0;
     velRef.current = [0, 0];
-    dirtyBaseRef.current = true;
   }, [resetToken]);
 
-  // Apply explicit Zoom In / Zoom Out button signals
+  // Smoothly apply explicit Zoom In / Zoom Out button signals
   useEffect(() => {
     if (!zoomSignal || zoomSignal.seq === 0) return;
-    zoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current * zoomSignal.factor));
-    dirtyBaseRef.current = true;
+    const baseZoom = targetZoomRef.current ?? zoomRef.current;
+    targetZoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, baseZoom * zoomSignal.factor));
   }, [zoomSignal]);
 
   // Smoothly focus camera on selected country when user clicks it
@@ -399,9 +400,8 @@ export function Globe3D({
     if (!selectedCode) return;
     const hit = features.find((f) => f.code === selectedCode.toUpperCase());
     if (hit) {
-      rotRef.current = [-hit.centroid[0], Math.max(-60, Math.min(60, hit.centroid[1]))];
+      targetRotRef.current = [-hit.centroid[0], Math.max(-60, Math.min(60, hit.centroid[1]))];
       velRef.current = [0, 0];
-      dirtyBaseRef.current = true;
     }
   }, [selectedCode, features]);
 
@@ -610,7 +610,7 @@ export function Globe3D({
               } else {
                 const ddx = _px - lastPx;
                 const ddy = _py - lastPy;
-                if (ddx * ddx + ddy * ddy >= 0.9 || i === lastIdx) {
+                if (ddx * ddx + ddy * ddy >= 0.35 || i === lastIdx) {
                   baseCtx.lineTo(_px, _py);
                   lastPx = _px;
                   lastPy = _py;
@@ -726,54 +726,6 @@ export function Globe3D({
           }
         }
 
-        // Static colored directional arrowheads on every visible arc (no moving dots).
-        // Placed at t ≈ 0.62 so opposing export/import arcs between the same two countries
-        // display distinct arrows in both directions without colliding.
-        for (let fi = 0; fi < arcCache.length; fi++) {
-          const entry = arcCache[fi];
-          const isFocused = focus ? entry.fl.id === focus.id : false;
-          if (focus && !isFocused) continue;
-
-          const { pts, steps, ratio, rel } = entry;
-          const idxTip = Math.min(steps, Math.max(1, Math.round(steps * 0.62)));
-          const idxPrev = idxTip - 1;
-          const o0 = idxPrev * 3;
-          const o1 = idxTip * 3;
-
-          rotScratch(pts[o0], pts[o0 + 1], pts[o0 + 2]);
-          const x0 = _px;
-          const y0 = _py;
-          const z0 = _pz;
-          rotScratch(pts[o1], pts[o1 + 1], pts[o1 + 2]);
-          const x1 = _px;
-          const y1 = _py;
-          const z1 = _pz;
-          if (z0 < HORIZON_CULL || z1 < HORIZON_CULL) continue;
-
-          const dx = x1 - x0;
-          const dy = y1 - y0;
-          const segLen = Math.hypot(dx, dy);
-          if (segLen < 0.5) continue;
-          const ux = dx / segLen;
-          const uy = dy / segLen;
-
-          const sizeScale = Math.pow(ratio, 0.55);
-          const arrowLen = (isFocused ? 7.5 : 4.6) + sizeScale * (isFocused ? 5.5 : 5.4);
-          const arrowHalfW = arrowLen * 0.48;
-          const isInt = rel === "internal";
-          const isExp = rel === "export";
-          const alpha = focus ? 0.96 : 0.62 + sizeScale * 0.34;
-          const rgb = isInt ? "251, 191, 36" : isExp ? "45, 212, 191" : "96, 165, 250";
-
-          baseCtx.beginPath();
-          baseCtx.moveTo(x1, y1);
-          baseCtx.lineTo(x1 - ux * arrowLen - uy * arrowHalfW, y1 - uy * arrowLen + ux * arrowHalfW);
-          baseCtx.lineTo(x1 - ux * arrowLen + uy * arrowHalfW, y1 - uy * arrowLen - ux * arrowHalfW);
-          baseCtx.closePath();
-          baseCtx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
-          baseCtx.fill();
-        }
-
         // Hub endpoint dots (from precomputed hubCache; aligned horizon cull & focus/weight opacity)
         for (let hi = 0; hi < hubCache.length; hi++) {
           const hub = hubCache[hi];
@@ -837,38 +789,177 @@ export function Globe3D({
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncSize) : null;
     ro?.observe(wrapper);
 
-    const draw = () => {
+    let lastFrameTs = 0;
+    let lastOverlayTs = 0;
+    let arrowPhase = 0;
+    const reducedMotionMq =
+      typeof window !== "undefined" && window.matchMedia
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    let prefersReduced = Boolean(reducedMotionMq?.matches);
+    const onMqChange = (ev: MediaQueryListEvent) => {
+      prefersReduced = ev.matches;
+    };
+    reducedMotionMq?.addEventListener?.("change", onMqChange);
+
+    const drawMovingArrowsOverlay = (width: number, height: number, dpr: number, phase: number) => {
+      if (!showFlowLines || arcCache.length === 0) return;
+      const cx = width / 2;
+      const cy = height / 2;
+      const radius = Math.min(width, height) * 0.43 * zoomRef.current;
+
+      const rLon = rotRef.current[0] * DEG2RAD;
+      const rLat = rotRef.current[1] * DEG2RAD;
+      const cosY = Math.cos(rLon);
+      const sinY = Math.sin(rLon);
+      const cosX = Math.cos(rLat);
+      const sinX = Math.sin(rLat);
+
+      const rotScratch = (vx: number, vy: number, vz: number) => {
+        const x1 = vx * cosY + vz * sinY;
+        const z1 = -vx * sinY + vz * cosY;
+        const y2 = vy * cosX - z1 * sinX;
+        _pz = vy * sinX + z1 * cosX;
+        _px = cx + x1 * radius;
+        _py = cy - y2 * radius;
+      };
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (let fi = 0; fi < arcCache.length; fi++) {
+        const entry = arcCache[fi];
+        const isFocused = focus ? entry.fl.id === focus.id : false;
+        if (focus && !isFocused) continue;
+
+        const { pts, steps, ratio, rel } = entry;
+        // Gentle, readable moving directional arrow with per-arc phase offset
+        // so bidirectional pairs clearly show arrows moving in both directions.
+        const t = (phase + (fi * 0.173) % 1) % 1;
+        const exact = t * steps;
+        const i0 = Math.min(steps - 1, Math.max(0, Math.floor(exact)));
+        const frac = exact - i0;
+        const i1 = i0 + 1;
+        const o0 = i0 * 3;
+        const o1 = i1 * 3;
+
+        const vx = pts[o0] + (pts[o1] - pts[o0]) * frac;
+        const vy = pts[o0 + 1] + (pts[o1 + 1] - pts[o0 + 1]) * frac;
+        const vz = pts[o0 + 2] + (pts[o1 + 2] - pts[o0 + 2]) * frac;
+
+        rotScratch(pts[o0], pts[o0 + 1], pts[o0 + 2]);
+        const px0 = _px;
+        const py0 = _py;
+        const pz0 = _pz;
+        rotScratch(pts[o1], pts[o1 + 1], pts[o1 + 2]);
+        const px1 = _px;
+        const py1 = _py;
+        const pz1 = _pz;
+        rotScratch(vx, vy, vz);
+        const ax = _px;
+        const ay = _py;
+        if (_pz < HORIZON_CULL || pz0 < HORIZON_CULL || pz1 < HORIZON_CULL) continue;
+
+        const dx = px1 - px0;
+        const dy = py1 - py0;
+        const segLen = Math.hypot(dx, dy);
+        if (segLen < 0.35) continue;
+        const ux = dx / segLen;
+        const uy = dy / segLen;
+
+        const sizeScale = Math.pow(ratio, 0.55);
+        const arrowLen = (isFocused ? 8.2 : 5.0) + sizeScale * (isFocused ? 5.6 : 5.4);
+        const arrowHalfW = arrowLen * 0.48;
+        const isInt = rel === "internal";
+        const isExp = rel === "export";
+        const alpha = focus ? 0.98 : 0.72 + sizeScale * 0.26;
+        const rgb = isInt ? "251, 191, 36" : isExp ? "45, 212, 191" : "96, 165, 250";
+
+        ctx.beginPath();
+        ctx.moveTo(ax + ux * arrowLen * 0.5, ay + uy * arrowLen * 0.5);
+        ctx.lineTo(ax - ux * arrowLen * 0.55 - uy * arrowHalfW, ay - uy * arrowLen * 0.55 + ux * arrowHalfW);
+        ctx.lineTo(ax - ux * arrowLen * 0.55 + uy * arrowHalfW, ay - uy * arrowLen * 0.55 - ux * arrowHalfW);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        ctx.fill();
+      }
+    };
+
+    const draw = (ts: number) => {
       if (typeof document !== "undefined" && document.hidden) {
+        lastFrameTs = ts;
         rafId = requestAnimationFrame(draw);
         return;
       }
+
+      const dt = lastFrameTs ? Math.min(0.05, (ts - lastFrameTs) / 1000) : 0.016;
+      lastFrameTs = ts;
 
       const width = lastW || 300;
       const height = lastH || 320;
       const dpr = lastDpr || 1;
+      let cameraMoved = false;
 
-      // Momentum coasting after drag release
+      // Smooth damped transitions for Zoom In / Zoom Out / Reset / Country Focus
       if (!dragRef.current.active) {
-        if (Math.abs(velRef.current[0]) > 0.01 || Math.abs(velRef.current[1]) > 0.01) {
+        const damp = 1 - Math.exp(-dt * 9.5);
+        if (targetZoomRef.current !== null) {
+          const dz = targetZoomRef.current - zoomRef.current;
+          if (Math.abs(dz) > 0.0015) {
+            zoomRef.current += dz * damp;
+            cameraMoved = true;
+          } else {
+            zoomRef.current = targetZoomRef.current;
+            targetZoomRef.current = null;
+            cameraMoved = true;
+          }
+        }
+        if (targetRotRef.current !== null) {
+          let dLon = targetRotRef.current[0] - rotRef.current[0];
+          // Shortest-path wrap around ±180°
+          if (dLon > 180) dLon -= 360;
+          if (dLon < -180) dLon += 360;
+          const dLat = targetRotRef.current[1] - rotRef.current[1];
+          if (Math.abs(dLon) > 0.06 || Math.abs(dLat) > 0.06) {
+            rotRef.current[0] = ((rotRef.current[0] + dLon * damp + 540) % 360) - 180;
+            rotRef.current[1] = rotRef.current[1] + dLat * damp;
+            cameraMoved = true;
+          } else {
+            rotRef.current[0] = targetRotRef.current[0];
+            rotRef.current[1] = targetRotRef.current[1];
+            targetRotRef.current = null;
+            cameraMoved = true;
+          }
+        } else if (Math.abs(velRef.current[0]) > 0.01 || Math.abs(velRef.current[1]) > 0.01) {
           rotRef.current[0] = ((rotRef.current[0] + velRef.current[0] + 540) % 360) - 180;
           rotRef.current[1] = Math.max(-75, Math.min(75, rotRef.current[1] + velRef.current[1]));
           velRef.current[0] *= 0.92;
           velRef.current[1] *= 0.92;
-          dirtyBaseRef.current = true;
+          cameraMoved = true;
         }
       }
 
-      // Stationary & clean: do ZERO canvas work (0% idle CPU, zero lag)
-      if (!dirtyBaseRef.current) {
-        rafId = requestAnimationFrame(draw);
-        return;
+      if (cameraMoved) {
+        dirtyBaseRef.current = true;
       }
 
-      renderBaseLayer(width, height, dpr);
-      dirtyBaseRef.current = false;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, width, height);
-      ctx.drawImage(baseCanvas, 0, 0, width, height);
+      const animatingArrows = showFlowLines && arcCache.length > 0 && !prefersReduced;
+      const overlayDue = animatingArrows && ts - lastOverlayTs >= 33; // smooth ~30fps overlay
+
+      if (dirtyBaseRef.current) {
+        renderBaseLayer(width, height, dpr);
+        dirtyBaseRef.current = false;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(baseCanvas, 0, 0, width, height);
+        drawMovingArrowsOverlay(width, height, dpr, prefersReduced ? 0.62 : arrowPhase);
+        lastOverlayTs = ts;
+      } else if (overlayDue) {
+        arrowPhase = (arrowPhase + ((ts - lastOverlayTs) / 1000) * 0.22) % 1;
+        lastOverlayTs = ts;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(baseCanvas, 0, 0, width, height);
+        drawMovingArrowsOverlay(width, height, dpr, arrowPhase);
+      }
 
       rafId = requestAnimationFrame(draw);
     };
@@ -877,6 +968,7 @@ export function Globe3D({
     return () => {
       cancelAnimationFrame(rafId);
       ro?.disconnect();
+      reducedMotionMq?.removeEventListener?.("change", onMqChange);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [featureCache, arcCache, fillByCode, hubCache, selectedKey, focus?.id, showFlowLines, chinese]);
@@ -884,6 +976,8 @@ export function Globe3D({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { active: true, moved: false, x: e.clientX, y: e.clientY };
+    targetRotRef.current = null;
+    targetZoomRef.current = null;
     velRef.current = [0, 0];
   };
 
@@ -946,9 +1040,9 @@ export function Globe3D({
     if (!canvas) return;
     const onNativeWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const factor = e.deltaY > 0 ? 0.9 : 1.11;
-      zoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current * factor));
-      dirtyBaseRef.current = true;
+      const factor = e.deltaY > 0 ? 0.88 : 1.14;
+      const base = targetZoomRef.current ?? zoomRef.current;
+      targetZoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, base * factor));
     };
     canvas.addEventListener("wheel", onNativeWheel, { passive: false });
     return () => canvas.removeEventListener("wheel", onNativeWheel);
@@ -980,34 +1074,37 @@ export function Globe3D({
           const step = 8 / Math.max(1, zoomRef.current * 0.6);
           if (e.key === "ArrowLeft") {
             e.preventDefault();
+            targetRotRef.current = null;
             rotRef.current[0] = ((rotRef.current[0] + step + 540) % 360) - 180;
             dirtyBaseRef.current = true;
           } else if (e.key === "ArrowRight") {
             e.preventDefault();
+            targetRotRef.current = null;
             rotRef.current[0] = ((rotRef.current[0] - step + 540) % 360) - 180;
             dirtyBaseRef.current = true;
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
+            targetRotRef.current = null;
             rotRef.current[1] = Math.max(-75, Math.min(75, rotRef.current[1] - step));
             dirtyBaseRef.current = true;
           } else if (e.key === "ArrowDown") {
             e.preventDefault();
+            targetRotRef.current = null;
             rotRef.current[1] = Math.max(-75, Math.min(75, rotRef.current[1] + step));
             dirtyBaseRef.current = true;
           } else if (e.key === "+" || e.key === "=") {
             e.preventDefault();
-            zoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current * 1.25));
-            dirtyBaseRef.current = true;
+            const base = targetZoomRef.current ?? zoomRef.current;
+            targetZoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, base * 1.25));
           } else if (e.key === "-" || e.key === "_") {
             e.preventDefault();
-            zoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current * 0.8));
-            dirtyBaseRef.current = true;
+            const base = targetZoomRef.current ?? zoomRef.current;
+            targetZoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, base * 0.8));
           } else if (e.key === "0" || e.key.toLowerCase() === "r") {
             e.preventDefault();
-            rotRef.current = [...DEFAULT_ROT];
-            zoomRef.current = 1.0;
+            targetRotRef.current = [...DEFAULT_ROT];
+            targetZoomRef.current = 1.0;
             velRef.current = [0, 0];
-            dirtyBaseRef.current = true;
           }
         }}
         className="w-full h-full cursor-grab active:cursor-grabbing block touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2251ff]"

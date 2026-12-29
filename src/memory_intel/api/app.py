@@ -1165,24 +1165,34 @@ def create_app(
             "frontend_readiness": bundle_check,
         }
 
-    _overview_cache: dict[tuple[str | None, str], dict[str, Any]] = {}
+    _overview_cache: dict[tuple[str | None, str, str], dict[str, Any]] = {}
 
     @app.get("/api/overview")
-    def api_overview(hs6: str = Query(default="", pattern="^(854232|852351|847330|core)?$")) -> dict[str, Any]:
+    def api_overview(
+        hs6: str = Query(default="", pattern="^(854232|852351|847330|core)?$"),
+        period: str = Query(default="", pattern=r"^(\d{4}-\d{2})?$"),
+    ) -> dict[str, Any]:
         from dataclasses import replace
 
         from memory_intel.derived.metrics import resolve_disjoint_rows
 
         bundle = snapshot_reader.load_active()
-        cache_key = (bundle.snapshot_id, hs6)
+        cache_key = (bundle.snapshot_id, hs6, period)
         cached = _overview_cache.get(cache_key)
         if cached is not None:
             return cached
 
-        rows = snapshot_reader.merged_observations(bundle)
+        all_rows = snapshot_reader.merged_observations(bundle)
+        available_periods = sorted(
+            {str(r.get("period_key")).strip() for r in all_rows if r.get("period_key")}
+        )
+        rows = all_rows
         if hs6:
             codes = ("854232", "852351") if hs6 == "core" else (hs6,)
             rows = [r for r in rows if str(r.get("product_code_native")).startswith(codes)]
+        if period:
+            rows = [r for r in rows if str(r.get("period_key") or "").strip() == period]
+        if hs6 or period:
             ids = {r["observation_id"] for r in rows}
             bundle = replace(bundle,
                 mirror_comparisons=[p for p in bundle.mirror_comparisons
@@ -1190,6 +1200,8 @@ def create_app(
                 validation_issues=[i for i in bundle.validation_issues if i.get("observation_id") in ids],
                 quarantine_queue=[i for i in bundle.quarantine_queue if i.get("observation_id") in ids])
         result = _compute_overview(bundle, rows)
+        result["available_periods"] = available_periods
+        result["selected_period"] = period
         mass = defaultdict(lambda: [0.0, 0.0])
         for r in resolve_disjoint_rows(rows)[0]:
             unit = r.get("quantity_1_unit")
@@ -1200,9 +1212,9 @@ def create_app(
             key = (str(r["product_code_native"])[:6], r["flow_code"], r["period_key"])
             mass[key][0] += usd
             mass[key][1] += float(r["quantity_1"]) * (100 if unit == "100kg" else 1)
-        result["mass_values"] = [dict(hs6=code, flow=flow, period=period, usd_per_kg=round(usd/kg, 2))
-            for (code, flow, period), (usd, kg) in sorted(mass.items()) if kg > 0]
-        if len(_overview_cache) > 16:
+        result["mass_values"] = [dict(hs6=code, flow=flow, period=period_k, usd_per_kg=round(usd/kg, 2))
+            for (code, flow, period_k), (usd, kg) in sorted(mass.items()) if kg > 0]
+        if len(_overview_cache) > 32:
             _overview_cache.clear()
         _overview_cache[cache_key] = result
         return result

@@ -26,7 +26,13 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => fetchJson<HealthResponse>("/api/health"),
-  overview: (hs6 = "") => fetchJson<OverviewResponse>(hs6 ? "/api/overview?hs6=" + encodeURIComponent(hs6) : "/api/overview"),
+  overview: (hs6 = "", period = "") => {
+    const sp = new URLSearchParams();
+    if (hs6) sp.set("hs6", hs6);
+    if (period) sp.set("period", period);
+    const qs = sp.toString();
+    return fetchJson<OverviewResponse>(`/api/overview${qs ? `?${qs}` : ""}`);
+  },
   trade: (params: URLSearchParams) => fetchJson<TradeResponse>(`/api/trade?${params.toString()}`),
   mirror: (params?: { discrepancy_only?: boolean; period?: string; search?: string; page?: number; page_size?: number }) => {
     const sp = new URLSearchParams();

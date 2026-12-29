@@ -54,6 +54,8 @@ export interface HealthResponse {
 }
 
 export interface OverviewResponse {
+  available_periods?: string[];
+  selected_period?: string;
   mass_values?: Array<{hs6:string; flow:string; period:string; usd_per_kg:number}>;
   all_corridors?: OverviewResponse["top_corridors"];
   snapshot_meta: SnapshotMeta;
