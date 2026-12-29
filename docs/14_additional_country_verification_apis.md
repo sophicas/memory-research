@@ -20,7 +20,26 @@
 
 ---
 
-## 2. Country-by-Country Official APIs for Expansion & Verification
+## 2. Should We Integrate Every Country? (Tiered Hub Strategy)
+
+**No — integrating a dedicated national API for every country is not useful.**
+
+For global memory semiconductors (`HS 854232` — DRAM, NAND/NOR Flash, SRAM, HBM), trade and production are heavily concentrated in ~12–15 manufacturing, packaging/testing (OSAT), re-export, and hyperscaler-demand hubs. Building and maintaining 190+ national API adapters brings sharply diminishing returns:
+- **High noise & small volumes:** Most remaining economies are small net importers whose values are already captured accurately as **partners** in Tier 1 reporters (EU-27, US, KR, JP, TW, SG, HK) and **UN Comtrade**.
+- **Re-export & customs mismatches:** Mirror discrepancies (FOB vs CIF, shipment timing, bonded warehouses in HK/SG/NL) are better solved by cross-checking the **major hubs**, not by adding dozens of low-volume reporters with incompatible HS10 taxonomies.
+- **Maintenance cost:** Each national API has its own schema, revision lag, rate limits, and endpoint changes.
+
+Instead, use a **3-tier coverage strategy**:
+
+| Tier | Role in Memory Supply Chain | Countries / Economies | Data Strategy |
+| :--- | :--- | :--- | :--- |
+| **Tier 1 — Core Hubs** | Wafer fabs, HBM/DRAM/NAND production, major export controls & hyperscaler demand | South Korea, United States, Japan, Taiwan, China (via mirror/Comtrade), EU-27 (esp. DE, NL) | **Primary official national APIs** + HS8/HS10 granularity (`DRAM` vs `Flash` split) + FX/PPI/inventory context |
+| **Tier 2 — OSAT, Re-export & Demand Hubs** | Assembly/test/packaging, bonded distribution, server assembly, emerging demand | Singapore, Hong Kong, Malaysia, Thailand, Vietnam, India, UK, Canada, Mexico | **Targeted keyless/free official APIs** where easy (SG, HK, MY, UK, CA, TH, MX); rely on **UN Comtrade** otherwise |
+| **Tier 3 — Long Tail (~190 Economies)** | Smaller downstream import markets | Rest of world | **Multilateral APIs only** (UN Comtrade, WTO, IMF, OECD, World Bank) — zero bespoke national adapters |
+
+---
+
+## 3. Country-by-Country Official APIs for Expansion & Verification
 
 | Country / Region | API / Source | Auth / Cost | Signup / Docs Links | What It's Used For & Verification Role | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -32,18 +51,23 @@
 | **United States** | **BLS Public Data API** | Keyless v1 / Free key v2 | Docs: https://www.bls.gov/developers/home.htm <br> Key signup: https://data.bls.gov/registrationEngine/ | Semiconductor PPI, import/export price indices, electronics employment & wage benchmarks | Recommended (Medium) |
 | **Japan** | **Bank of Japan Time-Series Data Search API** | **Keyless** JSON API (launched Feb 2026) | Portal: https://www.stat-search.boj.or.jp/index_en.html <br> Notice: https://www.boj.or.jp/en/statistics/outline/notice_2026/not260218a.htm <br> Manual: https://www.stat-search.boj.or.jp/info/api_manual_en.pdf | JPY/USD FX, corporate goods price index (CGPI), and TANKAN manufacturing sentiment/CAPEX | Ready (No key needed) |
 | **Taiwan** | **Taiwan Open Data Platform** (`data.gov.tw`) | **Keyless** CSV/JSON (OGDL v1.0) | https://data.gov.tw/ | Taiwan customs trade releases & MOEA industrial/export order statistics (major memory packaging/foundry hub) | Ready (No key needed) |
+| **Singapore** | **SingStat Table Builder Developer API** | **Keyless** JSON (OpenAPI 3.0) | Docs: https://tablebuilder.singstat.gov.sg/view-api/for-developers <br> OpenAPI: https://tablebuilder.singstat.gov.sg/view-api/for-developers/openapi | Major memory fab & regional logistics hub (Micron/WD/Sandisk) — industrial production, trade & price indices | Ready (No key needed) |
+| **Hong Kong** | **C&SD Hong Kong Data API** | **Keyless** JSON (EN/TC/SC) | APIs: https://www.censtatd.gov.hk/en/API.html <br> Guide: https://www.censtatd.gov.hk/en/API_Guide.html <br> Trade IDDS: https://data.gov.hk/en-data/dataset/hk-censtatd-trade-idds-trade | Official HK re-export & distribution verification against EU/US/KR/JP mirror flows | Ready (No key needed) |
 | **EU / Euro Area** | **ECB Data Portal SDMX 2.1 API** | **Keyless** SDMX REST | Overview: https://data.ecb.europa.eu/help/api/overview <br> Guide: https://www.ecb.europa.eu/stats/accessing-our-data/html/index.en.html | Official EUR/USD FX rates for converting Eurostat Comext values and EU macro context | Ready (No key needed) |
 | **Germany** | **Destatis GENESIS-Online API** | Free account token | https://www.destatis.de/EN/Service/OpenData/api-webservice.html | Independent Germany trade, industrial production, and PPI verification against Eurostat `DE` | Recommended (Medium) |
 | **Netherlands** | **CBS StatLine Open Data OData API** | **Keyless** OData | Info: https://www.cbs.nl/en-gb/our-services/open-data/statline-as-open-data <br> Portal: https://opendata.cbs.nl/portal.html?_catalog=CBS&_la=en | Verify Netherlands port/re-export trade hub effects & semiconductor equipment context vs Eurostat `NL` | Ready (No key needed) |
 | **United Kingdom** | **UK HMRC Trade Tariff API** | **Keyless** REST/JSON | Hub: https://hub.trade-tariff.service.gov.uk/ <br> Docs: https://www.api.gov.uk/hmrc/gov-uk-trade-tariff-api/ | Commodity code lookups (`854232` subheadings), duty rates, and import/export control measures | Ready (No key needed) |
 | **Malaysia** | **OpenDOSM Official Open API** | **Keyless** REST/JSON | Portal: https://developer.data.gov.my/ <br> Docs: https://developer.data.gov.my/static-api/opendosm | Malaysia trade & semiconductor/E&E manufacturing indices (major assembly/test/packaging hub) | Ready (No key needed) |
 | **Thailand** | **Bank of Thailand API Portal** | Free account + API key | Portal: https://portal.api.bot.or.th/ <br> Manual: https://portal.api.bot.or.th/manual | THB/USD FX, trade balance, and industrial indices for ASEAN verification | Recommended (Low–Med) |
+| **India** | **MoSPI eSankhyiki & Commerce TRADESTAT** | Portal / Web tables *(note: legacy `api.data.gov.in` host changed in late 2026)* | MoSPI: https://esankhyiki.mospi.gov.in/ <br> TRADESTAT: https://tradestat.commerce.gov.in/ | Emerging electronics assembly/test & server demand cross-checks (pair with UN Comtrade `IND`) | Reference (Low–Med) |
 | **Canada** | **Statistics Canada WDS / SDMX API** | **Keyless** JSON/SDMX | WDS: https://www.statcan.gc.ca/en/developers/wds <br> Hub: https://www.statcan.gc.ca/en/developers | North American trade & macro cross-checks alongside US data | Recommended (Low) |
 | **Mexico** | **INEGI Indicator Bank API** | Free token | https://en.www.inegi.org.mx/servicios/api_indicadores.html | Electronics/server assembly trade & industrial indicators (nearshoring demand signal) | Recommended (Low) |
 
+*(Vietnam: monitor primarily via **UN Comtrade `VNM`** mirror flows — major Samsung/electronics assembly hub — until a stable public official REST API is confirmed.)*
+
 ---
 
-## 3. Global Multilateral APIs (Mirror Checks & Macro Verification)
+## 4. Global Multilateral APIs (Mirror Checks & Macro Verification)
 
 | Scope | API / Source | Auth / Cost | Signup / Docs Links | What It's Used For & Verification Role | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -55,25 +79,46 @@
 
 ---
 
-## 4. Recommended Integration Order
+## 5. Expanded Suggested Next Priority Roadmap
 
-1. **Keyless quick wins (zero signup required):**
-   - **ECB Data Portal SDMX 2.1** (exact EUR/USD monthly rates for Eurostat Comext conversion)
-   - **Bank of Japan Time-Series API** (JPY/USD + CGPI + TANKAN)
-   - **OpenDOSM Malaysia** (key ASEAN semiconductor hub)
-   - **CBS Netherlands OData** (port re-export anomaly checks on Eurostat `NL`)
-   - **Taiwan Open Data (`data.gov.tw`)** (customs/MOEA memory & foundry context)
-2. **Highest-value free-key signups:**
-   - **Korea Customs (`data.go.kr`)** → `DATA_GO_KR_SERVICE_KEY` (fills the last major primary-source gap)
-   - **Bank of Korea ECOS** + **KOSIS** (KR semiconductor inventory & export price indices)
-   - **USITC DataWeb** (independent cross-check on US Census `854232` / HS10 DRAM vs NAND)
-   - **UN Comtrade free subscription key** (faster, reliable multi-year Asia history pulls)
-3. **Long-horizon macro & tariff verification:**
-   - **WTO Timeseries API**, **OECD SDMX**, **IMF SDMX**, **World Bank Data360**, **BEA**, **BLS**, **Destatis**.
+Rather than adding small countries one by one, prioritize work that **directly improves data accuracy, granularity (`DRAM` vs `NAND`), and cycle forecasting**:
+
+### Priority A — Finish Adapters Using Keys You Already Have *(Zero new signups, highest immediate payoff)*
+| Order | Source / Key | What To Build / Finish | Why It Matters | Effort / Impact |
+| :--- | :--- | :--- | :--- | :--- |
+| A1 | `US_CENSUS_API_KEY` | Wire live US Census HS10 pull (`2017-01` → latest) into history panel | Breaks US `854232` down into **DRAM vs Flash** & cross-checks EU/Comtrade mirrors | Medium / **Very High** |
+| A2 | `JAPAN_ESTAT_APP_ID` | Wire Japan e-Stat trade pull (`2017-01` → latest) | Adds primary official JP customs series alongside UN Comtrade `JPN` | Medium / **High** |
+| A3 | `JP_EDINET_API_KEY` + `KR_DART_API_KEY` + `SEC_USER_AGENT` | Expand disclosures pipeline (Kioxia, Samsung, SK hynix, Micron, WD/Sandisk, Hyperscaler CapEx) | Gives **company-level revenue, inventory days & CapEx** that customs data cannot see | Medium / **Very High** |
+
+### Priority B — Keyless Quick Wins *(Zero signup, fast reliability & FX accuracy)*
+| Order | Source | What To Pull | Why It Matters | Effort / Impact |
+| :--- | :--- | :--- | :--- | :--- |
+| B1 | **ECB Data Portal SDMX 2.1** | Monthly official EUR/USD FX series | Replaces static/approx conversion for all **800,747** Eurostat Comext rows | Low / **High** |
+| B2 | **Bank of Japan Time-Series API** | JPY/USD FX, CGPI & TANKAN CAPEX | Normalizes Japan trade values & adds upstream CAPEX sentiment | Low / **Medium–High** |
+| B3 | **SingStat Table Builder API** | SG electronics/semiconductor IIP & trade price indices | Tracks Micron/WD hub output & validates SG trade totals | Low / **Medium–High** |
+| B4 | **Hong Kong C&SD API** | HK re-export & domestic export verification tables | Separates true HK demand from China/Asia re-export transit | Low / **Medium–High** |
+| B5 | **OpenDOSM Malaysia** & **CBS Netherlands** | MY E&E production; NL port trade cross-checks | Detects OSAT & Rotterdam re-export distortions | Low / **Medium** |
+| B6 | **Taiwan Open Data (`data.gov.tw`)** | Taiwan MOEA export orders & customs summaries | Leading signal for foundry/packaging/memory demand | Medium / **High** |
+
+### Priority C — Highest-Value New Free-Key Signups *(5 quick registrations)*
+| Order | Source / Key | What It Unlocks | Why It Matters | Effort / Impact |
+| :--- | :--- | :--- | :--- | :--- |
+| C1 | **Korea Customs (`data.go.kr`)** → `DATA_GO_KR_SERVICE_KEY` | Official KR `HSK10` monthly exports/imports | Last missing **Tier 1 primary customs source** (DRAM/NAND/HBM hub) | Low signup / **Very High** |
+| C2 | **KOSIS Open API** | KR semiconductor production, shipment & **inventory** indices | Best public leading indicator of DRAM/NAND cycle bottoms & peaks | Low signup / **Very High** |
+| C3 | **Bank of Korea ECOS** | KRW/USD FX & semiconductor export price index | Accurate KR trade normalization & pricing trend verification | Low signup / **High** |
+| C4 | **USITC DataWeb API** | Independent US HS10 trade & HTS tariff rates | Second-source audit of US Census values + policy/tariff tracking | Low signup / **High** |
+| C5 | **UN Comtrade Free Subscription Key** | Higher quota for full `2017–2026` Asia history pulls | Replaces slow keyless preview throttling across 8+ Asian reporters | Low signup / **High** |
+
+### Priority D — High-Value Non-Trade Signal *(Beats adding 150 small countries)*
+| Order | Dataset / Dimension | Why It Matters More Than Small-Country Trade |
+| :--- | :--- | :--- |
+| D1 | **Semiconductor Equipment Trade (`HS 8486`)** via Eurostat / US Census / e-Stat / Comtrade | Equipment imports into KR, TW, CN, JP, US, SG **lead future memory wafer capacity by 12–24 months** |
+| D2 | **Mirror-Gap Reconciliation Report** (Exporter FOB vs Importer CIF) | Automatically flags re-export hubs (HK, SG, NL), misclassified flows, and data revisions across Tier 1 hubs |
+| D3 | **WTO / OECD / IMF / World Bank Macro & Tariffs** | Annual structural checks, bound/applied tariffs, TiVA value-added, and GDP deflators for long-horizon context |
 
 ---
 
-## 5. Compliance & Blocked Sources (Unchanged)
+## 6. Compliance & Blocked Sources (Unchanged)
 
 - **`trade_cn_gacc` (China Customs portal):** Remains **blocked** — no official public REST API or bulk CSV download; relies on session/anti-bot controls. Use **UN Comtrade** for China-reported trade data and partner mirror checks (`EU`, `US`, `JP`, `KR`, `TW`, `SG`, `HK`, `MY`).
 - **`qual_x_api_v2` (X / Twitter):** Remains **blocked** (`handles: []`) pending paid official X API v2 access (`X_BEARER_TOKEN`). Do not scrape X.
