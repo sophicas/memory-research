@@ -1,0 +1,289 @@
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+from memory_intel.orchestration.filings import parse_dart, parse_edinet
+from scripts.refresh_disclosures import build_keyed_coverage
+
+
+def _make_edinet_zip(rows: list[list[str]], filename: str = "XBRL_TO_CSV/jpcrp030000-asr-001_E35948.csv") -> bytes:
+    buf = io.BytesIO()
+    content = "\n".join("\t".join(r) for r in rows)
+    with ZipFile(buf, "w") as zf:
+        zf.writestr(filename, content.encode("utf-16"))
+    return buf.getvalue()
+
+
+def _edinet_row(tag: str, context: str, unit: str, value: str) -> list[str]:
+    return [tag, "label", context, "0", "consolidated", "duration", unit, "0", value]
+
+
+def test_parse_dart_extracts_is_cis_and_cf_metrics():
+    payload = {
+        "status": "000",
+        "list": [
+            {
+                "sj_div": "CIS",
+                "account_id": "ifrs-full_Revenue",
+                "currency": "KRW",
+                "thstrm_amount": "333,605,938,000,000",
+                "rcept_no": "20260310002820",
+            },
+            {
+                "sj_div": "IS",
+                "account_id": "dart_OperatingIncomeLoss",
+                "currency": "KRW",
+                "thstrm_amount": "43,601,051,000,000",
+                "rcept_no": "20260310002820",
+            },
+            {
+                "sj_div": "CF",
+                "account_id": "ifrs-full_PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+                "currency": "KRW",
+                "thstrm_amount": "47,522,179,000,000",
+                "rcept_no": "20260310002820",
+            },
+            {
+                "sj_div": "CF",
+                "account_id": "ifrs-full_CashFlowsFromUsedInOperatingActivities",
+                "currency": "KRW",
+                "thstrm_amount": "85,315,148,000,000",
+                "rcept_no": "20260310002820",
+            },
+        ],
+    }
+    rows = parse_dart(payload, "2025", "Samsung Electronics")
+    by_metric = {r["metric"]: r for r in rows}
+
+    assert set(by_metric) == {"Revenue", "Operating income", "Capex", "Operating cash flow"}
+    assert by_metric["Revenue"]["value"] == 333_605_938_000_000
+    assert by_metric["Revenue"]["statement"] == "CIS"
+    assert by_metric["Operating income"]["value"] == 43_601_051_000_000
+    assert by_metric["Operating income"]["statement"] == "IS"
+    assert by_metric["Capex"]["value"] == 47_522_179_000_000
+    assert by_metric["Capex"]["statement"] == "CF"
+    assert by_metric["Capex"]["unit"] == "KRW"
+    assert by_metric["Capex"]["period"] == "2025"
+    assert by_metric["Capex"]["filing"] == "20260310002820"
+    assert "property, plant and equipment" in by_metric["Capex"]["note"].lower()
+    assert by_metric["Operating cash flow"]["value"] == 85_315_148_000_000
+    assert by_metric["Operating cash flow"]["statement"] == "CF"
+
+
+def test_parse_dart_rejects_bad_status_and_skips_malformed_or_wrong_statement():
+    with pytest.raises(ValueError, match="DART returned no accounts"):
+        parse_dart({"status": "013", "list": []}, "2025", "Fixture")
+
+    assert parse_dart({"status": "000"}, "2025", "Fixture") == []
+
+    payload = {
+        "status": "000",
+        "list": [
+            # Wrong statement division (Capex in IS, Revenue in CF)
+            {
+                "sj_div": "IS",
+                "account_id": "ifrs-full_PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+                "currency": "KRW",
+                "thstrm_amount": "100",
+                "rcept_no": "r1",
+            },
+            {
+                "sj_div": "CF",
+                "account_id": "ifrs-full_Revenue",
+                "currency": "KRW",
+                "thstrm_amount": "200",
+                "rcept_no": "r1",
+            },
+            # Malformed amounts / missing required metadata
+            {
+                "sj_div": "CF",
+                "account_id": "ifrs-full_CashFlowsFromUsedInOperatingActivities",
+                "currency": "KRW",
+                "thstrm_amount": "-",
+                "rcept_no": "r1",
+            },
+            {
+                "sj_div": "CF",
+                "account_id": "ifrs-full_CashFlowsFromUsedInOperatingActivities",
+                "currency": "KRW",
+                "thstrm_amount": "not_a_number",
+                "rcept_no": "r1",
+            },
+            {
+                "sj_div": "CF",
+                "account_id": "ifrs-full_CashFlowsFromUsedInOperatingActivities",
+                "currency": "",
+                "thstrm_amount": "500",
+                "rcept_no": "r1",
+            },
+            {
+                "sj_div": "CF",
+                "account_id": "ifrs-full_CashFlowsFromUsedInOperatingActivities",
+                "currency": "KRW",
+                "thstrm_amount": "500",
+                "rcept_no": "",
+            },
+            # Valid Revenue duplicated across IS and CIS (should dedupe to one)
+            {
+                "sj_div": "IS",
+                "account_id": "ifrs-full_Revenue",
+                "currency": "KRW",
+                "thstrm_amount": "1,000",
+                "rcept_no": "r1",
+            },
+            {
+                "sj_div": "CIS",
+                "account_id": "ifrs-full_Revenue",
+                "currency": "KRW",
+                "thstrm_amount": "1,000",
+                "rcept_no": "r1",
+            },
+        ],
+    }
+    rows = parse_dart(payload, "2025", "Fixture")
+    assert len(rows) == 1
+    assert rows[0]["metric"] == "Revenue"
+    assert rows[0]["value"] == 1000
+
+
+def test_parse_edinet_extracts_all_metrics_and_labels_overview_capex():
+    csv_rows = [
+        _edinet_row("jpcrp_cor:EDINETCodeDEI", "FilingDateInstant", "string", "E35948"),
+        _edinet_row("jpcrp_cor:CurrentFiscalYearEndDateDEI", "FilingDateInstant", "string", "2026-03-31"),
+        _edinet_row("jpcrp_cor:RevenueIFRSSummaryOfBusinessResults", "CurrentYearDuration", "JPY", "2337628000000"),
+        _edinet_row("jpcrp_cor:OperatingProfitLossIFRS", "CurrentYearDuration", "JPY", "870369000000"),
+        _edinet_row("jpcrp_cor:ProfitLossAttributableToOwnersOfParentIFRS", "CurrentYearDuration", "JPY", "554490000000"),
+        _edinet_row(
+            "jpcrp_cor:CashFlowsFromUsedInOperatingActivitiesIFRSSummaryOfBusinessResults",
+            "CurrentYearDuration",
+            "JPY",
+            "616540000000",
+        ),
+        _edinet_row(
+            "jpcrp_cor:CapitalExpendituresOverviewOfCapitalExpendituresEtc",
+            "CurrentYearDuration",
+            "JPY",
+            "283700000000",
+        ),
+        # Should be ignored: wrong context / currency / malformed value
+        _edinet_row("jpcrp_cor:OperatingProfitLossIFRS", "Prior1YearDuration", "JPY", "999"),
+        _edinet_row("jpcrp_cor:RevenueIFRS", "CurrentYearDuration", "USD", "888"),
+    ]
+    rows = parse_edinet(_make_edinet_zip(csv_rows), "S100YJ18")
+    by_metric = {r["metric"]: r for r in rows}
+
+    assert set(by_metric) == {
+        "Revenue",
+        "Operating income",
+        "Net income",
+        "Operating cash flow",
+        "Capex (overview)",
+    }
+    assert "Capex" not in by_metric
+    assert by_metric["Revenue"]["value"] == 2_337_628_000_000
+    assert by_metric["Operating income"]["value"] == 870_369_000_000
+    assert by_metric["Net income"]["value"] == 554_490_000_000
+    assert by_metric["Operating cash flow"]["value"] == 616_540_000_000
+    assert by_metric["Capex (overview)"]["value"] == 283_700_000_000
+    assert by_metric["Capex (overview)"]["basis"] == "overview_accrual"
+    assert "not verified as cash-flow" in by_metric["Capex (overview)"]["note"].lower()
+    assert all(r["period"] == "2026-03-31" and r["unit"] == "JPY" and r["filing"] == "S100YJ18" for r in rows)
+
+
+def test_parse_edinet_handles_non_kioxia_missing_end_date_and_malformed_values():
+    other_company = [
+        _edinet_row("jpcrp_cor:EDINETCodeDEI", "FilingDateInstant", "string", "E99999"),
+        _edinet_row("jpcrp_cor:CurrentFiscalYearEndDateDEI", "FilingDateInstant", "string", "2026-03-31"),
+        _edinet_row("jpcrp_cor:RevenueIFRS", "CurrentYearDuration", "JPY", "100"),
+    ]
+    assert parse_edinet(_make_edinet_zip(other_company), "S100XXXX") == []
+
+    no_end_date = [
+        _edinet_row("jpcrp_cor:EDINETCodeDEI", "FilingDateInstant", "string", "E35948"),
+        _edinet_row("jpcrp_cor:RevenueIFRS", "CurrentYearDuration", "JPY", "100"),
+    ]
+    assert parse_edinet(_make_edinet_zip(no_end_date), "S100XXXX") == []
+
+    bad_val_keeps_good = [
+        _edinet_row("jpcrp_cor:EDINETCodeDEI", "FilingDateInstant", "string", "E35948"),
+        _edinet_row("jpcrp_cor:CurrentFiscalYearEndDateDEI", "FilingDateInstant", "string", "2026-03-31"),
+        _edinet_row("jpcrp_cor:RevenueIFRS", "CurrentYearDuration", "JPY", "N/A"),
+        _edinet_row("jpcrp_cor:OperatingProfitLossIFRS", "CurrentYearDuration", "JPY", "42000"),
+    ]
+    rows = parse_edinet(_make_edinet_zip(bad_val_keeps_good), "S100GOOD")
+    assert [(r["metric"], r["value"]) for r in rows] == [("Operating income", 42000)]
+
+    non_jpcrp = [
+        _edinet_row("jpcrp_cor:EDINETCodeDEI", "FilingDateInstant", "string", "E35948"),
+        _edinet_row("jpcrp_cor:CurrentFiscalYearEndDateDEI", "FilingDateInstant", "string", "2026-03-31"),
+        _edinet_row("jpcrp_cor:RevenueIFRS", "CurrentYearDuration", "JPY", "100"),
+    ]
+    assert parse_edinet(_make_edinet_zip(non_jpcrp, filename="other.csv"), "S100XXXX") == []
+
+
+def test_build_keyed_coverage_reports_missing_and_context_backed_statuses(tmp_path: Path):
+    # No keys configured -> all key_required
+    missing = build_keyed_coverage(data_root=tmp_path, env={})
+    assert len(missing) == 4
+    assert all(row["status"] == "key_required" and row["record_count"] == 0 for row in missing)
+    wdc = next(row for row in missing if "Western Digital" in row["company"])
+    assert "FY2023-FY2025 carve-out overlap" in wdc["reason"]
+
+    # Populate context store with Micron, WDC, Sandisk, Samsung (no Kioxia yet)
+    ctx_dir = tmp_path / "context"
+    ctx_dir.mkdir()
+    (ctx_dir / "active.txt").write_text("v20261229_test", encoding="ascii")
+    (ctx_dir / "v20261229_test.json").write_text(
+        json.dumps(
+            {
+                "financials": [
+                    {"company": "Micron", "metric": "Revenue"},
+                    {"company": "Micron", "metric": "Capex"},
+                    {"company": "Western Digital", "metric": "Revenue"},
+                    {"company": "Sandisk", "metric": "Revenue"},
+                    {"company": "Samsung Electronics", "metric": "Capex"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    fake_secret = "SUPER_SECRET_SENTINEL_VALUE"
+    env = {
+        "SEC_USER_AGENT": fake_secret,
+        "KR_DART_API_KEY": fake_secret,
+        "JP_EDINET_API_KEY": fake_secret,
+    }
+    present = build_keyed_coverage(data_root=tmp_path, env=env)
+    assert len(present) == 4
+    serialized = json.dumps(present)
+    assert fake_secret not in serialized
+
+    by_company = {row["company"]: row for row in present}
+    assert by_company["Micron Technology"]["status"] == "in_context_store"
+    assert by_company["Micron Technology"]["record_count"] == 2
+    assert "data/context/v20261229_test.json" in by_company["Micron Technology"]["reason"]
+
+    assert by_company["Western Digital / Sandisk"]["status"] == "in_context_store"
+    assert by_company["Western Digital / Sandisk"]["record_count"] == 2
+    assert "FY2023-FY2025 carve-out overlap" in by_company["Western Digital / Sandisk"]["reason"]
+
+    assert by_company["Samsung Electronics"]["status"] == "in_context_store"
+    assert by_company["Samsung Electronics"]["record_count"] == 1
+
+    assert by_company["Kioxia Holdings"]["status"] == "configured_pending_context"
+    assert by_company["Kioxia Holdings"]["record_count"] == 0
+
+
+def test_build_keyed_coverage_ignores_traversal_active_txt(tmp_path: Path):
+    ctx_dir = tmp_path / "context"
+    ctx_dir.mkdir()
+    (ctx_dir / "active.txt").write_text("../secret", encoding="ascii")
+    rows = build_keyed_coverage(data_root=tmp_path, env={"KR_DART_API_KEY": "present"})
+    samsung = next(r for r in rows if r["company"] == "Samsung Electronics")
+    assert samsung["status"] == "configured_pending_context"
+    assert samsung["record_count"] == 0

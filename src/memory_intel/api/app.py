@@ -6,9 +6,37 @@ import json
 import re
 import threading
 import uuid
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from pathlib import Path
 from typing import Any
+
+
+class _BoundedLRUCache:
+    """Thread-safe bounded LRU cache backed by OrderedDict."""
+
+    def __init__(self, maxsize: int = 64) -> None:
+        self._maxsize = maxsize
+        self._data: OrderedDict[Any, Any] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key: Any) -> Any | None:
+        with self._lock:
+            if key not in self._data:
+                return None
+            self._data.move_to_end(key)
+            return self._data[key]
+
+    def __setitem__(self, key: Any, value: Any) -> None:
+        with self._lock:
+            if key in self._data:
+                self._data.move_to_end(key)
+            self._data[key] = value
+            while len(self._data) > self._maxsize:
+                self._data.popitem(last=False)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._data)
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -997,16 +1025,40 @@ def create_app(
             elif flow == "import":
                 p_entry["import_usd"] += val
             p_entry["obs_count"] += 1
+        _PRODUCT_SCOPES = {
+            "854232": "core_memory",
+            "852351": "adjacent_storage",
+            "847330": "broad_proxy",
+        }
         prod_grand_total = sum(p["total_usd"] for p in prod_agg.values()) or 1.0
+        core_memory_usd = sum(p["total_usd"] for k, p in prod_agg.items() if _PRODUCT_SCOPES.get(k) == "core_memory")
+        adjacent_storage_usd = sum(p["total_usd"] for k, p in prod_agg.items() if _PRODUCT_SCOPES.get(k) == "adjacent_storage")
+        broad_proxy_usd = sum(p["total_usd"] for k, p in prod_agg.items() if _PRODUCT_SCOPES.get(k) == "broad_proxy")
+        selected_basket_usd = sum(p["total_usd"] for p in prod_agg.values())
+        share_denom_label = "selected_hs6_basket" if len(prod_agg) > 1 else "single_hs6"
+        product_scope_summary = {
+            "core_memory_usd": round(core_memory_usd, 2),
+            "adjacent_storage_usd": round(adjacent_storage_usd, 2),
+            "broad_proxy_usd": round(broad_proxy_usd, 2),
+            "core_plus_storage_usd": round(core_memory_usd + adjacent_storage_usd, 2),
+            "selected_basket_usd": round(selected_basket_usd, 2),
+            "mixes_broad_proxy": bool(broad_proxy_usd > 0 and (core_memory_usd > 0 or adjacent_storage_usd > 0)),
+            "mixes_adjacent_storage": bool(adjacent_storage_usd > 0 and core_memory_usd > 0),
+            "share_denominator": share_denom_label,
+        }
         product_breakdown = [
             {
                 "hs6": p["hs6"],
                 "label": p["label"],
+                "product_scope": _PRODUCT_SCOPES.get(p["hs6"], "other"),
+                "is_core_memory": p["hs6"] == "854232",
                 "export_usd": round(p["export_usd"], 2),
                 "import_usd": round(p["import_usd"], 2),
                 "total_usd": round(p["total_usd"], 2),
                 "obs_count": p["obs_count"],
                 "share_pct": round(100.0 * p["total_usd"] / prod_grand_total, 1),
+                "basket_share_pct": round(100.0 * p["total_usd"] / prod_grand_total, 1),
+                "share_denominator": share_denom_label,
             }
             for p in sorted(prod_agg.values(), key=lambda x: x["total_usd"], reverse=True)
         ]
@@ -1072,6 +1124,7 @@ def create_app(
             "all_corridors": top_corridors,
             **globe_payload(snapshot_leaders(snapshot_flows, all_pairs=True)),
             "product_breakdown": product_breakdown,
+            "product_scope_summary": product_scope_summary,
             "country_map_values": sorted(
                 country_map.values(), key=lambda x: x["total_usd"], reverse=True
             ),
@@ -1213,7 +1266,7 @@ def create_app(
             "frontend_readiness": bundle_check,
         }
 
-    _overview_cache: dict[tuple[str | None, str, str], dict[str, Any]] = {}
+    _overview_cache = _BoundedLRUCache(maxsize=64)
 
     @app.get("/api/overview")
     def api_overview(
@@ -1262,8 +1315,6 @@ def create_app(
             mass[key][1] += float(r["quantity_1"]) * (100 if unit == "100kg" else 1)
         result["mass_values"] = [dict(hs6=code, flow=flow, period=period_k, usd_per_kg=round(usd/kg, 2))
             for (code, flow, period_k), (usd, kg) in sorted(mass.items()) if kg > 0]
-        if len(_overview_cache) > 32:
-            _overview_cache.clear()
         _overview_cache[cache_key] = result
         return result
 
@@ -1279,7 +1330,7 @@ def create_app(
             raise ValueError("Research previews are unavailable on Cloud Run")
         preview_rows, preview_months = read_preview(resolved_data, local_preview)
     history_panel = HistoryPanel(preview_rows)
-    _overview_history_cache: dict[tuple[str, ...], dict[str, Any]] = {}
+    _overview_history_cache = _BoundedLRUCache(maxsize=64)
 
     @app.get("/api/overview/history")
     def api_overview_history(
@@ -1412,35 +1463,41 @@ def create_app(
                     "cn8_vintage": cn8_vintage or None,
                 }
 
-            trend_rows = con.execute(
+            # Materialize the filtered slice once per cache miss so all
+            # downstream aggregations avoid re-evaluating where_sql on panel.
+            con.execute(
                 f"""
-                SELECT month, flow, SUM(usd) AS total_usd
+                CREATE TEMP TABLE filtered_panel AS
+                SELECT month, reporter, partner, hs6, flow, usd, kg
                 FROM panel
                 WHERE {where_sql}
-                GROUP BY month, flow
-                ORDER BY month
                 """,
                 [*params],
+            )
+
+            trend_rows = con.execute(
+                """
+                SELECT month, flow, SUM(usd) AS total_usd
+                FROM filtered_panel
+                GROUP BY month, flow
+                ORDER BY month
+                """
             ).fetchall()
 
             rep_rows = con.execute(
-                f"""
+                """
                 SELECT reporter, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt
-                FROM panel
-                WHERE {where_sql}
+                FROM filtered_panel
                 GROUP BY reporter, flow
-                """,
-                [*params],
+                """
             ).fetchall()
 
             part_rows = con.execute(
-                f"""
+                """
                 SELECT partner, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt
-                FROM panel
-                WHERE {where_sql}
+                FROM filtered_panel
                 GROUP BY partner, flow
-                """,
-                [*params],
+                """
             ).fetchall()
 
             # Always rank physical directions from the deduplicated panel.
@@ -1463,42 +1520,31 @@ def create_app(
             corr_rows = con.execute(
                 f"""
                 SELECT reporter, partner, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt, {coverage_sql} AS coverage
-                FROM panel
-                WHERE {where_sql}
+                FROM filtered_panel
                 GROUP BY reporter, partner, flow
                 ORDER BY total_usd DESC, reporter, partner, flow
-                """,
-                [*params],
+                """
             ).fetchall()
 
             prod_rows = con.execute(
-                f"""
+                """
                 SELECT hs6, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt
-                FROM panel
-                WHERE {where_sql}
+                FROM filtered_panel
                 GROUP BY hs6, flow
-                """,
-                [*params],
+                """
             ).fetchall()
 
             mass_rows = con.execute(
-                f"""
+                """
                 SELECT hs6, flow, month, SUM(usd) AS total_usd, SUM(kg) AS total_kg
-                FROM panel
-                WHERE {where_sql} AND kg IS NOT NULL AND kg > 0
+                FROM filtered_panel
+                WHERE kg IS NOT NULL AND kg > 0
                 GROUP BY hs6, flow, month
                 ORDER BY month
-                """,
-                [*params],
+                """
             ).fetchall()
 
-            total_obs = int(
-                con.execute(
-                    f"SELECT COUNT(*) FROM panel WHERE {where_sql}",
-                    [*params],
-                ).fetchone()[0]
-                or 0
-            )
+            total_obs = sum(int(cnt or 0) for _, _, _, cnt in prod_rows)
         finally:
             con.close()
 
@@ -1597,14 +1643,38 @@ def create_app(
                 pe["import_usd"] += v
             pe["total_usd"] += v
             pe["obs_count"] += int(cnt or 0)
+        _PRODUCT_SCOPES = {
+            "854232": "core_memory",
+            "852351": "adjacent_storage",
+            "847330": "broad_proxy",
+        }
         prod_grand = sum(x["total_usd"] for x in prod_agg.values()) or 1.0
+        core_memory_usd = sum(p["total_usd"] for k, p in prod_agg.items() if _PRODUCT_SCOPES.get(k) == "core_memory")
+        adjacent_storage_usd = sum(p["total_usd"] for k, p in prod_agg.items() if _PRODUCT_SCOPES.get(k) == "adjacent_storage")
+        broad_proxy_usd = sum(p["total_usd"] for k, p in prod_agg.items() if _PRODUCT_SCOPES.get(k) == "broad_proxy")
+        selected_basket_usd = sum(p["total_usd"] for p in prod_agg.values())
+        share_denom_label = "selected_hs6_basket" if len(prod_agg) > 1 else "single_hs6"
+        product_scope_summary = {
+            "core_memory_usd": round(core_memory_usd, 2),
+            "adjacent_storage_usd": round(adjacent_storage_usd, 2),
+            "broad_proxy_usd": round(broad_proxy_usd, 2),
+            "core_plus_storage_usd": round(core_memory_usd + adjacent_storage_usd, 2),
+            "selected_basket_usd": round(selected_basket_usd, 2),
+            "mixes_broad_proxy": bool(broad_proxy_usd > 0 and (core_memory_usd > 0 or adjacent_storage_usd > 0)),
+            "mixes_adjacent_storage": bool(adjacent_storage_usd > 0 and core_memory_usd > 0),
+            "share_denominator": share_denom_label,
+        }
         product_breakdown = [
             {
                 **p,
+                "product_scope": _PRODUCT_SCOPES.get(p["hs6"], "other"),
+                "is_core_memory": p["hs6"] == "854232",
                 "export_usd": round(p["export_usd"], 2),
                 "import_usd": round(p["import_usd"], 2),
                 "total_usd": round(p["total_usd"], 2),
                 "share_pct": round(100.0 * p["total_usd"] / prod_grand, 1),
+                "basket_share_pct": round(100.0 * p["total_usd"] / prod_grand, 1),
+                "share_denominator": share_denom_label,
             }
             for p in sorted(prod_agg.values(), key=lambda x: x["total_usd"], reverse=True)
         ]
@@ -1700,6 +1770,7 @@ def create_app(
             "comparable_trend": comparison,
             **({} if leaders_only else {"all_corridors": corridors}),
             "product_breakdown": product_breakdown,
+            "product_scope_summary": product_scope_summary,
             "cn8_breakdown": cn8_breakdown,
             "cn8_checks": cn8_checks,
             "mass_values": mass_values,
@@ -1712,13 +1783,11 @@ def create_app(
             "deferred_modules": [],
         }
 
-        if len(_overview_history_cache) > 32:
-            _overview_history_cache.clear()
         _overview_history_cache[cache_key] = result
         return result
 
-    _trade_history_facets_cache: dict[tuple[str, str], dict[str, list[str]]] = {}
-    _trade_history_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
+    _trade_history_facets_cache = _BoundedLRUCache(maxsize=64)
+    _trade_history_cache = _BoundedLRUCache(maxsize=64)
 
     @app.get("/api/trade/history")
     def api_trade_history(
@@ -2063,8 +2132,6 @@ def create_app(
                 },
             },
         }
-        if len(_trade_history_cache) > 64:
-            _trade_history_cache.clear()
         _trade_history_cache[cache_key] = result
         return result
 

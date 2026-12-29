@@ -7,13 +7,28 @@ backups, credentials, and local tooling are rejected or excluded.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
+import stat
 from pathlib import Path
 
 EXCLUDED_ROOTS = {".git", ".venv", "venv", "node_modules", ".pytest_cache", ".agents", ".codex", "data", "backups"}
 ALLOWED_DATA = {"snapshots", "history", "context", "policy", "disclosures"}
 PROCFILE = "web: python3 -m uvicorn memory_intel.api.app:app --app-dir src --host 0.0.0.0 --port 8080\n"
 GCLOUDIGNORE = """.git/\n.env*\n.venv/\nvenv/\nnode_modules/\nbackups/\nraw/\n*.pyc\n"""
+
+
+def _normalize_permissions(root: Path) -> None:
+    """Ensure copied data directories are 0755 and files are 0644 for non-root Cloud Run users."""
+    dir_mode = stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH  # 0755
+    file_mode = stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH  # 0644
+    os.chmod(root, dir_mode)
+    for current, dirs, files in os.walk(root):
+        base = Path(current)
+        for dirname in dirs:
+            os.chmod(base / dirname, dir_mode)
+        for filename in files:
+            os.chmod(base / filename, file_mode)
 
 
 def prepare_bundle(source: Path, output: Path) -> Path:
@@ -43,9 +58,19 @@ def prepare_bundle(source: Path, output: Path) -> Path:
         src = data / name
         if src.is_dir():
             shutil.copytree(src, bundle_data / name)
+    _normalize_permissions(bundle_data)
     (output / "Procfile").write_text(PROCFILE, encoding="utf-8")
     (output / ".gcloudignore").write_text(GCLOUDIGNORE, encoding="utf-8")
-    forbidden = [p for p in output.rglob("*") if p.is_file() and ("raw" in p.parts or "backups" in p.parts or p.name.startswith(".env"))]
+    forbidden = [
+        p
+        for p in output.rglob("*")
+        if p.is_file()
+        and (
+            p.name.startswith(".env")
+            or (rel := p.relative_to(output).parts)[0] == "backups"
+            or (rel[0] == "data" and ("raw" in rel or "backups" in rel or "asia" in rel))
+        )
+    ]
     if forbidden:
         raise RuntimeError("Forbidden files in bundle: " + ", ".join(map(str, forbidden)))
     return output

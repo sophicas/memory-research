@@ -168,6 +168,81 @@ def fetch_skhynix(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[
     return deduped, {"company": "SK hynix", "company_id": "KR:00164779", "source": "SK hynix newsroom", "status": "reported" if deduped else "unavailable", "reason": "Official issuer newsroom HTTP 200; records parsed from reported KRW tables" if deduped else "No parseable reported table", "record_count": len(deduped)}
 
 
+def _load_context_financials(data_root: Path | None) -> tuple[str | None, list[dict]]:
+    if data_root is None:
+        return None, []
+    context_dir = Path(data_root) / "context"
+    active_file = context_dir / "active.txt"
+    if not active_file.exists():
+        return None, []
+    try:
+        vintage = active_file.read_text(encoding="ascii").strip()
+        if not vintage or "/" in vintage or "\\" in vintage or ".." in vintage:
+            return None, []
+        payload = json.loads((context_dir / f"{vintage}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None, []
+    financials = payload.get("financials")
+    if not isinstance(financials, list):
+        return vintage, []
+    return vintage, [row for row in financials if isinstance(row, dict)]
+
+
+def build_keyed_coverage(data_root: Path | None = None, env: dict[str, str] | None = None) -> list[dict]:
+    """Return coverage status rows for credential-gated issuer sources.
+
+    Never reads or embeds credential values in returned metadata.
+    """
+    env_map = os.environ if env is None else env
+    vintage, ctx_rows = _load_context_financials(data_root)
+    ctx_ref = f"data/context/{vintage}.json" if vintage else "data/context/"
+
+    def _entry(company: str, company_id: str, source: str, env_key: str,
+               companies: set[str], extra_note: str = "") -> dict:
+        suffix = f"; {extra_note}" if extra_note else ""
+        if not env_map.get(env_key):
+            return {
+                "company": company,
+                "company_id": company_id,
+                "source": source,
+                "status": "key_required",
+                "reason": f"{env_key} is not configured{suffix}",
+                "record_count": 0,
+            }
+        count = sum(1 for row in ctx_rows if row.get("company") in companies)
+        if count > 0:
+            return {
+                "company": company,
+                "company_id": company_id,
+                "source": source,
+                "status": "in_context_store",
+                "reason": f"{env_key} configured; {count} record(s) stored in {ctx_ref}{suffix}",
+                "record_count": count,
+            }
+        return {
+            "company": company,
+            "company_id": company_id,
+            "source": source,
+            "status": "configured_pending_context",
+            "reason": f"{env_key} configured; no records found in {ctx_ref} (run refresh_context){suffix}",
+            "record_count": 0,
+        }
+
+    return [
+        _entry("Micron Technology", "US:0723125", "SEC EDGAR", "SEC_USER_AGENT", {"Micron"}),
+        _entry(
+            "Western Digital / Sandisk",
+            "US:0106040/2023554",
+            "SEC EDGAR",
+            "SEC_USER_AGENT",
+            {"Western Digital", "Sandisk"},
+            "WDC/Sandisk separate post-2025 spin-off; do not sum FY2023-FY2025 carve-out overlap",
+        ),
+        _entry("Samsung Electronics", "KR:00126380", "Open DART", "KR_DART_API_KEY", {"Samsung Electronics"}),
+        _entry("Kioxia Holdings", "JP:E35948", "EDINET", "JP_EDINET_API_KEY", {"Kioxia"}),
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path("data"))
@@ -183,12 +258,7 @@ def main() -> int:
         sk_records, sk_coverage = fetch_skhynix(client, raw_dir, retrieved)
         records.extend(sk_records)
         coverage.append(sk_coverage)
-    if not os.getenv("SEC_USER_AGENT"):
-        coverage += [{"company": "Micron Technology", "company_id": "US:0723125", "source": "SEC EDGAR", "status": "key_required", "reason": "SEC_USER_AGENT is not configured", "record_count": 0}, {"company": "Western Digital / Sandisk", "company_id": "US:0106040/2023554", "source": "SEC EDGAR", "status": "key_required", "reason": "SEC_USER_AGENT is not configured; flash was separated in 2025", "record_count": 0}]
-    if not os.getenv("KR_DART_API_KEY"):
-        coverage += [{"company": "Samsung Electronics", "company_id": "KR:00126380", "source": "Open DART", "status": "key_required", "reason": "KR_DART_API_KEY is not configured", "record_count": 0}]
-    if not os.getenv("JP_EDINET_API_KEY"):
-        coverage.append({"company": "Kioxia Holdings", "company_id": "JP:E35948", "source": "EDINET", "status": "key_required", "reason": "JP_EDINET_API_KEY/document id is not configured", "record_count": 0})
+    coverage.extend(build_keyed_coverage(data_root=args.root))
     manifest = {"schema_version": SCHEMA_VERSION, "vintage": vintage, "data_label": "REAL_PARTIAL" if records else "UNAVAILABLE", "records": records, "coverage": coverage}
     tmp = out_dir / f"active.{os.getpid()}.tmp"
     tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")

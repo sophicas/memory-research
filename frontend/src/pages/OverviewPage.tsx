@@ -72,7 +72,10 @@ export function OverviewPage() {
         }
       })
       .catch(err => {
-        if (current) setError(err instanceof Error ? err.message : tr("Failed to load overview", "总览数据加载失败"));
+        if (current) {
+          setLoadingScope(false);
+          setError(err instanceof Error ? err.message : tr("Failed to load overview", "总览数据加载失败"));
+        }
       });
     return () => { current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -261,6 +264,12 @@ export function OverviewPage() {
                 </button>
               ))}
             </div>
+            <span
+              data-overview-date-range
+              className="inline-flex items-center rounded-sm border border-[#dde2e8] bg-[#f8fafc] px-2.5 py-1 text-[11px] font-medium tabular-nums text-[#334e68]"
+            >
+              {dateLabel || tr("All periods", "全部月份")}
+            </span>
           </div>
           <form className="flex flex-wrap items-center gap-1.5" key={[timeframe,begin,end].join("/")}
             onSubmit={event => {

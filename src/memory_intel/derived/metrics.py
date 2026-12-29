@@ -134,7 +134,7 @@ def resolve_disjoint_rows(
     for row in eligible:
         key = scope(row)
         preferred[key] = min(preferred.get(key, 2), level(row))
-    selected = []
+    selected: list[Mapping[str, Any]] = []
     for row in eligible:
         if member_view and comext_reporter(row) in aggregates:
             exclusions.append({"observation_id": str(row.get("observation_id") or ""),
@@ -147,7 +147,47 @@ def resolve_disjoint_rows(
             })
         else:
             selected.append(row)
-    return selected, exclusions
+
+    # Deduplicate overlapping HS parent/child codes (e.g., HS6 parent alongside
+    # HS8/HS10 children in trade_sg_singstat) per reporting/partner/regime/HS6 scope.
+    # Prefer the finest disjoint child codes and preserve native product codes.
+    def hs_scope(row: Mapping[str, Any]) -> tuple[str, ...]:
+        code = str(row.get("product_code_native") or "").strip()
+        hs6 = code[:6] if len(code) >= 6 else code
+        return (
+            str(row.get("source_id") or ""),
+            str(row.get("reporter_code_native") or ""),
+            str(row.get("reporter_entity_id") or ""),
+            str(row.get("partner_code_native") or ""),
+            str(row.get("partner_entity_id") or ""),
+            str(row.get("period_key") or ""),
+            str(row.get("frequency") or ""),
+            str(row.get("flow_code") or "").strip().lower(),
+            str(row.get("customs_regime") or "unspecified").strip().lower(),
+            str(row.get("re_export_indicator") or "unspecified").strip().lower(),
+            str(row.get("classification_revision") or ""),
+            hs6,
+        )
+
+    codes_by_hs_scope: dict[tuple[str, ...], set[str]] = defaultdict(set)
+    for row in selected:
+        code = str(row.get("product_code_native") or "").strip()
+        if code:
+            codes_by_hs_scope[hs_scope(row)].add(code)
+
+    deduped: list[Mapping[str, Any]] = []
+    for row in selected:
+        code = str(row.get("product_code_native") or "").strip()
+        if code:
+            scope_codes = codes_by_hs_scope[hs_scope(row)]
+            if any(len(other) > len(code) and other.startswith(code) for other in scope_codes):
+                exclusions.append({
+                    "observation_id": str(row.get("observation_id") or ""),
+                    "reason": "hs_parent_overlaps_disjoint_children",
+                })
+                continue
+        deduped.append(row)
+    return deduped, exclusions
 
 
 def compute_coverage_counts(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

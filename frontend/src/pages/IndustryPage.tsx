@@ -343,7 +343,12 @@ export function IndustryPage() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  FRED · {s.code} · {s.retrieved}
+                  {s.source === "macro_world_bank" || s.code.startsWith("WB_")
+                    ? "World Bank"
+                    : s.source === "macro_fred"
+                    ? "FRED"
+                    : s.source}{" "}
+                  · {s.code} · {s.retrieved.slice(0, 10)}
                 </a>
                 <span className="text-[10px] text-[#64748b] italic">
                   {tr("Note: y-axis does not start at zero.", "注：纵轴不从零开始。")}

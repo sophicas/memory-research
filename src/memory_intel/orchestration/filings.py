@@ -9,14 +9,83 @@ from zipfile import BadZipFile, ZipFile
 import httpx
 
 
+DART_STATEMENT_LABELS = {
+    ("IS", "ifrs-full_Revenue"): "Revenue",
+    ("CIS", "ifrs-full_Revenue"): "Revenue",
+    ("IS", "dart_OperatingIncomeLoss"): "Operating income",
+    ("CIS", "dart_OperatingIncomeLoss"): "Operating income",
+    ("CF", "ifrs-full_PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"): "Capex",
+    ("CF", "ifrs-full_CashFlowsFromUsedInOperatingActivities"): "Operating cash flow",
+}
+
+EDINET_REVENUE_TAGS = {
+    "RevenueIFRS",
+    "Revenue",
+    "NetSales",
+    "RevenueIFRSSummaryOfBusinessResults",
+}
+
+EDINET_METRIC_TAGS = {
+    "OperatingProfitLossIFRS": ("Operating income", "annual", None),
+    "CashFlowsFromUsedInOperatingActivitiesIFRSSummaryOfBusinessResults": ("Operating cash flow", "annual", None),
+    "ProfitLossAttributableToOwnersOfParentIFRS": ("Net income", "annual", None),
+    "CapitalExpendituresOverviewOfCapitalExpendituresEtc": (
+        "Capex (overview)",
+        "overview_accrual",
+        "Overview/accrual capital expenditures disclosure; not verified as cash-flow PP&E purchases",
+    ),
+}
+
+
+def _parse_int_amount(raw):
+    if raw is None:
+        return None
+    text = str(raw).strip().replace(",", "")
+    if not text or text in {"-", "--", "N/A", "n/a"}:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
 def parse_dart(payload, year, company):
     if payload.get("status") != "000":
         raise ValueError("DART returned no accounts")
-    labels = {"ifrs-full_Revenue": "Revenue", "dart_OperatingIncomeLoss": "Operating income"}
-    return [dict(company=company, metric=labels[r["account_id"]], period=year,
-                 unit=r["currency"], value=int(r["thstrm_amount"].replace(",", "")), filing=r["rcept_no"])
-            for r in payload["list"] if r.get("account_id") in labels and r.get("sj_div") in {"IS", "CIS"}
-            and r.get("thstrm_amount") and r.get("currency")]
+    rows = payload.get("list")
+    if not isinstance(rows, list):
+        return []
+    result = []
+    seen = set()
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        sj_div = r.get("sj_div")
+        account_id = r.get("account_id")
+        metric = DART_STATEMENT_LABELS.get((sj_div, account_id))
+        if not metric or not r.get("currency") or not r.get("rcept_no"):
+            continue
+        value = _parse_int_amount(r.get("thstrm_amount"))
+        if value is None:
+            continue
+        dedup_key = (metric, year, r["currency"])
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+        entry = dict(
+            company=company,
+            metric=metric,
+            period=year,
+            unit=r["currency"],
+            value=value,
+            filing=r["rcept_no"],
+            basis="annual",
+            statement=sj_div,
+        )
+        if metric == "Capex":
+            entry["note"] = "Cash purchases of property, plant and equipment (investing activities)"
+        result.append(entry)
+    return result
 
 
 def parse_edinet(payload, document):
@@ -29,18 +98,42 @@ def parse_edinet(payload, document):
                 raise ValueError("Oversize EDINET CSV")
             rows = list(csv.reader(io.StringIO(archive.read(entry).decode("utf-16")), delimiter="\t"))
             facts = {(r[0].split(":")[-1], r[2]): r[-1] for r in rows if len(r) >= 9}
-            if not any(k[0] == "EDINETCodeDEI" and val == "E35948" for k,val in facts.items()):
+            if not any(k[0] == "EDINETCodeDEI" and val == "E35948" for k, val in facts.items()):
                 continue
-            end = next((v for k,v in facts.items() if k[0] == "CurrentFiscalYearEndDateDEI"), None)
+            end = next((v for k, v in facts.items() if k[0] == "CurrentFiscalYearEndDateDEI"), None)
             if not end:
                 continue
+            seen = set()
             for r in rows:
                 if len(r) < 9 or r[2] != "CurrentYearDuration" or "JPY" not in r:
                     continue
-                if r[0].split(":")[-1] in {"RevenueIFRS", "Revenue", "NetSales", "RevenueIFRSSummaryOfBusinessResults"}:
-                    result.append(dict(company="Kioxia", metric="Revenue", period=end, unit="JPY",
-                                       value=int(r[-1]), filing=document))
-                    return result
+                tag = r[0].split(":")[-1]
+                if tag in EDINET_REVENUE_TAGS:
+                    metric, basis, note = "Revenue", "annual", None
+                elif tag in EDINET_METRIC_TAGS:
+                    metric, basis, note = EDINET_METRIC_TAGS[tag]
+                else:
+                    continue
+                if metric in seen:
+                    continue
+                value = _parse_int_amount(r[-1])
+                if value is None:
+                    continue
+                seen.add(metric)
+                item = dict(
+                    company="Kioxia",
+                    metric=metric,
+                    period=end,
+                    unit="JPY",
+                    value=value,
+                    filing=document,
+                    basis=basis,
+                )
+                if note:
+                    item["note"] = note
+                result.append(item)
+            if result:
+                return result
     return result
 
 

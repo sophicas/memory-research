@@ -270,6 +270,7 @@ export function Globe3D({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const baseLayerRef = useRef<HTMLCanvasElement | null>(null);
   const dirtyBaseRef = useRef(true);
+  const requestRenderRef = useRef<() => void>(() => {});
   const gradCacheRef = useRef<{
     cx: number;
     cy: number;
@@ -296,6 +297,7 @@ export function Globe3D({
     routeRef.current=null;
     setRouteHover(null);
     dirtyBaseRef.current=true;
+    requestRenderRef.current();
   };
   useEffect(() => { clearRoute(); setRouteSelected(null); }, [flows, showFlowLines, resetToken, zoomSignal, expanded, inspectLines]);
   const hoverRef = useRef<{ code: string; name: string; x: number; y: number } | null>(null);
@@ -394,6 +396,7 @@ export function Globe3D({
   // Mark base layer dirty when any visual dependency changes
   useEffect(() => {
     dirtyBaseRef.current = true;
+    requestRenderRef.current();
   }, [featureCache, arcCache, fillByCode, selectedKey, showFlowLines, chinese]);
 
   // Smoothly reset camera on Reset View trigger
@@ -402,6 +405,7 @@ export function Globe3D({
     targetRotRef.current = [...DEFAULT_ROT];
     targetZoomRef.current = 1.0;
     velRef.current = [0, 0];
+    requestRenderRef.current();
   }, [resetToken]);
 
   // Smoothly apply explicit Zoom In / Zoom Out button signals
@@ -409,6 +413,7 @@ export function Globe3D({
     if (!zoomSignal || zoomSignal.seq === 0) return;
     const baseZoom = targetZoomRef.current ?? zoomRef.current;
     targetZoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, baseZoom * zoomSignal.factor));
+    requestRenderRef.current();
   }, [zoomSignal]);
 
   // Smoothly focus camera on selected country when user clicks it
@@ -418,6 +423,7 @@ export function Globe3D({
     if (hit) {
       targetRotRef.current = [-hit.centroid[0], Math.max(-60, Math.min(60, hit.centroid[1]))];
       velRef.current = [0, 0];
+      requestRenderRef.current();
     }
   }, [selectedCode, features]);
 
@@ -747,6 +753,16 @@ export function Globe3D({
       if (canvas.dataset.visiblePins !== pins) canvas.dataset.visiblePins = pins;
     };
 
+    let isVisible = false;
+    let lastFrameTs = 0;
+    let lastOverlayTs = 0;
+    let arrowPhase = 0;
+    const scheduleNext = () => {
+      if (!rafId && isVisible) {
+        lastFrameTs = 0;
+        rafId = requestAnimationFrame(draw);
+      }
+    };
     const syncSize = () => {
       const rect = wrapper.getBoundingClientRect();
       const width = Math.max(1, rect.width);
@@ -759,15 +775,13 @@ export function Globe3D({
         canvas.width = Math.round(width * dpr);
         canvas.height = Math.round(height * dpr);
         dirtyBaseRef.current = true;
+        scheduleNext();
       }
     };
     syncSize();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncSize) : null;
     ro?.observe(wrapper);
 
-    let lastFrameTs = 0;
-    let lastOverlayTs = 0;
-    let arrowPhase = 0;
     const reducedMotionMq =
       typeof window !== "undefined" && window.matchMedia
         ? window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -776,6 +790,7 @@ export function Globe3D({
     const onMqChange = (ev: MediaQueryListEvent) => {
       prefersReduced = ev.matches;
       dirtyBaseRef.current = true;
+      scheduleNext();
     };
     reducedMotionMq?.addEventListener?.("change", onMqChange);
 
@@ -808,10 +823,10 @@ export function Globe3D({
     };
 
     const draw = (ts: number) => {
+      rafId = 0;
       if (typeof document !== "undefined" && document.hidden) {
         lastFrameTs = ts;
         lastOverlayTs = ts;
-        rafId = requestAnimationFrame(draw);
         return;
       }
 
@@ -888,12 +903,33 @@ export function Globe3D({
         drawMovingArrowsOverlay(dpr, arrowPhase);
       }
 
-      rafId = requestAnimationFrame(draw);
+      const stillMoving =
+        dragRef.current.active ||
+        targetZoomRef.current !== null ||
+        targetRotRef.current !== null ||
+        Math.abs(velRef.current[0]) > 0.01 ||
+        Math.abs(velRef.current[1]) > 0.01;
+      if (isVisible && (animatingArrows || stillMoving || dirtyBaseRef.current)) {
+        rafId = requestAnimationFrame(draw);
+      }
     };
 
+    requestRenderRef.current = () => {
+      dirtyBaseRef.current = true;
+      scheduleNext();
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden) scheduleNext();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+
     const visibility = new IntersectionObserver(([entry]) => {
+      isVisible = entry.isIntersecting;
       cancelAnimationFrame(rafId);
-      if (entry.isIntersecting) {
+      rafId = 0;
+      if (isVisible) {
         lastFrameTs = 0;
         dirtyBaseRef.current = true;
         rafId = requestAnimationFrame(draw);
@@ -901,10 +937,16 @@ export function Globe3D({
     });
     visibility.observe(wrapper);
     return () => {
+      isVisible = false;
+      requestRenderRef.current = () => {};
       visibility.disconnect();
       cancelAnimationFrame(rafId);
+      rafId = 0;
       ro?.disconnect();
       reducedMotionMq?.removeEventListener?.("change", onMqChange);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [featureCache, arcCache, fillByCode, selectedKey, showFlowLines, chinese]);
@@ -913,12 +955,12 @@ export function Globe3D({
     clearRoute();
     hoverRef.current=null;
     setTooltip(null);
-    dirtyBaseRef.current=true;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { active: true, moved: false, x: e.clientX, y: e.clientY };
     targetRotRef.current = null;
     targetZoomRef.current = null;
     velRef.current = [0, 0];
+    requestRenderRef.current();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -936,7 +978,7 @@ export function Globe3D({
       velRef.current = [dx * sensitivity * 0.65, dy * sensitivity * 0.65];
       dragRef.current.x = e.clientX;
       dragRef.current.y = e.clientY;
-      dirtyBaseRef.current = true;
+      requestRenderRef.current();
       return;
     }
 
@@ -950,7 +992,7 @@ export function Globe3D({
         setTooltip(null);
         routeRef.current=route;
         setRouteHover({route,right,country});
-        dirtyBaseRef.current=true;
+        requestRenderRef.current();
       }
       return;
     }
@@ -959,26 +1001,26 @@ export function Globe3D({
     const prev = hoverRef.current;
     if (hit) {
       if (!prev || prev.code !== hit.code) {
-        dirtyBaseRef.current = true;
         const info = { code: hit.code, name: hit.name, x: mx, y: my };
         hoverRef.current = info;
         setTooltip(info);
+        requestRenderRef.current();
       } else if (Math.abs(mx - prev.x) > 4 || Math.abs(my - prev.y) > 4) {
         const info = { code: hit.code, name: hit.name, x: mx, y: my };
         hoverRef.current = info;
         setTooltip(info);
       }
     } else if (prev !== null) {
-      dirtyBaseRef.current = true;
       hoverRef.current = null;
       setTooltip(null);
+      requestRenderRef.current();
     }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const wasClick = dragRef.current.active && !dragRef.current.moved;
     dragRef.current.active = false;
-    dirtyBaseRef.current = true;
+    requestRenderRef.current();
     if (wasClick) {
       const rect = e.currentTarget.getBoundingClientRect();
       const mx = e.clientX - rect.left;
@@ -989,7 +1031,7 @@ export function Globe3D({
         const country = hitTestCountry(mx, my, rect.width, rect.height)?.name;
         setRouteSelected({route: hitRoute, right, country});
         setRouteHover({route: hitRoute, right, country});
-        dirtyBaseRef.current = true;
+        requestRenderRef.current();
         return;
       }
       const hit = hitTestCountry(mx, my, rect.width, rect.height);
@@ -1010,10 +1052,12 @@ export function Globe3D({
     const onNativeWheel = (e: WheelEvent) => {
       e.preventDefault();
       clearRoute();
-    hoverRef.current=null;setTooltip(null);dirtyBaseRef.current=true;
+      hoverRef.current=null;
+      setTooltip(null);
       const factor = e.deltaY > 0 ? 0.88 : 1.14;
       const base = targetZoomRef.current ?? zoomRef.current;
       targetZoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, base * factor));
+      requestRenderRef.current();
     };
     canvas.addEventListener("wheel", onNativeWheel, { passive: false });
     return () => canvas.removeEventListener("wheel", onNativeWheel);
@@ -1043,7 +1087,7 @@ export function Globe3D({
           dragRef.current.active = false;
           if (hoverRef.current !== null) {
             hoverRef.current = null;
-            dirtyBaseRef.current = true;
+            requestRenderRef.current();
           }
           setTooltip(null);
         }}
@@ -1054,35 +1098,38 @@ export function Globe3D({
             e.preventDefault();
             targetRotRef.current = null;
             rotRef.current[0] = ((rotRef.current[0] + step + 540) % 360) - 180;
-            dirtyBaseRef.current = true;
+            requestRenderRef.current();
           } else if (e.key === "ArrowRight") {
             e.preventDefault();
             targetRotRef.current = null;
             rotRef.current[0] = ((rotRef.current[0] - step + 540) % 360) - 180;
-            dirtyBaseRef.current = true;
+            requestRenderRef.current();
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
             targetRotRef.current = null;
             rotRef.current[1] = Math.max(-75, Math.min(75, rotRef.current[1] - step));
-            dirtyBaseRef.current = true;
+            requestRenderRef.current();
           } else if (e.key === "ArrowDown") {
             e.preventDefault();
             targetRotRef.current = null;
             rotRef.current[1] = Math.max(-75, Math.min(75, rotRef.current[1] + step));
-            dirtyBaseRef.current = true;
+            requestRenderRef.current();
           } else if (e.key === "+" || e.key === "=") {
             e.preventDefault();
             const base = targetZoomRef.current ?? zoomRef.current;
             targetZoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, base * 1.25));
+            requestRenderRef.current();
           } else if (e.key === "-" || e.key === "_") {
             e.preventDefault();
             const base = targetZoomRef.current ?? zoomRef.current;
             targetZoomRef.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, base * 0.8));
+            requestRenderRef.current();
           } else if (e.key === "0" || e.key.toLowerCase() === "r") {
             e.preventDefault();
             targetRotRef.current = [...DEFAULT_ROT];
             targetZoomRef.current = 1.0;
             velRef.current = [0, 0];
+            requestRenderRef.current();
           }
         }}
         className="relative w-full h-full cursor-grab active:cursor-grabbing block touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2251ff]"

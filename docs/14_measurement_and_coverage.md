@@ -20,9 +20,10 @@ For a different denominator, [Micron’s fiscal 2025 XBRL revenue table](https:/
 ## Company universe and sources
 
 - Core suppliers include Samsung Electronics, SK hynix, Micron, Sandisk, Kioxia, Nanya and Winbond. Separate diversified group results from memory segment results. Keep CXMT and YMTC unquantified until verified disclosures are available.
-- [Western Digital separated Flash in February 2025](https://investor.wdc.com/news-releases/news-release-details/western-digital-completes-planned-company-separation). Show its HDD results as a comparison. Use [Sandisk’s own filings](https://www.sec.gov/Archives/edgar/data/2023554/000162828025044483/sndk014126-arsa.pdf) for Flash. Never add overlapping predecessor and carve-out periods.
+- [Western Digital separated Flash in February 2025](https://investor.wdc.com/news-releases/news-release-details/western-digital-completes-planned-company-separation). Show its HDD results as a comparison. Use [Sandisk’s own filings](https://www.sec.gov/Archives/edgar/data/2023554/000162828025044483/sndk014126-arsa.pdf) for Flash. **Caveat:** `data/context/v20261229_220916.json` includes Sandisk FY2023–FY2025 carve-out rows overlapping WDC pre-spin-off intervals; never add overlapping predecessor and carve-out periods.
 - The [SEC API](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) supplies consolidated annual facts using an identifying user agent. For technology splits use the individual filing’s dimensional XBRL or reported table, currency, unit, period and accession. Reconcile to that filing’s consolidated revenue. [Alpha Vantage](https://www.alphavantage.co/documentation/) offers normalized statements but does not replace these checks.
-- Korean annual disclosures come through Open DART. SK hynix quarterly figures also use programmatically parsed issuer newsroom tables. TWSE MOPS provides structured Taiwan disclosures. EDINET coverage of Kioxia remains pending.
+- Korean annual disclosures come through Open DART. `src/memory_intel/orchestration/filings.py:parse_dart()` now extracts both `IS`/`CIS` (`Revenue`, `Operating income`) and `CF` (`Capex` from `ifrs-full_PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities`, `Operating cash flow` from `ifrs-full_CashFlowsFromUsedInOperatingActivities`). SK hynix quarterly figures also use programmatically parsed issuer newsroom tables. TWSE MOPS provides structured Taiwan disclosures.
+- JP EDINET v2 (`JP_EDINET_API_KEY` saved) returned Kioxia (`E35948`) annual securities reports `S100W440` (FY2024/25) and `S100YJ18` (FY2025/26) live. `parse_edinet()` extracts `Revenue`, `Operating income`, `Net income`, `Operating cash flow`, and `Capex (overview)` (`basis="overview_accrual"`, pending verification against cash-flow PP&E purchases). Auto-lookup / `JP_EDINET_DOCUMENT_ID` configuration remains pending before promoting Kioxia into `data/context/`.
 - Match currency, period, basis, scope, source and accession before computing ratios. Capex here means cash purchases of PP&E. Operating cash flow less capex excludes acquisitions and is not a measure of memory fab investment alone.
 
 ## Next useful fields by view
@@ -67,9 +68,15 @@ DRAM, SRAM, Flash, UV EPROM and non-flash EEPROM. The DRAM and Flash drilldowns
 use the [EU 2025 nomenclature](https://muitine.lrv.lt/public/canonical/1768394379/1490/CN_2025.pdf#page=639)
 threshold of 512 Mbit per package. Capacity does not identify HBM or NAND.
 
+## Deduplication, product scope & FX checks
+
+- **SingStat HS6/HS8 strict-prefix deduplication (`resolve_disjoint_rows`):** When both a parent code (e.g., HS6 `854232` / `852351`) and strictly longer child codes sharing that prefix (e.g., HS8 `85423200`, `85235111..85235199`, or HS10) exist in the same `(source_id, reporter, partner, period, frequency, flow, regime, re_export, revision, hs6)` scope, the parent is excluded with reason `"hs_parent_overlaps_disjoint_children"` and only the finest disjoint child codes are retained. Native codes are preserved. This eliminated a 2× double-count in `trade_sg_singstat` `2026-10` totals.
+- **Product scope separation (`product_scope_summary`):** `/api/overview` and `/api/overview/history` separate HS6 codes into `core_memory` (`854232`), `adjacent_storage` (`852351`), and `broad_proxy` (`847330`), exposing `share_denominator` (`"selected_hs6_basket"` vs `"single_hs6"`), `mixes_broad_proxy`, and `mixes_adjacent_storage` so `847330` is never silently treated as core memory.
+- **ECB FX preflight (`EXR/M.USD.EUR.SP00.A`):** Verified keyless HTTP 200 across **119/119** months (`2017-01`–`2026-11`, `missing: []`).
+
 ## Macro context
 
-The context refresh may include keyless World Bank annual manufacturing value-added growth and GDP growth proxies for China, Japan, Korea, Singapore, Taiwan and the United States. These series are labelled as annual demand proxies in the Industry view and are never joined to customs totals or used to fill missing trade observations.
+The active context (`data/context/v20261229_220916.json`) includes **10** keyless World Bank annual manufacturing value-added growth and GDP growth proxies alongside **4** FRED monthly series (`unavailable: []`). Note `TWN` is not published by World Bank v2 and `CHN` `NV.IND.MANF.KD.ZG` is all-null across 2017–2025. These series are labelled as annual demand proxies in the Industry view (`World Bank · WB_...`, `YYYY-MM-DD`) and are never joined to customs totals or used to fill missing trade observations.
 
 ## Japan commodity-by-country tables
 
@@ -83,4 +90,7 @@ The context refresh may include keyless World Bank annual manufacturing value-ad
 
 The offline planner reads Japanese-language getMetaInfo JSON from the local data directory under `estat_metadata/<table-id>.json`. Keep only the response metadata, excluding credentials and request URLs. With `--japan-table auto`, the candidate pull uses both directions for each year. An individual verified ID selects one direction. Access checks remain in effect.
 
-Each request selects the year, the month's 金額 measure and nine-digit commodity codes sharing the requested HS6 prefix. The partner axis stays open. Missing or ambiguous dimensions stop planning. The table IDs were checked against the official catalog. The planner has been tested on synthetic metadata only. Check the actual classification codes, country aggregates, units, revision status, conversion rates and totals before integration. Never add detailed amounts to the existing HS6 parent.
+Each request selects the year, the month's 金額 measure and nine-digit commodity codes sharing the requested HS6 prefix. The partner axis stays open. Missing or ambiguous dimensions stop planning. All **6/6** live `getMetaInfo` responses returned HTTP 200 / API status `0` and passed `monthly_plan()` for both `854232` and `852351` (plus 12/12 months on `0004049306`):
+- `cat01` asymmetry: `854232` has **6 HS9 export codes** (`100,911,919,921,929,990`) vs **7 HS9 import codes** (`011,019,021,029,031,039,090`); `852351` has 1 HS9 code (`000`) in both directions.
+- `cat02` unit: `千円` (`140` = annual `合計_金額`, `170`..`500` = `1月_金額`..`12月_金額`).
+- **Revision status caveat:** `2026` tables remain preliminary (**確報** on Exports `0004049306` 1–11m; **確速** on Imports `0004049326` 1–10m 確報, **11月：輸入9桁速報**). Never add detailed HS9 amounts to the existing HS6 parent.

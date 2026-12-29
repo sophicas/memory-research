@@ -44,11 +44,19 @@ Updated 2026-12-30. This checklist tracks the current local worktree. It does no
 
 ## Data integration queue
 
-- [ ] US Census HS10 needs approved rights, Gate 1, local credentials and a detailed code mapping. The current HS6 preflight does not prove HS10 coverage.
+- [ ] US Census HS10 bulk pull — **preflighted** (4/4 HTTP 200 on `2026-10`; `854232*` has 9 import / 6 export HS10 codes; `852351*` has 1 code; USITC DataWeb `/dataweb/api/v2/` 3/3 valid paths HTTP 200). Bulk pull awaits approved rights, Gate 1 (`config/app.yaml`), and detailed code mapping.
+- [ ] Rotate `USITC_DATAWEB_API_KEY` before **`2027-01-12`**.
 - [x] Identify six Japanese commodity tables and test year, month measure and HS9 selection offline. See [source IDs and metadata requirements](14_measurement_and_coverage.md#japan-commodity-by-country-tables).
-- [ ] Validate actual Japanese getMetaInfo dimensions and totals. Source rights review, Gate 1 and a configured local key remain pending.
-- [ ] Keep Korea Customs, China Customs, X API and DRAMeXchange blocked under the rights log.
-- [ ] Refresh World Bank annual proxies. HTTPS handshake failed on the local machine. Retained the prior context snapshot and its 41 financial records.
+- [x] Validate actual Japanese `getMetaInfo` dimensions across all 6 tables (HTTP 200 / API status `0`, saved under gitignored `data/estat_metadata/`, `monthly_plan()` 6/6 + 12/12 months on `0004049306`).
+- [ ] Bulk Japan e-Stat HS9 pull & reconciliation — awaits source rights review and Gate 1 approval. Note 2026 tables remain **確報** / **確速** (preliminary Nov 2026 imports).
+- [x] Refresh World Bank annual proxies into `data/context/v20261229_220916.json` (`14` series = 4 FRED monthly + 10 World Bank annual, `20` policy, `89` financials, `unavailable: []`; rollback `v20261229_220403.json` & `v20261229_082127.json` preserved). Note `TWN` is absent from World Bank v2 and `CHN` `NV.IND.MANF.KD.ZG` is all-null.
+- [x] Extract Samsung Electronics & SK hynix 2025 CFS `Capex` (`47.52T` / `27.52T KRW`) and `Operating cash flow` (`85.32T` / `53.37T KRW`) via Open DART (`filings.py:parse_dart()`).
+- [x] Fix SingStat HS6/HS8 strict-prefix double-counting in `resolve_disjoint_rows()`, add `product_scope_summary` separation for `854232` / `852351` / `847330`, and align `config/sources/trade_cn_gacc.yaml` to `status: blocked`.
+- [x] Preflight ECB FX (`EXR/M.USD.EUR.SP00.A`): `119/119` months (`2017-01`–`2026-11`, `missing: []`).
+- [ ] Wire EDINET Kioxia (`E35948`) auto-lookup (or set `JP_EDINET_DOCUMENT_ID=S100YJ18`) and verify cash-flow PP&E CapEx tag against `Capex (overview)`.
+- [ ] Obtain written UNSD permission before redistributing UN Comtrade public preview datasets on Cloud Run or public GitHub.
+- [ ] Authenticate `gcloud` (`gcloud auth list` currently shows `No credentialed accounts`, `GOOGLE_APPLICATION_CREDENTIALS` unset) before deploying updated build/data to Cloud Run.
+- [ ] Keep Korea `data.go.kr` (non-resident verification constraint), China Customs (`trade_cn_gacc`), X API (`qual_x_api_v2`), and `prices_public_references` (DRAMeXchange) blocked under the rights log.
 - [ ] Keep Taiwan OGDL, SIA and WSTS information isolated from numeric customs totals.
 
 ## Readability review and cleanup
@@ -58,10 +66,13 @@ Updated 2026-12-30. This checklist tracks the current local worktree. It does no
 - [x] Move industry reference links after the analysis and put proposed research views behind a disclosure.
 - [x] Remove unused mapping packages and consolidate browser-test configuration.
 - [x] Include the upstream source catalog and check candidate status separately from active ingestion.
+- [x] Fix `IndustryPage.tsx` World Bank source attribution (`World Bank · WB_...` instead of hardcoded `FRED · ...`) and trim timestamps to `YYYY-MM-DD`.
+- [x] Restore `flag-icons` (`278` bundled SVGs), replace `Globe3D.tsx` unconditional RAF loop with event-driven rendering, add `data-overview-date-range` badge in `OverviewPage.tsx`, and harden `scripts/prepare_cloud_run_bundle.py` permissions (`0755`/`0644`).
 
 ## Verification queue
 
-- [x] Frontend production build.
-- [x] Python test suite including the January 2026 coverage change, reporting-source switch and prior-window totals.
-- [x] Full Playwright browser suite after corridor click interaction.
-- [x] 1440×900 local visual review. Pinned Korea–China panel fits without scrolling. Production build, 286 Python tests and 14 browser tests passed, including selection and removal of country markers.
+- [x] Frontend production build (`npm run build`, `278` flag SVGs bundled).
+- [x] Python test suite (`/home/antigravity/.venv/bin/python -m pytest -q`): **`297 passed, 1 warning in 128.01s`** (Starlette `httpx`/`httpx2` deprecation warning only).
+- [x] Chrome real-data QA across all 9 routes (EN & ZH-CN) at `1440×900` plus responsive spot-checks (`1024×768`, `768×1024`, `390×844`): 0 `pageerror`, 0 `console.error`, 0 HTTP ≥400, 0 px overflow, 5/5 `Globe3D` flags HTTP 200.
+- [ ] Physical Windows 10/11 launcher verification (`scripts/windows/`).
+- [ ] Update synthetic-fixture expectations in `frontend/e2e/dashboard.spec.ts` or run isolated with `PW_LOCAL=1` (`7 passed, 7 failed` only due to `REAL_PARTIAL` vs synthetic assertions).
