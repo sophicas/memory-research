@@ -107,7 +107,7 @@ export function OverviewPage() {
         itemWidth: 10,
         itemHeight: 8,
       },
-      grid: { left: 56, right: 16, top: 36, bottom: 28 },
+      grid: { left: 78, right: 16, top: 36, bottom: 28 },
       xAxis: {
         type: "category",
         data: pts.map((p) => p.period_key),
