@@ -628,7 +628,7 @@ export function OverviewPage() {
                 {tr("CN8 detail is shown separately from HS6 totals. HBM is not isolated in customs codes.", "CN8 明细与 HS6 合计分开展示，海关编码不单列 HBM。")}
               </p>
             </div>
-            <span className="code-mono text-[10px] text-[#64748b]">DS-045409</span>
+            <span className="code-mono text-[10px] text-[#64748b]">DS-045409 · {data.cn8_vintage ?? tr("not loaded", "未加载")}</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {data.cn8_breakdown.map((item) => (

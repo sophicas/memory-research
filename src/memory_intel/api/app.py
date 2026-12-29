@@ -1543,6 +1543,7 @@ def create_app(
             },
             "available_periods": available_periods,
             "selected_period": f"{date_from}..{date_to}" if (date_from or date_to) else "all",
+            "cn8_vintage": cn8_vintage or None,
             "kpis": {
                 "total_trade_usd": round(export_total + import_total, 2),
                 "gross_total_label": "Gross reported values, both sides",
