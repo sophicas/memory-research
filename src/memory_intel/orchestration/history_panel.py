@@ -12,9 +12,13 @@ class HistoryPanel:
         self._db = None
 
     def _build(self, files):
+        import os
+
         import duckdb
 
-        db = duckdb.connect(config={"threads": 4})
+        threads = max(1, int(os.getenv("MEMORY_INTEL_DUCKDB_THREADS", "2")))
+        memory_limit = os.getenv("MEMORY_INTEL_DUCKDB_MEMORY_LIMIT", "512MB")
+        db = duckdb.connect(config={"threads": threads, "memory_limit": memory_limit})
         try:
             # Restrict the panel to individual, directed HS6 declarations.
             # Nulls cannot displace a mirror. A reported zero remains a value.

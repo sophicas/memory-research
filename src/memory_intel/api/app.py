@@ -619,17 +619,6 @@ def create_app(
 
     catalog = CatalogReader(root)
     snapshot_reader = SnapshotReader(resolved_data)
-
-    def _warm_snapshot_cache() -> None:
-        # Warm the immutable active snapshot off the request path.  This keeps
-        # the first browser load responsive without changing promotion semantics.
-        try:
-            snapshot_reader.load_active()
-        except Exception:
-            pass
-
-    app_warm_thread = threading.Thread(target=_warm_snapshot_cache, name="snapshot-warm", daemon=True)
-    app_warm_thread.start()
     job_registry = JobRegistry(resolved_data / "audit" / "refresh_jobs")
     audit_log = AuditLog(resolved_data / "audit" / "audit_log.jsonl")
 
@@ -1257,23 +1246,22 @@ def create_app(
         app_cfg = catalog.load_app_config()
         gate = app_cfg.get("gate_status") or {}
         server = app_cfg.get("server") or {}
-        bundle = snapshot_reader.load_active()
+        meta = snapshot_reader.load_banner_meta()
         from memory_intel.core.readiness import check_frontend_bundle
 
         bundle_check = check_frontend_bundle(resolved_dist)
-        meta = bundle.banner_meta()
         return {
             "status": "ok",
-            "snapshot_id": bundle.snapshot_id,
-            "data_label": bundle.data_label,
-            "is_synthetic": bundle.is_synthetic,
-            "created_ts": bundle.created_ts,
+            "snapshot_id": meta["snapshot_id"],
+            "data_label": meta["data_label"],
+            "is_synthetic": meta["is_synthetic"],
+            "created_ts": meta["created_ts"],
             "banner_text": meta["banner_text"],
             "stale_sources": meta["stale_sources"],
             "warnings": meta["warnings"],
             "source_vintages": meta["source_vintages"],
             "coverage_summary": meta["coverage_summary"],
-            "validation_summary": bundle.manifest.get("validation_summary") or {},
+            "validation_summary": meta["validation_summary"],
             "gate_1_approved": bool(gate.get("gate_1_approved", False)),
             "live_ingestion_enabled": bool(gate.get("live_ingestion_enabled", False)),
             "server_bind": f"{server.get('host', DEFAULT_HOST)}:{server.get('port', DEFAULT_PORT)}",
@@ -1345,7 +1333,7 @@ def create_app(
             raise ValueError("Research previews are unavailable on Cloud Run")
         preview_rows, preview_months = read_preview(resolved_data, local_preview)
     history_panel = HistoryPanel(preview_rows)
-    _overview_history_cache = _BoundedLRUCache(maxsize=64)
+    _overview_history_cache = _BoundedLRUCache(maxsize=16)
 
     @app.get("/api/overview/history")
     def api_overview_history(
@@ -1361,8 +1349,8 @@ def create_app(
         hist_dir = resolved_data / "history"
         pointer = hist_dir / "active.txt"
         if not pointer.is_file():
-            demo = snapshot_reader.load_active()
-            if demo.is_synthetic and not corridor:
+            if snapshot_reader.load_banner_meta()["is_synthetic"] and not corridor:
+                demo = snapshot_reader.load_active()
                 rows = snapshot_reader.merged_observations(demo)
                 periods = sorted({r["period_key"] for r in rows if r.get("period_key")})
                 codes = ("854232", "852351") if hs6 == "core" else (hs6,)
@@ -1714,13 +1702,13 @@ def create_app(
         ]
 
         sorted_months = sorted(monthly_map.keys())
-        bundle = snapshot_reader.load_active()
+        banner_meta = snapshot_reader.load_banner_meta()
         result: dict[str, Any] = {
             "counting": counting,
             "local_preview": local_preview,
             "preview_months": preview_months,
             "snapshot_meta": {
-                **bundle.banner_meta(),
+                **banner_meta,
                 "snapshot_id": f"history:{vintage}" + (f"+local:{local_preview}" if local_preview else ""),
             },
             "available_periods": available_periods,
@@ -1802,7 +1790,7 @@ def create_app(
         return result
 
     _trade_history_facets_cache = _BoundedLRUCache(maxsize=64)
-    _trade_history_cache = _BoundedLRUCache(maxsize=64)
+    _trade_history_cache = _BoundedLRUCache(maxsize=16)
 
     @app.get("/api/trade/history")
     def api_trade_history(
@@ -1836,7 +1824,7 @@ def create_app(
         hist_dir = resolved_data / "history"
         pointer = hist_dir / "active.txt"
         if not pointer.is_file():
-            if snapshot_reader.load_active().is_synthetic:
+            if snapshot_reader.load_banner_meta()["is_synthetic"]:
                 return api_trade(
                     date_from=date_from, date_to=date_to, reporter=reporter, partner=partner,
                     flow=flow, hs_code=hs_code, product_group=product_group, source_id=source_id,
@@ -2121,12 +2109,12 @@ def create_app(
         for rep, m, v in small_mult_rows:
             sm_map[str(rep)].append({"period_key": str(m), "value_usd": round(float(v or 0.0), 2), "status": "observed"})
 
-        bundle = snapshot_reader.load_active()
+        banner_meta = snapshot_reader.load_banner_meta()
         result: dict[str, Any] = {
             "counting": counting,
             "local_preview": local_preview,
             "preview_months": preview_months,
-            "snapshot_meta": {**bundle.banner_meta(), "snapshot_id": f"history:{vintage}" + (f"+local:{local_preview}" if local_preview else "")},
+            "snapshot_meta": {**banner_meta, "snapshot_id": f"history:{vintage}" + (f"+local:{local_preview}" if local_preview else "")},
             "rows": rows_out,
             "total_count": total_count,
             "page": page,

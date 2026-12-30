@@ -279,3 +279,150 @@ def test_o7_hashed_flag_svg_gets_immutable_cache_header(demo_app_env: dict[str, 
     r_unhashed = client.get("/assets/flags/unhashed.svg")
     assert r_unhashed.status_code == 200
     assert r_unhashed.headers["cache-control"] == "no-cache"
+
+
+def test_oom_load_banner_meta_matches_bundle_without_loading_parquet(demo_app_env: dict[str, Any]) -> None:
+    reader_meta = SnapshotReader(demo_app_env["data_dir"])
+    with patch("memory_intel.api.snapshot_reader._read_parquet_rows", side_effect=AssertionError("must not read parquet")):
+        meta = reader_meta.load_banner_meta()
+        # Mutating returned dict must not corrupt the cached copy.
+        meta_copy = reader_meta.load_banner_meta()
+        meta_copy["warnings"].append("mutated")
+        assert reader_meta.load_banner_meta() == meta
+
+    reader_full = SnapshotReader(demo_app_env["data_dir"])
+    active = reader_full.load_active()
+    assert meta == active.banner_meta()
+    assert reader_meta._cached_bundle is None
+
+    reader_meta.invalidate()
+    assert reader_meta._cached_meta is None
+    assert reader_meta._cached_meta_id is None
+
+
+def test_oom_health_and_overview_history_avoid_full_snapshot_load(tmp_path: Path) -> None:
+    data_dir = tmp_path / "hist_data"
+    hist_dir = data_dir / "history"
+    vintage = "v20261230_120000"
+    panel_dir = hist_dir / vintage
+    panel_dir.mkdir(parents=True, exist_ok=True)
+    (hist_dir / "active.txt").write_text(vintage, encoding="ascii")
+
+    # Minimal manifest-only snapshot (no parquet files at all).
+    snap_id = "snap_20261230_000000_meta"
+    snap_dir = data_dir / "snapshots" / snap_id
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "snapshots" / "last_good.pointer").write_text(snap_id, encoding="utf-8")
+    from memory_intel.snapshots.builder import MANIFEST_FILENAME
+
+    (snap_dir / MANIFEST_FILENAME).write_text(
+        json.dumps(
+            {
+                "snapshot_id": snap_id,
+                "data_label": "REAL_PARTIAL",
+                "is_synthetic": False,
+                "created_ts": "2026-12-30T00:00:00Z",
+                "source_vintages": {"fx_ecb": "2026-12-30"},
+                "warnings": ["partial"],
+                "validation_summary": {"errors": 0},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    table = pa.table(
+        {
+            "month": ["2024-01", "2024-02"],
+            "reporter": ["DE", "JP"],
+            "partner": ["US", "KR"],
+            "hs6": ["854232", "852351"],
+            "flow": ["export", "import"],
+            "revision": ["HS2022", "HS2022"],
+            "euros": [1000.0, 2000.0],
+            "usd": [1100.0, 2150.0],
+            "kg": [10.0, 20.0],
+        }
+    )
+    pq.write_table(table, panel_dir / "panel_2024.parquet")
+
+    app = create_app(
+        repo_root=REPO_ROOT,
+        data_dir=data_dir,
+        backups_dir=tmp_path / "hist_backups",
+    )
+    client = TestClient(app, raise_server_exceptions=False)
+
+    with patch.object(SnapshotReader, "load_active", side_effect=AssertionError("must not call load_active")):
+        health = client.get("/api/health")
+        assert health.status_code == 200
+        h = health.json()
+        assert h["status"] == "ok"
+        assert h["snapshot_id"] == snap_id
+        assert h["data_label"] == "REAL_PARTIAL"
+        assert h["is_synthetic"] is False
+        assert h["validation_summary"] == {"errors": 0}
+        assert h["warnings"] == ["partial"]
+
+        ov_hist = client.get("/api/overview/history", params={"compact": "true", "leaders_only": "true"})
+        assert ov_hist.status_code == 200
+        oh = ov_hist.json()
+        assert oh["snapshot_meta"]["snapshot_id"] == f"history:{vintage}"
+        assert oh["snapshot_meta"]["data_label"] == "REAL_PARTIAL"
+        assert oh["snapshot_meta"]["validation_summary"] == {"errors": 0}
+
+
+def test_oom_read_parquet_rows_inplace_cleaning(tmp_path: Path) -> None:
+    from memory_intel.api.snapshot_reader import _read_parquet_rows
+
+    p = tmp_path / "dirty.parquet"
+    table = pa.table(
+        {
+            "s": ["ok", None],
+            "i": [42, 7],
+            "b": [True, False],
+            "f": [float("nan"), 3.5],
+            "inf": [float("inf"), float("-inf")],
+            "lst": [[1.0, float("nan")], [2.0, 3.0]],
+        }
+    )
+    pq.write_table(table, p)
+    rows = _read_parquet_rows(p)
+    assert len(rows) == 2
+    assert rows[0] == {"s": "ok", "i": 42, "b": True, "f": None, "inf": None, "lst": [1.0, None]}
+    assert rows[1] == {"s": None, "i": 7, "b": False, "f": 3.5, "inf": None, "lst": [2.0, 3.0]}
+    assert _read_parquet_rows(tmp_path / "missing.parquet") == []
+
+
+def test_oom_history_panel_duckdb_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from memory_intel.orchestration.history_panel import HistoryPanel
+
+    p = tmp_path / "mini.parquet"
+    pq.write_table(
+        pa.table(
+            {
+                "month": ["2024-01"],
+                "reporter": ["DE"],
+                "partner": ["US"],
+                "hs6": ["854232"],
+                "flow": ["export"],
+                "revision": ["HS2022"],
+                "euros": [100.0],
+                "usd": [110.0],
+                "kg": [1.0],
+            }
+        ),
+        p,
+    )
+    panel = HistoryPanel()
+    cur = panel.cursor([str(p)], "routes")
+    threads = cur.execute("SELECT current_setting('threads')").fetchone()[0]
+    mem = cur.execute("SELECT current_setting('memory_limit')").fetchone()[0]
+    assert int(threads) == 2
+    assert "MiB" in str(mem) or "MB" in str(mem) or "512" in str(mem)
+
+    monkeypatch.setenv("MEMORY_INTEL_DUCKDB_THREADS", "1")
+    monkeypatch.setenv("MEMORY_INTEL_DUCKDB_MEMORY_LIMIT", "256MB")
+    panel2 = HistoryPanel()
+    cur2 = panel2.cursor([str(p)], "routes")
+    assert int(cur2.execute("SELECT current_setting('threads')").fetchone()[0]) == 1
+

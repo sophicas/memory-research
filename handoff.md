@@ -17,6 +17,18 @@ Active branch: `feat/full-orca-sync-20261229` (base `93b0d09`, cleanly synced wi
   - Added `mirror-audit` CLI subcommand in `src/memory_intel/reporting/mirror_audit.py` (strictly separates FOB/CIF valuation bases).
   - Reconciled `docs/10_acceptance_checklist.md` and `config/modules/deferred_modules.yaml`.
   - Fixed root-anchored `.gcloudignore` and skipped `node_modules` in `scripts/prepare_cloud_run_bundle.py` so `src/memory_intel/backups/` is preserved in Cloud Run bundles.
+- **Cloud Run OOM Crash Fix (`SIGKILL` / signal 9 on `GET /api/overview/history`):**
+  - `src/memory_intel/api/snapshot_reader.py`: extracted shared `_build_banner_meta()`, added thread-safe cached manifest-only `load_banner_meta()` (returns `copy.deepcopy` so callers cannot mutate cache; invalidated on `invalidate()`), and changed `_read_parquet_rows()` to clean values in-place on `raw_rows` instead of allocating a second list of 101k dicts.
+  - `src/memory_intel/api/app.py`: removed unconditional eager `app_warm_thread` calling `snapshot_reader.load_active()` on startup; switched `/api/health`, `/api/overview/history`, and `/api/trade/history` to `load_banner_meta()`; tightened `_overview_history_cache` and `_trade_history_cache` `maxsize` from `64` to `16`.
+  - `src/memory_intel/orchestration/history_panel.py`: constrained DuckDB in `HistoryPanel._build()` to `threads=2, memory_limit="512MB"` (configurable via `MEMORY_INTEL_DUCKDB_THREADS` / `MEMORY_INTEL_DUCKDB_MEMORY_LIMIT`).
+  - **Local cold peak RSS (`ru_maxrss`) before → after:**
+    - `/api/health`: `1,046.4 MB → 156.0 MB` (**-85%**, `27.48s → 0.05s`)
+    - `/api/overview/history` (bare): `1,506.0 MB → 713.3 MB` (**-53%**, `25.09s → 4.64s`)
+    - `/api/overview/history?compact=true&leaders_only=true&counting=routes`: `1,407.9 MB → 691.3 MB` (**-51%**, `20.52s → 3.96s`)
+    - `/api/trade/history`: `1,309.6 MB → 475.9 MB` (**-64%**, `20.63s → 2.60s`)
+    - `/api/overview`: `977.3 MB → 535.9 MB` (**-45%**, `24.22s → 10.41s`)
+    - `/api/briefing`: `1,046.2 MB → 534.6 MB` (**-49%**, `25.65s → 12.73s`)
+  - Added 4 OOM regression tests in `tests/test_api_fixes_and_perf.py` (`18 passed`).
 
 ## Completed Work (Prior M1–M6a)
 
@@ -50,7 +62,7 @@ Active branch: `feat/full-orca-sync-20261229` (base `93b0d09`, cleanly synced wi
 
 - **Active snapshot:** `snap_20261229_035338_be305b` (`REAL_PARTIAL`, `is_synthetic: false`).
 - **Active context vintage:** **`v20261229_220916`** (`14` series, `20` policy, `89` raw / `120` merged financials, `unavailable: []`).
-- **Python regression suite:** `/home/antigravity/.venv/bin/pytest -q --tb=short` → **`326 passed, 1 warning in 153.65s`** (Starlette `httpx`/`httpx2` deprecation warning only).
+- **Python regression suite:** `/home/antigravity/.venv/bin/pytest -q --tb=short` → **`326 passed, 1 warning in 153.65s`** prior to OOM fix; targeted post-fix run (`test_api.py`, `test_api_fixes_and_perf.py`, `test_security*.py`, `test_history*.py`) → **`46 passed`** (`18 passed` in `test_api_fixes_and_perf.py` including 4 new OOM regression tests).
 - **Frontend build:** `npx tsc --noEmit` exit `0`, `npm run build` exit `0`; `278` bundled SVG flags; main JS chunk `1,470.65 kB → 1,032.14 kB` (`index-Db6aZ0K2.js`).
 - **Parallel Verification Wave:** **PASS** — `reviewer_1` APPROVE, `reviewer_2` APPROVE, `challenger_1` APPROVE, `auditor_1` CLEAN.
 - **Playwright suite:** `PW_CHANNEL=chrome npx playwright test` → `7 passed, 7 failed` (all 7 failures are synthetic-fixture assertions against live `REAL_PARTIAL` data).
@@ -58,9 +70,21 @@ Active branch: `feat/full-orca-sync-20261229` (base `93b0d09`, cleanly synced wi
 - **Live Cloud Run Deployment:**
   - Service: `memory-intel-dashboard` (`asia-southeast1`, project `avian-lacing-ptpdm`)
   - URL: `https://memory-intel-dashboard-1072959718789.asia-southeast1.run.app`
-  - Prior rollback revisions kept intact: `memory-intel-dashboard-00028-xdz`, `memory-intel-dashboard-00030-jr7`
-  - Active revision: **`memory-intel-dashboard-00031-m62`** (`ACTIVE: yes`, 100% traffic, deployed `2026-12-30 17:35:55 UTC`)
-  - Live HTTP smoke tests (7/7 PASS): `/` 200 (`index-Db6aZ0K2.js`), `/api/health` 200 (`status=ok`, `snap_20261229_035338_be305b`, `is_synthetic=False`), `/api/overview` 200 (`3.3 MB`), `/api/briefing/html?snapshot_id=../../etc/passwd` **400**, `/api/briefing/html?snapshot_id=nonexistent_snap` **404**, `/api/operator/quarantine?page=1&page_size=5` **200** (`3.1 KB`, `total=6437`, `validation_issues=5`), `/assets/flags/us-C73uVeEr.svg` **200** (`Cache-Control: public, max-age=31536000, immutable`).
+  - Prior rollback revisions kept intact: `memory-intel-dashboard-00028-xdz`, `memory-intel-dashboard-00030-jr7`, `memory-intel-dashboard-00031-m62`
+  - Active revision: **`memory-intel-dashboard-00032-8mm`** (`ACTIVE: yes`, 100% traffic, deployed `2026-12-30 17:52:49 UTC`, `memory: 2Gi`, `containerConcurrency: 20`, `cpu: 1000m`)
+  - Cloud Run logs (`00032-8mm`): **0** `Out-of-memory`, **0** `signal 9`, **0** HTTP `>=500` events.
+  - Live HTTP verification (11/11 PASS):
+    - `/` → **200** (`1.42s`, `468 B`, `cache-control: no-cache`)
+    - `/api/health` → **200** (`1.33s`, `1,411 B`)
+    - `/api/overview/history` (bare) → **200** (`10.54s`, `5,141,408 B`)
+    - `/api/overview/history?compact=true&leaders_only=true&counting=routes` → **200** (`4.55s`, `728,127 B`)
+    - `/api/overview` → **200** (`11.34s`, `3,296,443 B`)
+    - `/api/trade/history` → **200** (`2.17s`, `103,280 B`)
+    - `/api/briefing` → **200** (`3.62s`, `3,109,602 B`)
+    - `/api/operator/quarantine?page=1&page_size=5` → **200** (`1.31s`, `3,057 B`)
+    - `/api/exports/csv?snapshot_id=../etc/passwd` → **400** (`1.29s`, `32 B`)
+    - `/api/exports/csv?snapshot_id=snap_nonexistent_99999` → **404** (`1.29s`, `31 B`)
+    - `/assets/flags/nl-B-4AnYre.svg` → **200** (`1.30s`, `225 B`, `cache-control: public, max-age=31536000, immutable`)
 
 ## Remaining Gaps, Follow-ups & External Dependencies
 
