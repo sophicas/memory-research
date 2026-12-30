@@ -15,7 +15,22 @@ from pathlib import Path
 EXCLUDED_ROOTS = {".git", ".venv", "venv", "node_modules", ".pytest_cache", ".agents", ".codex", "data", "backups"}
 ALLOWED_DATA = {"snapshots", "history", "context", "policy", "disclosures"}
 PROCFILE = "web: python3 -m uvicorn memory_intel.api.app:app --app-dir src --host 0.0.0.0 --port 8080\n"
-GCLOUDIGNORE = """.git/\n.env*\n.venv/\nvenv/\nnode_modules/\nbackups/\nraw/\n*.pyc\n"""
+COPY_IGNORE = shutil.ignore_patterns("node_modules", "__pycache__", ".pytest_cache", ".ruff_cache")
+GCLOUDIGNORE = """.git/
+.env*
+.venv/
+venv/
+node_modules/
+/backups/
+/raw/
+/data/raw/
+/data/backups/
+/data/asia/
+__pycache__/
+.ruff_cache/
+.pytest_cache/
+*.pyc
+"""
 
 
 def _normalize_permissions(root: Path) -> None:
@@ -49,7 +64,7 @@ def prepare_bundle(source: Path, output: Path) -> Path:
             continue
         target = output / child.name
         if child.is_dir():
-            shutil.copytree(child, target)
+            shutil.copytree(child, target, ignore=COPY_IGNORE)
         else:
             shutil.copy2(child, target)
     bundle_data = output / "data"

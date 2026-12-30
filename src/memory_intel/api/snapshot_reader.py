@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -94,6 +95,8 @@ class SnapshotReader:
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
         self.snapshots_dir = self.data_dir / "snapshots"
+        self._lock = threading.Lock()
+        self._cache_generation: int = 0
         self._cached_id: str | None = None
         self._cached_bundle: SnapshotBundle | None = None
         self._cached_merged_id: str | None = None
@@ -114,7 +117,8 @@ class SnapshotReader:
 
     def load_snapshot(self, snapshot_id: str | None = None) -> SnapshotBundle:
         """Load a specific frozen snapshot by ID, or the active ``last_good`` snapshot when omitted."""
-        snap_id = snapshot_id.strip() if snapshot_id and snapshot_id.strip() else self.get_last_good_id()
+        explicit_id = snapshot_id.strip() if snapshot_id and snapshot_id.strip() else None
+        snap_id = explicit_id if explicit_id is not None else self.get_last_good_id()
         if snap_id is None:
             return SnapshotBundle(
                 snapshot_id=None,
@@ -131,10 +135,14 @@ class SnapshotReader:
                 qualitative_items=[],
             )
 
-        if self._cached_bundle is not None and self._cached_id == snap_id:
-            return self._cached_bundle
+        with self._lock:
+            if self._cached_bundle is not None and self._cached_id == snap_id:
+                return self._cached_bundle
+            gen = self._cache_generation
 
         snap_dir = safe_resolve_under(self.snapshots_dir, snap_id)
+        if explicit_id is not None and not snap_dir.is_dir():
+            raise FileNotFoundError(f"Snapshot not found: {snap_id}")
         manifest_path = snap_dir / MANIFEST_FILENAME
         manifest: dict[str, Any] = {}
         if manifest_path.is_file():
@@ -157,9 +165,13 @@ class SnapshotReader:
             fx_rates=_read_parquet_rows(snap_dir / "fx_rates.parquet"),
             qualitative_items=_read_parquet_rows(snap_dir / "qualitative_items.parquet"),
         )
-        if snapshot_id is None or snap_id == self.get_last_good_id():
-            self._cached_id = snap_id
-            self._cached_bundle = bundle
+        if explicit_id is None or snap_id == self.get_last_good_id():
+            with self._lock:
+                if gen == self._cache_generation:
+                    self._cached_id = snap_id
+                    self._cached_bundle = bundle
+                    self._cached_merged_id = None
+                    self._cached_merged = None
         return bundle
 
     def load_active(self) -> SnapshotBundle:
@@ -168,13 +180,15 @@ class SnapshotReader:
     def merged_observations(self, bundle: SnapshotBundle | None = None) -> list[dict[str, Any]]:
         """Join normalized observations with their derived fields by ``observation_id``."""
         active = bundle or self.load_active()
-        if (
-            active.snapshot_id is not None
-            and self._cached_merged is not None
-            and self._cached_merged_id == active.snapshot_id
-            and active is self._cached_bundle
-        ):
-            return self._cached_merged
+        with self._lock:
+            if (
+                active.snapshot_id is not None
+                and self._cached_merged is not None
+                and self._cached_merged_id == active.snapshot_id
+                and active is self._cached_bundle
+            ):
+                return self._cached_merged
+            gen = self._cache_generation
 
         derived_by_id = {row["observation_id"]: row for row in active.derived if row.get("observation_id")}
         merged: list[dict[str, Any]] = []
@@ -207,13 +221,20 @@ class SnapshotReader:
                     "data_label": active.data_label,
                 }
             )
-        if active.snapshot_id is not None and active is self._cached_bundle:
-            self._cached_merged_id = active.snapshot_id
-            self._cached_merged = merged
+        with self._lock:
+            if (
+                gen == self._cache_generation
+                and active.snapshot_id is not None
+                and active is self._cached_bundle
+            ):
+                self._cached_merged_id = active.snapshot_id
+                self._cached_merged = merged
         return merged
 
     def invalidate(self) -> None:
-        self._cached_id = None
-        self._cached_bundle = None
-        self._cached_merged_id = None
-        self._cached_merged = None
+        with self._lock:
+            self._cache_generation += 1
+            self._cached_id = None
+            self._cached_bundle = None
+            self._cached_merged_id = None
+            self._cached_merged = None

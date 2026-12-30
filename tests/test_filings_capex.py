@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from memory_intel.orchestration.filings import parse_dart, parse_edinet
+from memory_intel.orchestration.filings import find_latest_edinet_doc, parse_dart, parse_edinet
 from scripts.refresh_disclosures import build_keyed_coverage
 
 
@@ -287,3 +287,52 @@ def test_build_keyed_coverage_ignores_traversal_active_txt(tmp_path: Path):
     samsung = next(r for r in rows if r["company"] == "Samsung Electronics")
     assert samsung["status"] == "configured_pending_context"
     assert samsung["record_count"] == 0
+
+
+def test_find_latest_edinet_doc_selects_latest_valid_annual_report():
+    payload = {
+        "results": [
+            # Wrong issuer
+            {"edinetCode": "E99999", "docTypeCode": "120", "docID": "S100ZZZZ", "submitDateTime": "2026-07-01 09:00", "withdrawalStatus": "0"},
+            # Wrong docTypeCode (quarterly = 140)
+            {"edinetCode": "E35948", "docTypeCode": "140", "docID": "S100QTR1", "submitDateTime": "2026-08-01 09:00", "withdrawalStatus": "0"},
+            # Withdrawn annual report (should be ignored)
+            {"edinetCode": "E35948", "docTypeCode": "120", "docID": "S100WDRW", "submitDateTime": "2026-09-01 09:00", "withdrawalStatus": "1"},
+            # Malformed docID
+            {"edinetCode": "E35948", "docTypeCode": "120", "docID": "BAD_ID", "submitDateTime": "2026-09-15 09:00", "withdrawalStatus": "0"},
+            # Older valid annual report
+            {"edinetCode": "E35948", "docTypeCode": "120", "docID": "S100OLD1", "submitDateTime": "2025-06-25 09:00", "periodEnd": "2025-03-31", "withdrawalStatus": "0"},
+            # Latest valid annual report
+            {"edinetCode": "E35948", "docTypeCode": "120", "docID": "S100NEW1", "submitDateTime": "2026-06-26 10:30", "periodEnd": "2026-03-31", "withdrawalStatus": "0"},
+        ]
+    }
+    assert find_latest_edinet_doc(payload) == "S100NEW1"
+    assert find_latest_edinet_doc({"results": []}) is None
+    assert find_latest_edinet_doc(None) is None
+
+
+def test_parse_edinet_extracts_cashflow_capex_fallback():
+    csv_rows = [
+        _edinet_row("jpcrp_cor:EDINETCodeDEI", "FilingDateInstant", "string", "E35948"),
+        _edinet_row("jpcrp_cor:CurrentFiscalYearEndDateDEI", "FilingDateInstant", "string", "2026-03-31"),
+        _edinet_row(
+            "jpcrp_cor:CapitalExpendituresOverviewOfCapitalExpendituresEtc",
+            "CurrentYearDuration",
+            "JPY",
+            "283700000000",
+        ),
+        _edinet_row(
+            "jpcrp_cor:PurchaseOfPropertyPlantAndEquipmentInvCFIFRS",
+            "CurrentYearDuration",
+            "JPY",
+            "-241500000000",
+        ),
+    ]
+    rows = parse_edinet(_make_edinet_zip(csv_rows), "S100CF01")
+    by_metric = {r["metric"]: r for r in rows}
+    assert by_metric["Capex (overview)"]["value"] == 283_700_000_000
+    assert by_metric["Capex (overview)"]["basis"] == "overview_accrual"
+    assert by_metric["Capex (cash flow)"]["value"] == -241_500_000_000
+    assert by_metric["Capex (cash flow)"]["basis"] == "cash_flow_investing"
+    assert "property, plant and equipment" in by_metric["Capex (cash flow)"]["note"].lower()
+

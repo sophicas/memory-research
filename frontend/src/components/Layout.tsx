@@ -181,8 +181,8 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
         </div>
         <div>
           {tr(
-            "Read-only localhost application · Personal non-commercial research classification",
-            "只读本地应用 · 个人非商业研究分类"
+            "Read-only research dashboard · Personal non-commercial classification",
+            "只读研究仪表板 · 个人非商业分类"
           )}
         </div>
       </footer>

@@ -237,7 +237,11 @@ export function WorldMap({
     const host = mapCard.current;
     if (!host) return;
     if (document.fullscreenElement === host) {
-      await document.exitFullscreen();
+      try {
+        await document.exitFullscreen();
+      } catch {
+        setExpanded(false);
+      }
     } else if (expanded) {
       setExpanded(false);
     } else {
@@ -260,8 +264,9 @@ export function WorldMap({
     document.body.style.overflow = "hidden";
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (document.fullscreenElement === mapCard.current) void document.exitFullscreen();
-        else setExpanded(false);
+        if (document.fullscreenElement === mapCard.current) {
+          void document.exitFullscreen().catch(() => setExpanded(false));
+        } else setExpanded(false);
       }
     };
     document.addEventListener("keydown", escape);

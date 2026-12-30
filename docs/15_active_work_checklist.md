@@ -53,9 +53,11 @@ Updated 2026-12-30. This checklist tracks the current local worktree. It does no
 - [x] Extract Samsung Electronics & SK hynix 2025 CFS `Capex` (`47.52T` / `27.52T KRW`) and `Operating cash flow` (`85.32T` / `53.37T KRW`) via Open DART (`filings.py:parse_dart()`).
 - [x] Fix SingStat HS6/HS8 strict-prefix double-counting in `resolve_disjoint_rows()`, add `product_scope_summary` separation for `854232` / `852351` / `847330`, and align `config/sources/trade_cn_gacc.yaml` to `status: blocked`.
 - [x] Preflight ECB FX (`EXR/M.USD.EUR.SP00.A`): `119/119` months (`2017-01`–`2026-11`, `missing: []`).
-- [ ] Wire EDINET Kioxia (`E35948`) auto-lookup (or set `JP_EDINET_DOCUMENT_ID=S100YJ18`) and verify cash-flow PP&E CapEx tag against `Capex (overview)`.
-- [ ] Obtain written UNSD permission before redistributing UN Comtrade public preview datasets on Cloud Run or public GitHub.
-- [ ] Authenticate `gcloud` (`gcloud auth list` currently shows `No credentialed accounts`, `GOOGLE_APPLICATION_CREDENTIALS` unset) before deploying updated build/data to Cloud Run.
+- [x] Wire EDINET Kioxia (`E35948`) auto-lookup (`find_latest_edinet_doc()` with cash-flow PP&E CapEx fallback in `src/memory_intel/orchestration/filings.py`).
+- [x] Register 8 keyless candidate adapters in `src/memory_intel/ingestion/adapters/context_keyless.py` (all failing closed under Gate 1), add `config/supply_chain/fab_clusters.yaml` (16 clusters, structural linkage only), and add `mirror-audit` CLI subcommand in `src/memory_intel/reporting/mirror_audit.py`.
+- [x] Reconcile `docs/10_acceptance_checklist.md` and `config/modules/deferred_modules.yaml` with current implementation status.
+- [ ] Obtain written UNSD permission before redistributing UN Comtrade public preview datasets (`data/asia/`) on Cloud Run or public GitHub.
+- [x] Cloud Run Starter Tier deployment auth is live via `auth/access_token_file` (project `avian-lacing-ptpdm`, region `asia-southeast1`, service `memory-intel-dashboard`).
 - [ ] Keep Korea `data.go.kr` (non-resident verification constraint), China Customs (`trade_cn_gacc`), X API (`qual_x_api_v2`), and `prices_public_references` (DRAMeXchange) blocked under the rights log.
 - [ ] Keep Taiwan OGDL, SIA and WSTS information isolated from numeric customs totals.
 
@@ -68,11 +70,16 @@ Updated 2026-12-30. This checklist tracks the current local worktree. It does no
 - [x] Include the upstream source catalog and check candidate status separately from active ingestion.
 - [x] Fix `IndustryPage.tsx` World Bank source attribution (`World Bank · WB_...` instead of hardcoded `FRED · ...`) and trim timestamps to `YYYY-MM-DD`.
 - [x] Restore `flag-icons` (`278` bundled SVGs), replace `Globe3D.tsx` unconditional RAF loop with event-driven rendering, add `data-overview-date-range` badge in `OverviewPage.tsx`, and harden `scripts/prepare_cloud_run_bundle.py` permissions (`0755`/`0644`).
+- [x] Backend bug fixes & perf: B1 (`500→400`), B2 (`200→404`), B6 (structured `/api/context` unavailable entries), B8 (thread-safe `SnapshotReader` lock+gen), B10 (normalized cache keys), O3 (true streaming JSON export), O5 (`_overview_cache` reuse on `/api/briefing`), O6 (optional pagination on `/api/operator/quarantine`), O7 (immutable flag SVG caching), O8 (single-pass DuckDB facets).
+- [x] Frontend bug fixes & perf: B3 (bilingual `ErrorBoundary`), B4/B5 (`OperatorPage` fetch errors + poll churn fix), B7 (`exitFullscreen` guard), B9 (cancellation guards on Briefing/Mirror/Evidence), B11 (env-neutral footer), O1 (`echarts/core` tree-shaking dropping main JS chunk `1,470.65 kB → 1,032.14 kB`, `-29.8%` raw / `-29.4%` gzip), O2 (canvas instance reuse), O9 (`Globe3D` `featureByCode` Map).
+- [x] Fix root-anchored `.gcloudignore` and skip `node_modules` in `scripts/prepare_cloud_run_bundle.py` so `src/memory_intel/backups/` is preserved in Cloud Run bundles.
 
 ## Verification queue
 
-- [x] Frontend production build (`npm run build`, `278` flag SVGs bundled).
-- [x] Python test suite (`/home/antigravity/.venv/bin/python -m pytest -q`): **`297 passed, 1 warning in 128.01s`** (Starlette `httpx`/`httpx2` deprecation warning only).
+- [x] Frontend production build (`npx tsc --noEmit` exit `0`, `npm run build` exit `0`, `278` flag SVGs bundled, main chunk `index-Db6aZ0K2.js`).
+- [x] Python test suite (`/home/antigravity/.venv/bin/pytest -q --tb=short`): **`326 passed, 1 warning in 153.65s`** (Starlette `httpx`/`httpx2` deprecation warning only).
+- [x] Parallel Verification Wave passed (`reviewer_1` APPROVE, `reviewer_2` APPROVE, `challenger_1` APPROVE, `auditor_1` CLEAN).
 - [x] Chrome real-data QA across all 9 routes (EN & ZH-CN) at `1440×900` plus responsive spot-checks (`1024×768`, `768×1024`, `390×844`): 0 `pageerror`, 0 `console.error`, 0 HTTP ≥400, 0 px overflow, 5/5 `Globe3D` flags HTTP 200.
 - [ ] Physical Windows 10/11 launcher verification (`scripts/windows/`).
 - [ ] Update synthetic-fixture expectations in `frontend/e2e/dashboard.spec.ts` or run isolated with `PW_LOCAL=1` (`7 passed, 7 failed` only due to `REAL_PARTIAL` vs synthetic assertions).
+- [ ] Non-blocking follow-ups from verification wave: secondary param `.strip()`/casing in `/api/trade/history`, `..` path guard in `GLEIFLeiAdapter`/`CBSStatLineAdapter`, `math.isfinite()` guard in `mirror_audit._safe_float()`, minor `E402` lint cleanup in `tests/test_api_fixes_and_perf.py:18-20`, `batch_bytes` UTF-8 len, ZH-CN glossary approval, and Gate 1 maintainer sign-off.

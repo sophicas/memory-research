@@ -22,12 +22,23 @@ export function MirrorPage() {
   }, [discrepancyOnly, search]);
 
   useEffect(() => {
+    let current = true;
     api
       .mirror({ discrepancy_only: discrepancyOnly, search: search || undefined, page, page_size: pageSize })
-      .then(setData)
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : tr("Failed to load mirror data", "镜像数据加载失败"))
-      );
+      .then((res) => {
+        if (current) {
+          setError(null);
+          setData(res);
+        }
+      })
+      .catch((err) => {
+        if (current) {
+          setError(err instanceof Error ? err.message : tr("Failed to load mirror data", "镜像数据加载失败"));
+        }
+      });
+    return () => {
+      current = false;
+    };
   }, [discrepancyOnly, search, page]);
 
   const isValidPair = (p: MirrorResponse["pairs"][number]) => {

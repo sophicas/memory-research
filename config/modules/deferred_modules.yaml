@@ -8,13 +8,14 @@ deferred_modules:
   - id: company_master_financials
     name: "Company Master & Financials"
     target_phase: "Phase 8"
+    status: "REAL_PARTIAL"
     scope: "Corporate issuer master, segment revenues, capex, inventory, gross margins, and fiscal-to-calendar alignment."
     planned_metrics:
       - "Memory segment revenue (USD / native)"
       - "DRAM vs NAND revenue mix (where disclosed)"
       - "Capex & inventory days (DIO)"
       - "Gross/operating margins"
-    missing_data_rationale: "Deferred out of V1 trade-data baseline; filings adapters (SEC EDGAR, DART, MOPS, EDINET) catalogued only."
+    missing_data_rationale: "REAL_PARTIAL active in data/context/ (SEC EDGAR XBRL for Micron/WDC/SanDisk, Open DART for Samsung/SK hynix with CF CapEx+OCF, TWSE MOPS). Kioxia EDINET doc auto-lookup and GLEIF LEI adapter ready offline; segment-level DRAM/NAND splits and DIO remain deferred."
 
   - id: supply_chain_capacity
     name: "Supply Chain & Capacity"
@@ -24,7 +25,7 @@ deferred_modules:
       - "Announced wafer starts per month (WSPM)"
       - "Node mix & capex announcements"
       - "OSAT / packaging hub linkage"
-    missing_data_rationale: "Requires structured corporate disclosures and verified public capacity datasets not yet approved."
+    missing_data_rationale: "Canonical fab-cluster geographic metadata added (config/supply_chain/fab_clusters.yaml) with USGS/Open-Meteo adapters offline-tested; verified public WSPM capacity datasets remain deferred."
 
   - id: demand_context
     name: "Demand Context"
@@ -38,6 +39,7 @@ deferred_modules:
   - id: prices_cycle_indicators
     name: "Prices & Cycle Indicators"
     target_phase: "Phase 8"
+    status: "BLOCKED"
     scope: "DRAM/NAND/HBM spot and contract prices alongside cycle indicators."
     planned_metrics:
       - "Spot vs contract price spreads"
@@ -47,29 +49,32 @@ deferred_modules:
   - id: macro_policy_geopolitics
     name: "Macro, Policy & Geopolitics"
     target_phase: "Phase 8"
+    status: "REAL_PARTIAL"
     scope: "Macroeconomic context (FRED/IMF/WB/OECD), export controls (US BIS Federal Register), tariffs, and EU Chips Act notices."
     planned_metrics:
       - "Policy event timeline (ECCN / Entity List)"
       - "Semiconductor PPI / IP context"
-    missing_data_rationale: "Deferred out of V1 core trade intelligence scope; candidate sources catalogued only."
+    missing_data_rationale: "REAL_PARTIAL active (FRED/World Bank in data/context/ and 48 policy releases in data/policy/ vintage p20261229_085521_604246). Keyless adapters for BoJ, OpenDOSM, CBS StatLine, StatCan, UK HMRC tariff, USGS, and Open-Meteo are offline-tested pending Gate 1 approval."
 
   - id: forecasting
     name: "Forecasting"
     target_phase: "Phase 8"
+    status: "DEFERRED"
     scope: "Forward-looking scenario models and projections strictly separated from historical observations."
     planned_metrics:
       - "Supply-demand balance scenarios"
       - "Forecast vs actual tracking error"
-    missing_data_rationale: "Requires verified historical V1 data baseline and explicit forecast/observed isolation."
+    missing_data_rationale: "Strictly deferred out of current baseline; requires verified historical V1 data baseline and explicit forecast/observed isolation."
 
   - id: investment_opinions
     name: "Investment Opinions & Ratings"
     target_phase: "Phase 8"
+    status: "DEFERRED"
     scope: "Human-reviewed investment thesis/rating layer separate from factual trade statistics."
     planned_metrics:
       - "Human-authored conviction log"
       - "Evidence links to snapshots"
-    missing_data_rationale: "Explicitly out of V1 scope; never blend opinions with observed data."
+    missing_data_rationale: "Strictly deferred / out of scope; never blend opinions with observed data."
 
   - id: hosted_web_app
     name: "Boss-Facing Hosted Web App"
@@ -97,9 +102,10 @@ v1_1_ux_deferrals:
   - id: live_zh_cn_toggle
     name: "Live ZH-CN UI Toggle"
     target_phase: "V1.1"
+    status: "REAL_PARTIAL"
     scope: "Enable live Simplified Chinese UI language switching after maintainer approves docs/glossary_en_zh.yaml."
     planned_metrics: ["Approved glossary terms %"]
-    missing_data_rationale: "English-first UI in V1; i18n scaffolding and ~220+ term draft glossary delivered in Phase 0 (locked Q19)."
+    missing_data_rationale: "Bilingual EN/ZH-CN toggle is live across the 9 dashboard routes using draft docs/glossary_en_zh.yaml; formal human glossary approval (draft -> approved) remains pending."
 
   - id: windows_task_scheduler
     name: "Windows Task Scheduler Automation"

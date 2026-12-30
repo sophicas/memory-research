@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { I18nProvider } from "./i18n";
 import { api } from "./lib/api";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { OverviewPage } from "./pages/OverviewPage";
 const IndustryPage = lazy(() => import("./pages/IndustryPage").then((module) => ({ default: module.IndustryPage })));
@@ -40,20 +41,22 @@ export function App() {
     <I18nProvider>
       <BrowserRouter>
         <Layout health={health} healthLoading={healthLoading}>
-          <Suspense fallback={<div className="min-h-[50vh] grid place-items-center text-sm text-[#486581]">Loading…</div>}>
-            <Routes>
-            <Route path="/" element={<OverviewPage />} />
-            <Route path="/industry" element={<IndustryPage />} />
-            <Route path="/history" element={<HistoryPage />} />
-            <Route path="/trade" element={<TradePage />} />
-            <Route path="/mirror" element={<MirrorPage />} />
-            <Route path="/evidence" element={<EvidencePage />} />
-            <Route path="/methodology" element={<MethodologyPage />} />
-            <Route path="/briefing" element={<BriefingPage />} />
-            <Route path="/operator" element={<OperatorPage onSnapshotUpdated={loadHealth} />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </Suspense>
+          <ErrorBoundary>
+            <Suspense fallback={<div className="min-h-[50vh] grid place-items-center text-sm text-[#486581]">Loading…</div>}>
+              <Routes>
+                <Route path="/" element={<OverviewPage />} />
+                <Route path="/industry" element={<IndustryPage />} />
+                <Route path="/history" element={<HistoryPage />} />
+                <Route path="/trade" element={<TradePage />} />
+                <Route path="/mirror" element={<MirrorPage />} />
+                <Route path="/evidence" element={<EvidencePage />} />
+                <Route path="/methodology" element={<MethodologyPage />} />
+                <Route path="/briefing" element={<BriefingPage />} />
+                <Route path="/operator" element={<OperatorPage onSnapshotUpdated={loadHealth} />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
         </Layout>
       </BrowserRouter>
     </I18nProvider>

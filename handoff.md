@@ -1,8 +1,24 @@
-# Global Memory Industry Intelligence System · 29 December 2026
+# Global Memory Industry Intelligence System · 30 December 2026
 
-Active branch: `feat/full-orca-sync-20261229` (base `afa3829`, 22 commits ahead of `origin/main` `9ce771d`; working tree holds verified M2–M6a edits pending independent verification and release). Gate 1 remains closed (`gate_1_approved: false`, `live_ingestion_enabled: false`).
+Active branch: `feat/full-orca-sync-20261229` (base `93b0d09`, cleanly synced with `main` upon release). Gate 1 remains closed (`gate_1_approved: false`, `live_ingestion_enabled: false`). Cloud Run Starter Tier deployment auth is live via `auth/access_token_file` (project `avian-lacing-ptpdm`, region `asia-southeast1`, service `memory-intel-dashboard`).
 
-## Completed Work (M1–M6a)
+## Completed Work (2026-12-30 Session — Bug Fixes, Perf, Features & Bundle Fix)
+
+- **Backend Bug Fixes & Perf (`src/memory_intel/api/`):**
+  - B1 (`500→400` on invalid `snapshot_id`), B2 (`200→404` on missing `snapshot_id`), B6 (structured `/api/context` unavailable entries), B8 (thread-safe `SnapshotReader` lock + cache generation), B10 (normalized cache keys on `/api/trade/history`).
+  - O3 (true streaming JSON export on `/api/exports/json`), O5 (`_overview_cache` reuse on `/api/briefing`), O6 (optional pagination on `/api/operator/quarantine`), O7 (immutable flag SVG caching), O8 (single-pass DuckDB facets).
+- **Frontend Bug Fixes & Perf (`frontend/src/`):**
+  - B3 (bilingual `ErrorBoundary`), B4/B5 (`OperatorPage` fetch error surfacing + poll churn fix), B7 (`exitFullscreen` guard), B9 (cancellation guards on Briefing/Mirror/Evidence), B11 (env-neutral footer).
+  - O1 (`echarts/core` tree-shaking dropping main JS chunk `1,470.65 kB → 1,032.14 kB`, `-29.8%` raw / `-29.4%` gzip; main chunk `index-Db6aZ0K2.js`), O2 (canvas instance reuse), O9 (`Globe3D` `featureByCode` Map).
+- **Gate-1-Safe Features & Docs:**
+  - Registered 8 keyless candidate adapters in `src/memory_intel/ingestion/adapters/context_keyless.py` (all failing closed under Gate 1).
+  - Added `config/supply_chain/fab_clusters.yaml` (16 clusters, coordinates and structural linkage only — no synthetic capacity/revenue).
+  - Added Kioxia EDINET `find_latest_edinet_doc()` auto-lookup with cash-flow CapEx fallback in `src/memory_intel/orchestration/filings.py`.
+  - Added `mirror-audit` CLI subcommand in `src/memory_intel/reporting/mirror_audit.py` (strictly separates FOB/CIF valuation bases).
+  - Reconciled `docs/10_acceptance_checklist.md` and `config/modules/deferred_modules.yaml`.
+  - Fixed root-anchored `.gcloudignore` and skipped `node_modules` in `scripts/prepare_cloud_run_bundle.py` so `src/memory_intel/backups/` is preserved in Cloud Run bundles.
+
+## Completed Work (Prior M1–M6a)
 
 - **Baseline & Integration (M1):** Fast-forwarded `feat/full-orca-sync-20261229` to `afa3829`. Confirmed `config/app.yaml` Gate 1 closed (`false`/`false`).
 - **Data Consistency & Double-Counting Fixes (M2):**
@@ -34,22 +50,33 @@ Active branch: `feat/full-orca-sync-20261229` (base `afa3829`, 22 commits ahead 
 
 - **Active snapshot:** `snap_20261229_035338_be305b` (`REAL_PARTIAL`, `is_synthetic: false`).
 - **Active context vintage:** **`v20261229_220916`** (`14` series, `20` policy, `89` raw / `120` merged financials, `unavailable: []`).
-- **Python regression suite (M6a):** `/home/antigravity/.venv/bin/python -m pytest -q` → **`297 passed, 1 warning in 128.01s (0:02:08)`** (Starlette `httpx`/`httpx2` deprecation warning only).
-- **Frontend build:** `npm run build` (`tsc --noEmit && vite build`) exited `0`; `278` bundled SVG flags.
+- **Python regression suite:** `/home/antigravity/.venv/bin/pytest -q --tb=short` → **`326 passed, 1 warning in 153.65s`** (Starlette `httpx`/`httpx2` deprecation warning only).
+- **Frontend build:** `npx tsc --noEmit` exit `0`, `npm run build` exit `0`; `278` bundled SVG flags; main JS chunk `1,470.65 kB → 1,032.14 kB` (`index-Db6aZ0K2.js`).
+- **Parallel Verification Wave:** **PASS** — `reviewer_1` APPROVE, `reviewer_2` APPROVE, `challenger_1` APPROVE, `auditor_1` CLEAN.
 - **Playwright suite:** `PW_CHANNEL=chrome npx playwright test` → `7 passed, 7 failed` (all 7 failures are synthetic-fixture assertions against live `REAL_PARTIAL` data).
 - **Blocked sources preserved:** `trade_cn_gacc`, `qual_x_api_v2`, `prices_public_references` (all `status: blocked`, `retirement_status: blocked`, `decision_status: denied`).
+- **Live Cloud Run Deployment:**
+  - Service: `memory-intel-dashboard` (`asia-southeast1`, project `avian-lacing-ptpdm`)
+  - URL: `https://memory-intel-dashboard-1072959718789.asia-southeast1.run.app`
+  - Prior rollback revisions kept intact: `memory-intel-dashboard-00028-xdz`, `memory-intel-dashboard-00030-jr7`
+  - Active revision: **`memory-intel-dashboard-00031-m62`** (`ACTIVE: yes`, 100% traffic, deployed `2026-12-30 17:35:55 UTC`)
+  - Live HTTP smoke tests (7/7 PASS): `/` 200 (`index-Db6aZ0K2.js`), `/api/health` 200 (`status=ok`, `snap_20261229_035338_be305b`, `is_synthetic=False`), `/api/overview` 200 (`3.3 MB`), `/api/briefing/html?snapshot_id=../../etc/passwd` **400**, `/api/briefing/html?snapshot_id=nonexistent_snap` **404**, `/api/operator/quarantine?page=1&page_size=5` **200** (`3.1 KB`, `total=6437`, `validation_issues=5`), `/assets/flags/us-C73uVeEr.svg` **200** (`Cache-Control: public, max-age=31536000, immutable`).
 
-## Remaining Gaps & External Dependencies
+## Remaining Gaps, Follow-ups & External Dependencies
 
 1. **Gate 1 approval (`config/app.yaml`):** Needed before bulk US Census HS10 or Japan e-Stat HS9 historical ingestion (`gate_1_approved: false`, `live_ingestion_enabled: false`).
-2. **EDINET Kioxia auto-lookup:** `JP_EDINET_DOCUMENT_ID` is not set in `.env`; add auto-lookup (or set `S100YJ18`) and verify cash-flow PP&E CapEx tag vs `Capex (overview)`.
-3. **`USITC_DATAWEB_API_KEY` rotation:** Expires **`2027-01-12`**.
-4. **UN Comtrade preview redistribution:** Written UNSD permission required before distributing `data/asia/` previews on Cloud Run or public GitHub.
-5. **Cloud Run authentication:** `gcloud auth list` shows `No credentialed accounts` and `GOOGLE_APPLICATION_CREDENTIALS` is unset; authentication is required before deploying the verified build/data bundle.
+2. **Non-blocking code hardening follow-ups (from verification wave):**
+   - Secondary param `.strip()` / consistent casing in `/api/trade/history` (`product_group`, `valuation_basis`, `matrix_reporters`, `sm_reporters`).
+   - Reject `..` / path separators in `GLEIFLeiAdapter.build_request()` and `CBSStatLineAdapter.build_request()`.
+   - Guard `mirror_audit._safe_float()` with `math.isfinite()`.
+   - Minor `E402` lint cleanup in `tests/test_api_fixes_and_perf.py:18-20`.
+   - `batch_bytes` UTF-8 byte length accuracy in streaming JSON export.
+3. **ZH-CN glossary approval:** Review draft translations and add missing `LABELS_ZH` entries for 10 World Bank titles.
+4. **`USITC_DATAWEB_API_KEY` rotation:** Expires **`2027-01-12`**.
+5. **UN Comtrade preview redistribution:** Written UNSD permission required before distributing `data/asia/` previews on Cloud Run or public GitHub.
 6. **External/resident restrictions:** Korea `data.go.kr` requires Korean account/identity verification; China Customs, X API v2, and commercial pricing (TrendForce/DRAMeXchange) remain blocked; Taiwan OGDL/SIA/WSTS remain isolated from customs totals.
-7. **Data caveats:** Sandisk FY2023–FY2025 carve-out rows overlap WDC pre-spin-off intervals (never sum); World Bank lacks `TWN` and `CHN` `NV.IND.MANF.KD.ZG`; Japan e-Stat 2026 tables remain preliminary; CXMT/YMTC remain unquantified; 10 World Bank titles lack `LABELS_ZH` entries.
-8. **Git sync & release:** Local `main` is behind `origin/main` by 35 commits (`c7d0cba` vs `9ce771d`); `feat/full-orca-sync-20261229` is 22 commits ahead / 0 behind `origin/main`. Sync cleanly during the release step after independent verification.
-9. **Physical Windows 10/11 launcher verification:** Not yet run on a real Windows machine.
+7. **Data caveats:** Sandisk FY2023–FY2025 carve-out rows overlap WDC pre-spin-off intervals (never sum); World Bank lacks `TWN` and `CHN` `NV.IND.MANF.KD.ZG`; Japan e-Stat 2026 tables remain preliminary; CXMT/YMTC remain unquantified.
+8. **Physical Windows 10/11 launcher verification:** Not yet run on a real Windows machine.
 
 ## References
 

@@ -43,12 +43,20 @@ export function EvidencePage() {
   const [selectedSource, setSelectedSource] = useState<SourceRecord | null>(null);
 
   useEffect(() => {
+    let current = true;
     api
       .evidence()
-      .then(setData)
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : tr("Failed to load evidence", "证据目录加载失败"))
-      );
+      .then((res) => {
+        if (current) setData(res);
+      })
+      .catch((err) => {
+        if (current) {
+          setError(err instanceof Error ? err.message : tr("Failed to load evidence", "证据目录加载失败"));
+        }
+      });
+    return () => {
+      current = false;
+    };
   }, []);
 
   if (error) {

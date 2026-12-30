@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 import uuid
 from collections import OrderedDict, defaultdict
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 class _BoundedLRUCache:
@@ -50,7 +53,7 @@ from memory_intel.api.snapshot_reader import SnapshotBundle, SnapshotReader
 from memory_intel.audit.log import AuditLog
 from memory_intel.mirror.engine import MIRROR_JOIN_KEYS
 from memory_intel.orchestration.pipeline import JobRegistry, JobStatus, RefreshOrchestrator
-from memory_intel.reporting.exporters import export_csv, export_json_bytes
+from memory_intel.reporting.exporters import export_csv, export_json
 from memory_intel.reporting.html_briefing import render_html_briefing
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
@@ -1201,8 +1204,14 @@ def create_app(
                 if row.get("status") not in ("reported",)
                 and str(row.get("source") or "") not in present_sources
             ]
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to load disclosures in /api/context: %s", exc, exc_info=True)
+            payload["unavailable"] = payload.get("unavailable", []) + [
+                {
+                    "source": "disclosures",
+                    "reason": f"Failed to load disclosures: {exc.__class__.__name__}: {exc}",
+                }
+            ]
         try:
             from memory_intel.orchestration.policy import load_policy
             policy = load_policy(resolved_data)
@@ -1217,8 +1226,14 @@ def create_app(
             payload["policy"] = merged_pol
             payload["policy_vintage"] = policy.get("vintage")
             payload["unavailable"] = payload.get("unavailable", []) + policy.get("unavailable", [])
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to load policy events in /api/context: %s", exc, exc_info=True)
+            payload["unavailable"] = payload.get("unavailable", []) + [
+                {
+                    "source": "policy",
+                    "reason": f"Failed to load policy events: {exc.__class__.__name__}: {exc}",
+                }
+            ]
         payload["qualitative_sources"] = [
             {
                 "source_id": "qual_sia",
@@ -1845,13 +1860,14 @@ def create_app(
 
         cache_key = (
             vintage, counting,
-            date_from or "",
-            date_to or "",
-            reporter or "",
-            partner or "",
-            flow or "",
-            hs_code or "",
-            product_group, customs_regime, source_id, classification_revision, valuation_basis, search or "",
+            (date_from or "").strip(),
+            (date_to or "").strip(),
+            (reporter or "").strip().upper(),
+            (partner or "").strip().upper(),
+            (flow or "").strip().lower(),
+            (hs_code or "").strip(),
+            product_group, customs_regime, source_id, classification_revision, valuation_basis,
+            (search or "").strip().upper(),
             (matrix_reporters or "").upper(),
             (matrix_partners or "").upper(),
             (sm_reporters or "").upper(),
@@ -1869,27 +1885,40 @@ def create_app(
         try:
             facets = _trade_history_facets_cache.get((vintage, counting))
             if facets is None:
-                periods = [str(r[0]) for r in con.execute("SELECT DISTINCT month FROM panel ORDER BY month").fetchall() if r[0]]
-                reporters_f = [str(r[0]) for r in con.execute("SELECT DISTINCT reporter FROM panel ORDER BY reporter").fetchall() if r[0]]
-                partners_f = [str(r[0]) for r in con.execute("SELECT DISTINCT partner FROM panel ORDER BY partner").fetchall() if r[0]]
-                flows_f = [str(r[0]) for r in con.execute("SELECT DISTINCT flow FROM panel ORDER BY flow").fetchall() if r[0]]
-                hs_f = [str(r[0]) for r in con.execute("SELECT DISTINCT hs6 FROM panel ORDER BY hs6").fetchall() if r[0]]
-                revs_f = [str(r[0]) for r in con.execute("SELECT DISTINCT revision FROM panel ORDER BY revision").fetchall() if r[0]]
+                facet_row = con.execute(
+                    """
+                    SELECT
+                        LIST(DISTINCT month ORDER BY month) FILTER (WHERE month IS NOT NULL),
+                        LIST(DISTINCT reporter ORDER BY reporter) FILTER (WHERE reporter IS NOT NULL),
+                        LIST(DISTINCT partner ORDER BY partner) FILTER (WHERE partner IS NOT NULL),
+                        LIST(DISTINCT flow ORDER BY flow) FILTER (WHERE flow IS NOT NULL),
+                        LIST(DISTINCT hs6 ORDER BY hs6) FILTER (WHERE hs6 IS NOT NULL),
+                        LIST(DISTINCT revision ORDER BY revision) FILTER (WHERE revision IS NOT NULL),
+                        LIST(DISTINCT source_id ORDER BY source_id),
+                        LIST(DISTINCT valuation ORDER BY valuation),
+                        LIST(DISTINCT IF(source_id='trade_un_comtrade','total','direct') ORDER BY IF(source_id='trade_un_comtrade','total','direct'))
+                    FROM panel
+                    """
+                ).fetchone()
+                periods = [str(v) for v in (facet_row[0] or []) if v]
+                reporters_f = [str(v) for v in (facet_row[1] or []) if v]
+                partners_f = [str(v) for v in (facet_row[2] or []) if v]
+                flows_f = [str(v) for v in (facet_row[3] or []) if v]
+                hs_f = [str(v) for v in (facet_row[4] or []) if v]
+                revs_f = [str(v) for v in (facet_row[5] or []) if v]
                 facets = {
                     "reporters": reporters_f,
                     "partners": partners_f,
                     "flows": flows_f,
                     "hs_codes": hs_f,
                     "product_groups": ["Memory ICs (HS 854232)", "Solid-state storage (HS 852351)", "Computer Parts (HS 847330)"],
-                    "source_ids": [r[0] for r in con.execute("SELECT DISTINCT source_id FROM panel ORDER BY 1").fetchall()],
-                    "valuation_bases": [r[0] for r in con.execute("SELECT DISTINCT valuation FROM panel ORDER BY 1").fetchall()],
+                    "source_ids": list(facet_row[6] or []),
+                    "valuation_bases": list(facet_row[7] or []),
                     "statuses": ["observed"],
                     "periods": periods,
                     "frequencies": ["M"],
                     "classification_revisions": revs_f,
-                    "customs_regimes": [r[0] for r in con.execute(
-                        "SELECT DISTINCT IF(source_id='trade_un_comtrade','total','direct') FROM panel ORDER BY 1"
-                    ).fetchall()],
+                    "customs_regimes": list(facet_row[8] or []),
                     "country_groups": [],
                 }
                 _trade_history_facets_cache[vintage, counting] = facets
@@ -2560,11 +2589,21 @@ def create_app(
             },
         }
 
+    def _load_snapshot_or_error(snapshot_id: str | None) -> SnapshotBundle:
+        try:
+            return snapshot_reader.load_snapshot(snapshot_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid snapshot_id") from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Snapshot not found") from exc
+
     @app.get("/api/briefing")
     def api_briefing() -> dict[str, Any]:
         bundle = snapshot_reader.load_active()
         rows = snapshot_reader.merged_observations(bundle)
-        overview_data = _compute_overview(bundle, rows)
+        overview_data = _overview_cache.get((bundle.snapshot_id, "", ""))
+        if overview_data is None:
+            overview_data = _compute_overview(bundle, rows)
         sections = _build_briefing_sections(bundle, rows, catalog, overview_data)
         return {
             "snapshot_meta": bundle.banner_meta(),
@@ -2592,7 +2631,7 @@ def create_app(
         snapshot_id: str | None = Query(default=None),
         generated_ts: str | None = Query(default=None),
     ) -> Response:
-        bundle = snapshot_reader.load_snapshot(snapshot_id)
+        bundle = _load_snapshot_or_error(snapshot_id)
         rows = snapshot_reader.merged_observations(bundle)
         html = render_html_briefing(
             bundle,
@@ -2670,7 +2709,7 @@ def create_app(
         snapshot_id: str | None = Query(default=None),
         generated_ts: str | None = Query(default=None),
     ) -> Response:
-        bundle = snapshot_reader.load_snapshot(snapshot_id)
+        bundle = _load_snapshot_or_error(snapshot_id)
         rows = snapshot_reader.merged_observations(bundle)
         rows = _prefilter_extended_trade_rows(
             rows,
@@ -2736,7 +2775,7 @@ def create_app(
         snapshot_id: str | None = Query(default=None),
         generated_ts: str | None = Query(default=None),
     ) -> Response:
-        bundle = snapshot_reader.load_snapshot(snapshot_id)
+        bundle = _load_snapshot_or_error(snapshot_id)
         rows = snapshot_reader.merged_observations(bundle)
         rows = _prefilter_extended_trade_rows(
             rows,
@@ -2760,23 +2799,45 @@ def create_app(
             "search": search,
             "include_reexports": include_reexports,
         }
-        payload = export_json_bytes(
+        envelope = export_json(
             bundle,
             rows,
             filters=filters,
             generated_ts=generated_ts,
         )
+        records = envelope.pop("records", [])
         filename = f"memory_intel_trade_{bundle.snapshot_id or 'none'}.json"
         from fastapi.responses import StreamingResponse
 
-        chunk_size = 65536
+        def _iter_json_chunks():
+            header_parts = ["{"]
+            for key in sorted(envelope):
+                header_parts.append(json.dumps(key, ensure_ascii=False))
+                header_parts.append(":")
+                header_parts.append(
+                    json.dumps(envelope[key], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+                )
+                header_parts.append(",")
+            header_parts.append('"records":[')
+            yield "".join(header_parts).encode("utf-8")
 
-        def _iter_chunks():
-            for i in range(0, len(payload), chunk_size):
-                yield payload[i : i + chunk_size]
+            batch: list[str] = []
+            batch_bytes = 0
+            for idx, row in enumerate(records):
+                encoded = json.dumps(row, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+                piece = f",{encoded}" if idx else encoded
+                batch.append(piece)
+                batch_bytes += len(piece)
+                if batch_bytes >= 65536:
+                    yield "".join(batch).encode("utf-8")
+                    batch.clear()
+                    batch_bytes = 0
+            if batch:
+                yield "".join(batch).encode("utf-8")
+            yield b"]}"
 
         return StreamingResponse(
-            _iter_chunks(),
+            _iter_json_chunks(),
             media_type="application/json; charset=utf-8",
             headers={
                 "Content-Disposition": f'attachment; filename="{filename}"',
@@ -2800,14 +2861,36 @@ def create_app(
         }
 
     @app.get("/api/operator/quarantine")
-    def api_operator_quarantine() -> dict[str, Any]:
+    def api_operator_quarantine(
+        page: int | None = Query(default=None, ge=1),
+        page_size: int | None = Query(default=None, ge=1, le=500),
+    ) -> dict[str, Any]:
         bundle = snapshot_reader.load_active()
+        quarantine_all = bundle.quarantine_queue
+        issues_all = bundle.validation_issues
+        q_count = len(quarantine_all)
+        i_count = len(issues_all)
+        if page is None and page_size is None:
+            return {
+                "snapshot_meta": bundle.banner_meta(),
+                "quarantine_queue": quarantine_all,
+                "validation_issues": issues_all,
+                "quarantine_count": q_count,
+                "issues_count": i_count,
+            }
+        eff_page = page or 1
+        eff_size = page_size or 100
+        start = (eff_page - 1) * eff_size
+        end = start + eff_size
         return {
             "snapshot_meta": bundle.banner_meta(),
-            "quarantine_queue": bundle.quarantine_queue,
-            "validation_issues": bundle.validation_issues,
-            "quarantine_count": len(bundle.quarantine_queue),
-            "issues_count": len(bundle.validation_issues),
+            "quarantine_queue": quarantine_all[start:end],
+            "validation_issues": issues_all[start:end],
+            "quarantine_count": q_count,
+            "issues_count": i_count,
+            "total": max(q_count, i_count),
+            "page": eff_page,
+            "page_size": eff_size,
         }
 
     @app.get("/api/operator/audit")
@@ -2980,7 +3063,7 @@ def create_app(
             if candidate.is_file():
                 headers = (
                     {"Cache-Control": "public, max-age=31536000, immutable"}
-                    if re.fullmatch(r"assets/[\w.-]+-[\w-]{8}\.(js|css)", full_path) else
+                    if re.fullmatch(r"assets/(?:flags/)?[\w.-]+-[\w-]{8}\.(js|css|svg)", full_path) else
                     {"Cache-Control": "no-cache"}
                 )
                 return FileResponse(candidate, headers=headers)

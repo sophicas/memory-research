@@ -310,6 +310,12 @@ export function Globe3D({
 
   const features = useMemo(() => parseGeoFeatures(chinese, geoJson), [geoJson,chinese]);
 
+  const featureByCode = useMemo(() => {
+    const m = new Map<string, GlobeFeature>();
+    for (const f of features) m.set(f.code, f);
+    return m;
+  }, [features]);
+
   // Precompute flat Float32Array rings once per geoJson load
   const featureCache = useMemo(
     () =>
@@ -419,18 +425,18 @@ export function Globe3D({
   // Smoothly focus camera on selected country when user clicks it
   useEffect(() => {
     if (!selectedCode) return;
-    const hit = features.find((f) => f.code === selectedCode.toUpperCase());
+    const hit = featureByCode.get(selectedCode.toUpperCase());
     if (hit) {
       targetRotRef.current = [-hit.centroid[0], Math.max(-60, Math.min(60, hit.centroid[1]))];
       velRef.current = [0, 0];
       requestRenderRef.current();
     }
-  }, [selectedCode, features]);
+  }, [selectedCode, featureByCode]);
 
   // Hit-test country polygons on the visible front hemisphere with bbox pre-filter
   const hitTestCountry = (mx: number, my: number, width: number, height: number): GlobeFeature | null => {
     const pin=pinAt(mx,my);
-    if(pin) return features.find(f=>f.code===pin.code)??null;
+    if(pin) return featureByCode.get(pin.code)??null;
     const cx = width / 2;
     const cy = height / 2;
     const radius = Math.min(width, height) * 0.43 * zoomRef.current;
@@ -1071,7 +1077,7 @@ export function Globe3D({
   return (
     <div ref={wrapperRef} className={`relative ${expanded?"flex-1 min-h-0":"h-[420px] sm:h-[clamp(460px,60vh,700px)]"} bg-[#020914] select-none overflow-hidden`}>
       {selected.map(code=>{
-        const feature=features.find(f=>f.code===code);
+        const feature=featureByCode.get(code);
         return feature?.flag && <img key={code} data-globe-flag={code} alt={feature.name}
           src={feature.flag} ref={img=>{if(img) flagNodes.current.set(code,img); else flagNodes.current.delete(code);}}
           className="absolute left-0 top-0 pointer-events-none z-[2] h-6 w-8 rounded-sm border-2 border-[#8ce5fa] bg-[#061329] shadow-md" />;

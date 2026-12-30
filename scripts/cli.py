@@ -272,6 +272,47 @@ def _cmd_export_json(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_mirror_audit(args: argparse.Namespace) -> int:
+    from memory_intel.api.snapshot_reader import SnapshotReader
+    from memory_intel.reporting.mirror_audit import (
+        build_mirror_audit_report,
+        render_mirror_audit_markdown,
+    )
+
+    reader = SnapshotReader(Path(args.data_dir))
+    bundle = reader.load_snapshot(args.snapshot_id)
+    report = build_mirror_audit_report(
+        bundle.mirror_comparisons,
+        snapshot_id=bundle.snapshot_id,
+        discrepancy_threshold_pct=float(args.threshold_pct),
+        top_n=int(args.top_n),
+    )
+    rendered = (
+        render_mirror_audit_markdown(report)
+        if args.format == "markdown"
+        else json.dumps(report, indent=2)
+    )
+    if args.output:
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(rendered + "\n", encoding="utf-8")
+        print(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "output": str(out_path),
+                    "format": args.format,
+                    "snapshot_id": bundle.snapshot_id,
+                    "discrepancy_count": report["summary"]["discrepancy_count"],
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(rendered)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="memory-intel",
@@ -454,6 +495,18 @@ def build_parser() -> argparse.ArgumentParser:
         return 0
 
     history.set_defaults(func=run_history)
+
+    p_mirror = sub.add_parser(
+        "mirror-audit",
+        help="Generate exporter-FOB vs importer-CIF mirror-gap reconciliation report (JSON or Markdown)",
+    )
+    p_mirror.add_argument("--data-dir", default=str(REPO_ROOT / "data"))
+    p_mirror.add_argument("--snapshot-id", default=None)
+    p_mirror.add_argument("--threshold-pct", type=float, default=10.0)
+    p_mirror.add_argument("--top-n", type=int, default=20)
+    p_mirror.add_argument("--format", choices=("json", "markdown"), default="json")
+    p_mirror.add_argument("--output", default=None, help="Optional output file path (prints to stdout if omitted)")
+    p_mirror.set_defaults(func=_cmd_mirror_audit)
     return parser
 
 

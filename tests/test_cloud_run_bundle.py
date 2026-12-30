@@ -1,0 +1,156 @@
+"""Unit tests for Cloud Run source bundle preparation and .gcloudignore rules."""
+from __future__ import annotations
+
+import fnmatch
+from pathlib import Path
+
+from scripts.prepare_cloud_run_bundle import prepare_bundle
+
+
+def _make_minimal_source(source: Path) -> None:
+    (source / "data" / "snapshots").mkdir(parents=True)
+    (source / "data" / "history").mkdir(parents=True)
+    (source / "data" / "snapshots" / "last_good.pointer").write_text("snap_1\n", encoding="utf-8")
+    (source / "data" / "history" / "active.txt").write_text("v1\n", encoding="utf-8")
+
+
+def _gcloudignore_matches(rules: list[str], rel_path: str) -> bool:
+    """Evaluate simplified .gcloudignore rules (anchored leading '/', dir trailing '/')."""
+    normalized = rel_path.replace("\\", "/").lstrip("/")
+    parts = normalized.split("/")
+    for raw_rule in rules:
+        rule = raw_rule.strip()
+        if not rule or rule.startswith("#"):
+            continue
+        is_dir_rule = rule.endswith("/")
+        pattern = rule[:-1] if is_dir_rule else rule
+        anchored = pattern.startswith("/")
+        pattern = pattern.lstrip("/")
+        if anchored:
+            if is_dir_rule:
+                # Matches a directory at the root path (and anything inside it).
+                if normalized == pattern or normalized.startswith(pattern + "/"):
+                    return True
+            else:
+                if fnmatch.fnmatch(normalized, pattern):
+                    return True
+        else:
+            if is_dir_rule:
+                # Matches any directory segment with this name (and anything inside it).
+                if any(fnmatch.fnmatch(part, pattern) for part in parts):
+                    return True
+            else:
+                if any(fnmatch.fnmatch(part, pattern) for part in parts) or fnmatch.fnmatch(
+                    normalized, pattern
+                ):
+                    return True
+    return False
+
+
+def test_gcloudignore_root_anchors_backups_and_raw(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    _make_minimal_source(source)
+    bundle = prepare_bundle(source, tmp_path / "bundle")
+
+    lines = [
+        line.strip()
+        for line in (bundle / ".gcloudignore").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+    expected_rules = {
+        ".git/",
+        ".env*",
+        ".venv/",
+        "venv/",
+        "node_modules/",
+        "/backups/",
+        "/raw/",
+        "/data/raw/",
+        "/data/backups/",
+        "/data/asia/",
+        "__pycache__/",
+        ".ruff_cache/",
+        ".pytest_cache/",
+        "*.pyc",
+    }
+    assert expected_rules.issubset(set(lines))
+    assert "backups/" not in lines
+    assert "raw/" not in lines
+
+    # Excluded paths
+    assert _gcloudignore_matches(lines, "backups/archive.tar.gz")
+    assert _gcloudignore_matches(lines, "raw/dump.json")
+    assert _gcloudignore_matches(lines, "data/raw/secret.json")
+    assert _gcloudignore_matches(lines, "data/backups/old.duckdb")
+    assert _gcloudignore_matches(lines, "data/asia/un_comtrade.parquet")
+    assert _gcloudignore_matches(lines, ".env")
+    assert _gcloudignore_matches(lines, ".env.local")
+    assert _gcloudignore_matches(lines, "node_modules/pkg/index.js")
+    assert _gcloudignore_matches(lines, "frontend/node_modules/vite/index.js")
+    assert _gcloudignore_matches(lines, "src/memory_intel/__pycache__/app.cpython-313.pyc")
+    assert _gcloudignore_matches(lines, "src/.ruff_cache/0.8/cache")
+    assert _gcloudignore_matches(lines, "src/.pytest_cache/v/cache")
+    assert _gcloudignore_matches(lines, "src/memory_intel/mod.pyc")
+
+    # Package source subdirectories named backups/ or raw/ MUST remain included
+    assert not _gcloudignore_matches(lines, "src/memory_intel/backups/manager.py")
+    assert not _gcloudignore_matches(lines, "src/memory_intel/backups/__init__.py")
+    assert not _gcloudignore_matches(lines, "src/memory_intel/raw/helpers.py")
+
+
+def test_prepare_bundle_preserves_package_backups_and_skips_node_modules_and_caches(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source"
+    _make_minimal_source(source)
+
+    # Required source module that unanchored backups/ previously broke on Cloud Run
+    pkg_backups = source / "src" / "memory_intel" / "backups"
+    pkg_backups.mkdir(parents=True)
+    (pkg_backups / "__init__.py").write_text("", encoding="utf-8")
+    (pkg_backups / "manager.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+    # Caches and node_modules that should not be copied into the staged bundle
+    (source / "frontend" / "node_modules" / "pkg").mkdir(parents=True)
+    (source / "frontend" / "node_modules" / "pkg" / "index.js").write_text("x", encoding="utf-8")
+    (source / "frontend" / "dist").mkdir(parents=True)
+    (source / "frontend" / "dist" / "index.html").write_text("<html></html>", encoding="utf-8")
+    (source / "src" / "memory_intel" / "__pycache__").mkdir(parents=True)
+    (source / "src" / "memory_intel" / "__pycache__" / "x.pyc").write_bytes(b"pyc")
+    (source / "src" / ".pytest_cache").mkdir(parents=True)
+    (source / "src" / ".pytest_cache" / "README.md").write_text("cache", encoding="utf-8")
+    (source / "src" / ".ruff_cache").mkdir(parents=True)
+    (source / "src" / ".ruff_cache" / "CACHEDIR.TAG").write_text("cache", encoding="utf-8")
+
+    # Forbidden root/data directories and secrets
+    (source / "backups").mkdir(parents=True)
+    (source / "backups" / "root.bak").write_text("bak", encoding="utf-8")
+    (source / "data" / "raw").mkdir(parents=True)
+    (source / "data" / "raw" / "raw.json").write_text("{}", encoding="utf-8")
+    (source / "data" / "backups").mkdir(parents=True)
+    (source / "data" / "backups" / "db.bak").write_text("bak", encoding="utf-8")
+    (source / "data" / "asia").mkdir(parents=True)
+    (source / "data" / "asia" / "restricted.csv").write_text("a,b\n", encoding="utf-8")
+    (source / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (source / ".env.local").write_text("SECRET=2\n", encoding="utf-8")
+
+    bundle = prepare_bundle(source, tmp_path / "bundle")
+
+    # Preserved
+    assert (bundle / "src" / "memory_intel" / "backups" / "manager.py").is_file()
+    assert (bundle / "frontend" / "dist" / "index.html").is_file()
+    assert (bundle / "data" / "snapshots" / "last_good.pointer").is_file()
+    assert (bundle / "data" / "history" / "active.txt").is_file()
+
+    # Excluded from staging
+    assert not (bundle / "frontend" / "node_modules").exists()
+    assert not (bundle / "src" / "memory_intel" / "__pycache__").exists()
+    assert not (bundle / "src" / ".pytest_cache").exists()
+    assert not (bundle / "src" / ".ruff_cache").exists()
+    assert not (bundle / "backups").exists()
+    assert not (bundle / "data" / "raw").exists()
+    assert not (bundle / "data" / "backups").exists()
+    assert not (bundle / "data" / "asia").exists()
+    assert not (bundle / ".env").exists()
+    assert not (bundle / ".env.local").exists()

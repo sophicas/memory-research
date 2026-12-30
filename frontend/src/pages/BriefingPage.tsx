@@ -32,12 +32,20 @@ export function BriefingPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let current = true;
     api
       .briefing()
-      .then(setData)
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : tr("Failed to load briefing", "简报预览加载失败"))
-      );
+      .then((res) => {
+        if (current) setData(res);
+      })
+      .catch((err) => {
+        if (current) {
+          setError(err instanceof Error ? err.message : tr("Failed to load briefing", "简报预览加载失败"));
+        }
+      });
+    return () => {
+      current = false;
+    };
   }, []);
 
   const trendChart = useMemo<echarts.EChartsOption>(() => {

@@ -65,25 +65,44 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
 
   const [activeJob, setActiveJob] = useState<RefreshJob | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
 
   const loadAll = useCallback(() => {
-    void api.operatorSnapshots().then(setSnapshots);
-    void api.operatorQuarantine().then(setQuarantine);
-    void api.operatorAudit().then(setAudit);
-    void api.operatorSources().then(setSources);
+    setLoadErrors({});
+    const track = <T,>(
+      key: string,
+      promise: Promise<T>,
+      setter: (value: T) => void
+    ) => {
+      void promise
+        .then((data) => {
+          setter(data);
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          setLoadErrors((prev) => ({ ...prev, [key]: msg }));
+        });
+    };
+    track("snapshots", api.operatorSnapshots(), setSnapshots);
+    track("quarantine", api.operatorQuarantine(), setQuarantine);
+    track("audit", api.operatorAudit(), setAudit);
+    track("sources", api.operatorSources(), setSources);
   }, []);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
+  const activeJobId = activeJob?.job_id;
+  const activeJobStatus = activeJob?.status;
+
   useEffect(() => {
-    if (!activeJob || activeJob.status === "succeeded" || activeJob.status === "failed") {
+    if (!activeJobId || activeJobStatus === "succeeded" || activeJobStatus === "failed") {
       return;
     }
     const timer = window.setInterval(() => {
       api
-        .pollRefresh(activeJob.job_id)
+        .pollRefresh(activeJobId)
         .then((updated) => {
           setActiveJob(updated);
           if (updated.status === "succeeded" || updated.status === "failed") {
@@ -91,10 +110,12 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
             onSnapshotUpdated?.();
           }
         })
-        .catch((err) => setRefreshError(err instanceof Error ? err.message : tr("Poll error", "轮询错误")));
+        .catch((err) =>
+          setRefreshError(err instanceof Error ? err.message : (chinese ? "轮询错误" : "Poll error"))
+        );
     }, 350);
     return () => window.clearInterval(timer);
-  }, [activeJob, loadAll, onSnapshotUpdated]);
+  }, [activeJobId, activeJobStatus, loadAll, onSnapshotUpdated, chinese]);
 
   const startSyntheticRefresh = async () => {
     setRefreshError(null);
@@ -106,6 +127,8 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
       setRefreshError(err instanceof Error ? err.message : tr("Failed to start refresh", "启动刷新失败"));
     }
   };
+
+  const loadErrorEntries = Object.entries(loadErrors);
 
   return (
     <div className="space-y-6">
@@ -131,6 +154,24 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
           {tr("Reload Status", "重新加载状态")}
         </button>
       </div>
+
+      {loadErrorEntries.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] px-4 py-3 text-xs text-[#b42318] space-y-1"
+        >
+          <div className="font-semibold">
+            {tr("Failed to load some operator sections:", "部分操作台数据加载失败：")}
+          </div>
+          <ul className="list-disc pl-4 space-y-0.5">
+            {loadErrorEntries.map(([key, msg]) => (
+              <li key={key}>
+                <span className="code-mono font-semibold">{key}</span>: {msg}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Refresh Trigger Card */}
       <section className="rounded-sm border border-[#dde2e8] bg-white p-5 space-y-3">

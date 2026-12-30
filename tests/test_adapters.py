@@ -831,3 +831,131 @@ def test_live_guard_blocks_synthetic_mode_without_transport_and_pending_approval
     )
     rss_mocked.enforce_live_guards()
 
+
+# ---------------------------------------------------------------------------
+# 8 newly catalogued keyless candidate source adapters (offline / Gate-1 safe)
+# ---------------------------------------------------------------------------
+
+
+_KEYLESS_CONTEXT_FIXTURES = {
+    "fx_boj": (
+        {"db": "FM08", "code": "FXERM07"},
+        {
+            "RESULTSET": [
+                {
+                    "SERIES_CODE": "FXERM07",
+                    "NAME_OF_TIME_SERIES_E": "USD/JPY Monthly Average",
+                    "FREQUENCY": "MONTHLY",
+                    "UNIT_E": "JPY per USD",
+                    "VALUES": {"SURVEY_DATES": [202610, 202611], "VALUES": [151.2, None]},
+                }
+            ]
+        },
+        lambda recs: len(recs) == 2 and recs[0]["value"] == pytest.approx(151.2) and recs[1]["value"] is None,
+    ),
+    "macro_my_opendosm": (
+        {"dataset_id": "ipi"},
+        [{"date": "2026-10-01", "series": "abs", "index": 128.4}, {"date": "2026-11-01", "series": "abs", "index": 130.1}],
+        lambda recs: len(recs) == 2 and recs[0]["index_value"] == pytest.approx(128.4) and recs[1]["period"] == "2026-11-01",
+    ),
+    "macro_nl_cbs": (
+        {"table_id": "84957ENG"},
+        {"value": [{"ID": 0, "Periods": "2026MM10", "Value_1": 420.5}]},
+        lambda recs: len(recs) == 1 and recs[0]["table_id"] == "84957ENG" and recs[0]["Periods"] == "2026MM10",
+    ),
+    "policy_uk_hmrc_tariff": (
+        {"heading": "8542"},
+        {
+            "data": {"id": "8542", "type": "heading", "attributes": {"goods_nomenclature_item_id": "8542000000"}},
+            "included": [
+                {
+                    "id": "854232",
+                    "type": "commodity",
+                    "attributes": {
+                        "goods_nomenclature_item_id": "8542320000",
+                        "formatted_description": "Electronic integrated circuits: Memories",
+                        "declarable": False,
+                    },
+                }
+            ],
+        },
+        lambda recs: len(recs) == 1 and recs[0]["goods_nomenclature_item_id"] == "8542320000",
+    ),
+    "macro_ca_statcan": (
+        {"endpoint": "getAllCubesListLite"},
+        [{"productId": 12100119, "cansimId": "228-0059", "cubeTitleEn": "International merchandise trade"}],
+        lambda recs: len(recs) == 1 and recs[0]["product_id"] == 12100119,
+    ),
+    "policy_usgs_seismic_risk": (
+        {"min_magnitude": 4.5, "bbox": (24.65, 24.90, 120.88, 121.15)},
+        {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "id": "us7000test",
+                    "properties": {"mag": 4.8, "magType": "mww", "place": "Near Hsinchu", "time": 1700000000000, "alert": "green", "tsunami": 0},
+                    "geometry": {"type": "Point", "coordinates": [121.0, 24.78, 12.5]},
+                }
+            ],
+        },
+        lambda recs: len(recs) == 1 and recs[0]["event_id"] == "us7000test" and recs[0]["depth_km"] == pytest.approx(12.5),
+    ),
+    "filings_gleif_lei": (
+        {"lei": "549300EXAMPLE0000001"},
+        {
+            "data": {
+                "id": "549300EXAMPLE0000001",
+                "attributes": {
+                    "lei": "549300EXAMPLE0000001",
+                    "entity": {
+                        "legalName": {"name": "Example Memory Corp."},
+                        "jurisdiction": "US-DE",
+                        "status": "ACTIVE",
+                        "legalAddress": {"country": "US", "city": "Boise"},
+                    },
+                    "registration": {"status": "ISSUED"},
+                },
+                "relationships": {
+                    "ultimate-parent": {"links": {"related": "https://api.gleif.org/api/v1/lei-records/549300PARENT00000001"}}
+                },
+            }
+        },
+        lambda recs: len(recs) == 1 and recs[0]["lei"] == "549300EXAMPLE0000001" and recs[0]["country"] == "US",
+    ),
+    "policy_open_meteo_risk": (
+        {"latitude": 24.78, "longitude": 121.00},
+        {
+            "latitude": 24.78,
+            "longitude": 121.00,
+            "timezone": "UTC",
+            "daily_units": {"temperature_2m_max": "°C", "precipitation_sum": "mm"},
+            "daily": {
+                "time": ["2026-12-29", "2026-12-30"],
+                "temperature_2m_max": [21.5, 22.0],
+                "precipitation_sum": [0.0, 4.2],
+            },
+        },
+        lambda recs: len(recs) == 2 and recs[1]["precipitation_sum"] == pytest.approx(4.2) and recs[0]["temperature_2m_max_unit"] == "°C",
+    ),
+}
+
+
+@pytest.mark.parametrize("source_id", sorted(_KEYLESS_CONTEXT_FIXTURES))
+def test_keyless_context_adapters_registered_gate1_closed_and_mock_parse(source_id: str) -> None:
+    registry = build_default_registry()
+    kwargs, payload, check = _KEYLESS_CONTEXT_FIXTURES[source_id]
+
+    # Live fetch MUST fail closed while config/app.yaml Gate 1 is closed.
+    live_adapter = registry.create_adapter(source_id)
+    with pytest.raises(GateNotApprovedError):
+        live_adapter.fetch("2026-12", **kwargs)
+
+    # Mocked offline fetch succeeds and parses fixture cleanly.
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json=payload))
+    mock_adapter = registry.create_adapter(source_id, transport=transport, sleep=lambda _: None)
+    result = mock_adapter.fetch("2026-12", **kwargs)
+    assert result.source_id == source_id
+    assert result.is_synthetic is True
+    assert check(result.records)
+
+

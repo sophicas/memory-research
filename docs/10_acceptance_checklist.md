@@ -63,8 +63,8 @@
 | # | Criterion | Status | Evidence / Notes |
 |---|---|---|---|
 | **1** | The specification is approved. | **PASS** | Locked decisions Q1–Q27 & `/grill-me` Rounds 1–3 recorded in `docs/01_requirements_decisions.md`. |
-| **2** | The source and rights catalogue is complete for the selected pilot. | **PASS** | **28** source catalogues (27 fields + 16 rights items) in `config/sources/` including `policy_nl_koop.yaml`, `policy_kr_motir.yaml`, and updated `macro_fred.yaml` (keyless `fredgraph.csv` vs keyed JSON API), plus `config/company/company_master.yaml` (9 global memory manufacturers) validated by `tests/test_configs.py`, `tests/test_adapters.py`, and `tests/test_company_master.py`. |
-| **3** | The pilot data is permitted and traceable. | **PASS (KEYLESS REAL_PARTIAL)** | Active snapshot `snap_20261229_035338_be305b` uses only HTTP 200 keyless official sources (`trade_eurostat_comext`, `trade_sg_singstat`, `trade_hk_csd`, `fx_cbc_twd`). Policy vintage `p20261229_034845_213113` adds 32 real events (US BIS 25 + NL KOOP 4 + KR MOTIR 3; earlier `p20261228_230745_872610` retains 4 EU EUR-Lex events while EU SPARQL is timing out). Default `config/app.yaml` Gate 1 remains closed. |
+| **2** | The source and rights catalogue is complete for the selected pilot. | **PASS** | **36** source catalogues (27 fields + 16 rights items) in `config/sources/` including the 8 newly catalogued keyless candidate sources (`fx_boj`, `macro_my_opendosm`, `macro_nl_cbs`, `policy_uk_hmrc_tariff`, `macro_ca_statcan`, `policy_usgs_seismic_risk`, `filings_gleif_lei`, `policy_open_meteo_risk`), plus `config/company/company_master.yaml` (9 global memory manufacturers) and `config/supply_chain/fab_clusters.yaml` (16 fab/packaging cluster coordinates) validated by `tests/test_configs.py`, `tests/test_adapters.py`, `tests/test_company_master.py`, and `tests/test_fab_clusters.py`. |
+| **3** | The pilot data is permitted and traceable. | **PASS (KEYLESS REAL_PARTIAL)** | Active snapshot `snap_20261229_035338_be305b` uses only HTTP 200 keyless official sources (`trade_eurostat_comext`, `trade_sg_singstat`, `trade_hk_csd`, `fx_cbc_twd`). Policy vintage `p20261229_085521_604246` tracks **48** official releases across EU/US/NL/KR. Default `config/app.yaml` Gate 1 remains closed. |
 | **4** | The observation schema and data dictionary are approved. | **PASS** | `schemas/observation.schema.json` (36 fields, 17 statuses) and `docs/03_data_dictionary.md` verified by `tests/test_schemas.py`. |
 | **5** | Validation rules are tested. | **PASS** | All 21 validation rules (`VR-01`–`VR-21`) and quarantine persistence tested in `tests/test_validation.py`. Active snapshot has **0 quarantined rows** and **0 unmapped products**. |
 | **6** | The dashboard passes interaction, accessibility and responsive checks. | **PASS (CI/VERIFIED)** | TypeScript (`npx tsc --noEmit`), Vite production build (`npm run build`), and responsive Playwright checks across 1440/1024/768/390 viewports pass cleanly (see `.github/workflows/` and frontend worker verification). |
@@ -76,15 +76,18 @@
 
 ---
 
-## 4. Verification Summary (2026-12-29)
+## 4. Verification Summary (2026-12-30)
 
 - **Active Promoted Snapshot:** `snap_20261229_035338_be305b` (`REAL_PARTIAL`, `5.7 MB`, `30,787` observations across 28 reporters: EU-27 `30,683` + Singapore `80` + Hong Kong `24`, `33,741` mirror pairs, `quarantine_queue = 0`, `unmapped = 0`, `null_fx = 0`).
-- **Policy Timeline Vintage:** `p20261229_034845_213113` (`REAL_PARTIAL`, **32** events: `policy_us_bis_export_controls` 25, `policy_nl_koop` 4, `policy_kr_motir` 3; `policy_eu_eurlex_trade` hit ReadTimeout — retained in prior vintage `p20261228_230745_872610`).
-- **Lint:** `ruff check src/ tests/ scripts/` — **All checks passed! (0 errors)**.
-- **Full Python Test Suite:** `/home/antigravity/.venv/bin/python -m pytest -q` — **269 passed** (includes new `tests/test_company_master.py`, `tests/test_performance.py`, and expanded `tests/test_mirror.py`; 1 upstream Starlette deprecation warning).
+- **Policy Timeline Vintage:** `p20261229_085521_604246` (`REAL_PARTIAL`, **48** releases across EU/US/NL/KR).
+- **Context Store Vintage:** `v20261229_220916` (FRED + World Bank + SEC EDGAR + Open DART + TWSE MOPS).
+- **Gate 1 Status:** **CLOSED** (`gate_1_approved: false`, `live_ingestion_enabled: false` in `config/app.yaml`).
+- **API Keys Configured (no values stored in docs/git):** **19** API keys/tokens saved in gitignored local `.env` and encrypted GitHub Actions Repository Secrets (`BEA_API_KEY`, `BLS_API_KEY`, `BOT_EXCHANGE_RATE_API_TOKEN`, `BOT_STATISTICS_API_TOKEN`, `DE_GENESIS_API_TOKEN`, `EIA_API_KEY`, `FINNHUB_API_KEY`, `FRED_API_KEY`, `GNEWS_API_KEY`, `JAPAN_ESTAT_APP_ID`, `JP_EDINET_API_KEY`, `KR_DART_API_KEY`, `MARKETAUX_API_KEY`, `MX_INEGI_API_TOKEN`, `SEC_USER_AGENT`, `UN_COMTRADE_API_KEY`, `USITC_DATAWEB_API_KEY` [expires `2027-01-12`], `US_CENSUS_API_KEY`, `WTO_API_KEY`).
+- **Full Python Test Suite Baseline:** **297 passed** prior to Gate-1-safe feature additions; see targeted pytest results for the 8 keyless adapters, `fab_clusters.yaml`, Kioxia EDINET auto-lookup/CapEx fallback, and `mirror-audit`.
 - **Honestly Externally Blocked Items:**
-  - Missing API keys in local `.env`: `US_CENSUS_API_KEY`, `DATA_GO_KR_SERVICE_KEY`, `JAPAN_ESTAT_APP_ID`, `SEC_USER_AGENT`, `KR_DART_API_KEY`, `JP_EDINET_API_KEY`, `FRED_API_KEY` (optional for JSON API/ALFRED; keyless `fredgraph.csv` already works).
-  - Written UNSD permission for UN Comtrade redistribution (`data/asia/`, `data/raw/trade_un_comtrade/` excluded).
-  - Blocked/paid sources: `trade_cn_gacc` (`BLOCK`), `DRAMeXchange` / `TrendForce` (paid license), `qual_x_api_v2` (paid tier + `handles: []`), `Moneyrecipe` (`UNVERIFIED_LEAD`).
-  - Human Gate 1 / Gate 3 maintainer sign-off, ZH-CN glossary approval, and physical Windows 10/11 verification of `scripts/windows/`.
+  - Korea `data.go.kr` (`DATA_GO_KR_SERVICE_KEY`) requires Korean identity/account verification and is blocked for non-residents (replaced by UN Comtrade KOR + `tradedata.go.kr` + partner mirrors).
+  - Written UNSD permission for UN Comtrade redistribution (`data/asia/`, `data/raw/trade_un_comtrade/` excluded from public GitHub/Cloud Run).
+  - Blocked/paid sources: `trade_cn_gacc` (`BLOCK`), `prices_public_references` / `DRAMeXchange` / `TrendForce` (paid license), `qual_x_api_v2` (paid tier + `handles: []`), `Moneyrecipe` (`UNVERIFIED_LEAD`).
+  - Human Gate 1 / Gate 3 maintainer sign-off, ZH-CN glossary approval (`draft` -> `approved`), and physical Windows 10/11 verification of `scripts/windows/`.
+
 

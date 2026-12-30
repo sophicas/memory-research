@@ -89,7 +89,17 @@ def build_default_registry(
     sources_dir: Path = DEFAULT_SOURCES_DIR,
     app_yaml_path: Path = DEFAULT_APP_CONFIG_PATH,
 ) -> AdapterRegistry:
-    """Build an ``AdapterRegistry`` populated with all V1 trade, FX, RSS, and X adapters."""
+    """Build an ``AdapterRegistry`` populated with all trade, FX, RSS, X, and keyless context adapters."""
+    from memory_intel.ingestion.adapters.context_keyless import (
+        BOJFxAdapter,
+        CBSStatLineAdapter,
+        GLEIFLeiAdapter,
+        OpenDOSMMacroAdapter,
+        OpenMeteoRiskAdapter,
+        StatCanMacroAdapter,
+        UKHMRCTariffAdapter,
+        USGSSeismicRiskAdapter,
+    )
     from memory_intel.ingestion.adapters.fx import BISFxAdapter, CBCFxAdapter, ECBFxAdapter
     from memory_intel.ingestion.adapters.rss import (
         OECDSemiRSSAdapter,
@@ -128,6 +138,14 @@ def build_default_registry(
         ECBFxAdapter,
         CBCFxAdapter,
         BISFxAdapter,
+        BOJFxAdapter,
+        OpenDOSMMacroAdapter,
+        CBSStatLineAdapter,
+        UKHMRCTariffAdapter,
+        StatCanMacroAdapter,
+        USGSSeismicRiskAdapter,
+        GLEIFLeiAdapter,
+        OpenMeteoRiskAdapter,
         OECDSemiRSSAdapter,
         SEMIRSSAdapter,
         SIARSSAdapter,

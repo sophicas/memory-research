@@ -1,0 +1,331 @@
+schema_version: "1.0.0"
+last_reviewed: "2026-12-30"
+notes: >-
+  Canonical geographic metadata for major global memory semiconductor fab and
+  packaging clusters. Intended for bounding-box filtering of public hazard feeds
+  (policy_usgs_seismic_risk, policy_open_meteo_risk). Stores public geographic
+  coordinates and structural linkage ONLY — NO synthetic capacity, WSPM, or
+  utilization figures.
+
+clusters:
+  - cluster_id: tw_hsinchu
+    name: "Hsinchu Science Park"
+    country_iso3: "TWN"
+    region: "Hsinchu / Northern Taiwan"
+    role: "memory_and_foundry_ecosystem"
+    lat: 24.7819
+    lon: 121.0029
+    bbox:
+      min_lat: 24.65
+      max_lat: 24.90
+      min_lon: 120.88
+      max_lon: 121.15
+    linked_company_ids:
+      - nanya_technology
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.5
+    notes: "Major Taiwan semiconductor science park and R&D/DRAM ecosystem (Nanya operates nearby in New Taipei; Hsinchu is also a key logic/HBM packaging hub)."
+
+  - cluster_id: tw_tainan
+    name: "Southern Taiwan Science Park (Tainan)"
+    country_iso3: "TWN"
+    region: "Tainan"
+    role: "foundry_and_packaging_ecosystem"
+    lat: 23.1050
+    lon: 120.2760
+    bbox:
+      min_lat: 22.98
+      max_lat: 23.22
+      min_lon: 120.15
+      max_lon: 120.42
+    linked_company_ids: []
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.5
+    notes: "Major Southern Taiwan semiconductor hub relevant to advanced logic, interposers, and HBM-adjacent packaging supply chain."
+
+  - cluster_id: tw_taichung
+    name: "Central Taiwan Science Park (Taichung)"
+    country_iso3: "TWN"
+    region: "Taichung"
+    role: "memory_fab_cluster"
+    lat: 24.2097
+    lon: 120.6186
+    bbox:
+      min_lat: 24.08
+      max_lat: 24.35
+      min_lon: 120.48
+      max_lon: 120.76
+    linked_company_ids:
+      - micron
+      - winbond_electronics
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.5
+    notes: "Major Taiwan DRAM manufacturing hub (Micron Taichung, Winbond Central Taiwan operations)."
+
+  - cluster_id: kr_yongin
+    name: "Yongin / Hwaseong Semiconductor Cluster"
+    country_iso3: "KOR"
+    region: "Gyeonggi Province"
+    role: "memory_fab_cluster"
+    lat: 37.2100
+    lon: 127.0750
+    bbox:
+      min_lat: 37.05
+      max_lat: 37.35
+      min_lon: 126.92
+      max_lon: 127.40
+    linked_company_ids:
+      - samsung_electronics
+      - sk_hynix
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.0
+    notes: "Core South Korean semiconductor corridor encompassing Hwaseong/Giheung and planned Yongin mega-cluster sites."
+
+  - cluster_id: kr_icheon
+    name: "Icheon Memory Hub"
+    country_iso3: "KOR"
+    region: "Gyeonggi Province"
+    role: "memory_fab_cluster"
+    lat: 37.2450
+    lon: 127.4860
+    bbox:
+      min_lat: 37.14
+      max_lat: 37.36
+      min_lon: 127.36
+      max_lon: 127.60
+    linked_company_ids:
+      - sk_hynix
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.0
+    notes: "SK hynix headquarters and flagship DRAM/HBM manufacturing campus."
+
+  - cluster_id: kr_pyeongtaek
+    name: "Pyeongtaek Memory Hub"
+    country_iso3: "KOR"
+    region: "Gyeonggi Province"
+    role: "memory_fab_cluster"
+    lat: 37.0370
+    lon: 127.0570
+    bbox:
+      min_lat: 36.93
+      max_lat: 37.14
+      min_lon: 126.93
+      max_lon: 127.18
+    linked_company_ids:
+      - samsung_electronics
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.0
+    notes: "Samsung Electronics Pyeongtaek Campus (DRAM, NAND, and foundry lines)."
+
+  - cluster_id: kr_cheongju
+    name: "Cheongju NAND / Packaging Hub"
+    country_iso3: "KOR"
+    region: "North Chungcheong Province"
+    role: "memory_fab_cluster"
+    lat: 36.6424
+    lon: 127.4340
+    bbox:
+      min_lat: 36.53
+      max_lat: 36.75
+      min_lon: 127.30
+      max_lon: 127.56
+    linked_company_ids:
+      - sk_hynix
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.0
+    notes: "SK hynix Cheongju NAND flash and advanced packaging manufacturing cluster."
+
+  - cluster_id: jp_hiroshima
+    name: "Higashi-Hiroshima DRAM Hub"
+    country_iso3: "JPN"
+    region: "Hiroshima Prefecture"
+    role: "memory_fab_cluster"
+    lat: 34.3950
+    lon: 132.7350
+    bbox:
+      min_lat: 34.26
+      max_lat: 34.52
+      min_lon: 132.58
+      max_lon: 132.88
+    linked_company_ids:
+      - micron
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.5
+    notes: "Micron Hiroshima DRAM manufacturing campus."
+
+  - cluster_id: jp_kitakami
+    name: "Kitakami NAND Hub"
+    country_iso3: "JPN"
+    region: "Iwate Prefecture"
+    role: "memory_fab_cluster"
+    lat: 39.2867
+    lon: 141.1133
+    bbox:
+      min_lat: 39.15
+      max_lat: 39.42
+      min_lon: 140.95
+      max_lon: 141.28
+    linked_company_ids:
+      - kioxia
+      - sandisk_wdc
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.5
+    notes: "Kioxia / SanDisk (Flash Ventures) Kitakami 3D NAND manufacturing campus."
+
+  - cluster_id: jp_yokkaichi
+    name: "Yokkaichi NAND Hub"
+    country_iso3: "JPN"
+    region: "Mie Prefecture"
+    role: "memory_fab_cluster"
+    lat: 34.9650
+    lon: 136.6050
+    bbox:
+      min_lat: 34.84
+      max_lat: 35.10
+      min_lon: 136.45
+      max_lon: 136.75
+    linked_company_ids:
+      - kioxia
+      - sandisk_wdc
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.5
+    notes: "Kioxia / SanDisk (Flash Ventures) Yokkaichi flagship NAND manufacturing campus."
+
+  - cluster_id: us_boise
+    name: "Boise DRAM Headquarters & R&D Fab"
+    country_iso3: "USA"
+    region: "Idaho"
+    role: "memory_fab_and_rd"
+    lat: 43.5320
+    lon: -116.1430
+    bbox:
+      min_lat: 43.40
+      max_lat: 43.70
+      min_lon: -116.38
+      max_lon: -115.95
+    linked_company_ids:
+      - micron
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.5
+    notes: "Micron Technology corporate headquarters, R&D fab, and planned U.S. DRAM expansion site."
+
+  - cluster_id: sg_singapore
+    name: "Singapore Semiconductor & NAND Hub"
+    country_iso3: "SGP"
+    region: "Woodlands / Tampines / North"
+    role: "memory_fab_and_trade_hub"
+    lat: 1.4304
+    lon: 103.7860
+    bbox:
+      min_lat: 1.22
+      max_lat: 1.48
+      min_lon: 103.60
+      max_lon: 104.05
+    linked_company_ids:
+      - micron
+    hazard_profile:
+      seismic_monitor: false
+      weather_monitor: true
+      min_magnitude_default: 5.0
+    notes: "Major global memory re-export/trade hub and Micron NAND wafer/packaging operations."
+
+  - cluster_id: my_penang_kulim
+    name: "Penang / Kulim OSAT & Assembly-Test Hub"
+    country_iso3: "MYS"
+    region: "Penang & Kedah"
+    role: "osat_packaging_ecosystem"
+    lat: 5.3300
+    lon: 100.4300
+    bbox:
+      min_lat: 5.15
+      max_lat: 5.55
+      min_lon: 100.18
+      max_lon: 100.68
+    linked_company_ids: []
+    hazard_profile:
+      seismic_monitor: false
+      weather_monitor: true
+      min_magnitude_default: 5.0
+    notes: "Key Southeast Asian semiconductor assembly, test, and OSAT corridor."
+
+  - cluster_id: cn_xian
+    name: "Xi'an NAND Hub"
+    country_iso3: "CHN"
+    region: "Shaanxi Province"
+    role: "memory_fab_cluster"
+    lat: 34.2100
+    lon: 108.8800
+    bbox:
+      min_lat: 34.05
+      max_lat: 34.38
+      min_lon: 108.70
+      max_lon: 109.10
+    linked_company_ids:
+      - samsung_electronics
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.5
+    notes: "Samsung Electronics Xi'an 3D NAND manufacturing campus."
+
+  - cluster_id: cn_wuxi
+    name: "Wuxi DRAM Hub"
+    country_iso3: "CHN"
+    region: "Jiangsu Province"
+    role: "memory_fab_cluster"
+    lat: 31.5200
+    lon: 120.3800
+    bbox:
+      min_lat: 31.38
+      max_lat: 31.68
+      min_lon: 120.18
+      max_lon: 120.55
+    linked_company_ids:
+      - sk_hynix
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.5
+    notes: "SK hynix Wuxi DRAM manufacturing campus."
+
+  - cluster_id: cn_dalian
+    name: "Dalian NAND Hub"
+    country_iso3: "CHN"
+    region: "Liaoning Province"
+    role: "memory_fab_cluster"
+    lat: 39.0600
+    lon: 121.8200
+    bbox:
+      min_lat: 38.90
+      max_lat: 39.22
+      min_lon: 121.62
+      max_lon: 122.02
+    linked_company_ids:
+      - sk_hynix
+    hazard_profile:
+      seismic_monitor: true
+      weather_monitor: true
+      min_magnitude_default: 4.5
+    notes: "Solidigm (SK hynix subsidiary; former Intel NAND) Dalian manufacturing campus."

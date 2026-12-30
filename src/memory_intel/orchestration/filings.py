@@ -25,6 +25,14 @@ EDINET_REVENUE_TAGS = {
     "RevenueIFRSSummaryOfBusinessResults",
 }
 
+EDINET_DOC_ID_RE = re.compile(r"S[A-Z0-9]{7}")
+
+EDINET_CASHFLOW_CAPEX_TAGS = {
+    "PurchaseOfPropertyPlantAndEquipmentInvCFIFRS",
+    "PurchaseOfPropertyPlantAndEquipmentInvCF",
+    "PurchaseOfPropertyPlantAndEquipmentIFRS",
+}
+
 EDINET_METRIC_TAGS = {
     "OperatingProfitLossIFRS": ("Operating income", "annual", None),
     "CashFlowsFromUsedInOperatingActivitiesIFRSSummaryOfBusinessResults": ("Operating cash flow", "annual", None),
@@ -34,6 +42,14 @@ EDINET_METRIC_TAGS = {
         "overview_accrual",
         "Overview/accrual capital expenditures disclosure; not verified as cash-flow PP&E purchases",
     ),
+    **{
+        tag: (
+            "Capex (cash flow)",
+            "cash_flow_investing",
+            "Cash purchases of property, plant and equipment (investing activities)",
+        )
+        for tag in EDINET_CASHFLOW_CAPEX_TAGS
+    },
 }
 
 
@@ -135,6 +151,46 @@ def parse_edinet(payload, document):
             if result:
                 return result
     return result
+
+
+def find_latest_edinet_doc(
+    list_payload,
+    *,
+    edinet_code: str = "E35948",
+    doc_type_code: str = "120",
+) -> str | None:
+    """Return the latest valid EDINET document ID (``S[A-Z0-9]{7}``) matching the issuer and doc type.
+
+    Skips withdrawn/non-matching records and picks the entry with the most recent
+    ``submitDateTime`` (falling back to ``periodEnd`` and then ``docID`` for deterministic ordering).
+    """
+    if not isinstance(list_payload, dict):
+        return None
+    results = list_payload.get("results")
+    if not isinstance(results, list):
+        return None
+    candidates: list[tuple[str, str, str]] = []
+    target_code = str(edinet_code).strip().upper()
+    target_type = str(doc_type_code).strip()
+    for row in results:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("edinetCode") or "").strip().upper() != target_code:
+            continue
+        if str(row.get("docTypeCode") or "").strip() != target_type:
+            continue
+        if str(row.get("withdrawalStatus") or "0").strip() not in {"", "0"}:
+            continue
+        doc_id = str(row.get("docID") or "").strip()
+        if not EDINET_DOC_ID_RE.fullmatch(doc_id):
+            continue
+        submit_ts = str(row.get("submitDateTime") or "").strip()
+        period_end = str(row.get("periodEnd") or "").strip()
+        candidates.append((submit_ts, period_end, doc_id))
+    if not candidates:
+        return None
+    candidates.sort()
+    return candidates[-1][2]
 
 
 def keyed_filings(client, writer, output):

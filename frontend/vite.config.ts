@@ -25,6 +25,6 @@ export default defineConfig({
           : "assets/[name]-[hash][extname]",
       },
     },
-    chunkSizeWarningLimit: 1800,
+    chunkSizeWarningLimit: 1100,
   },
 });
