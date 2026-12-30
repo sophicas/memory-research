@@ -15,12 +15,12 @@ export function MirrorPage() {
   const [errorTypeFilter, setErrorTypeFilter] = useState<"all" | "large_gap" | "spread" | "ok">("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const pageSize = 100;
+  const [pageSize, setPageSize] = useState(100);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setPage(1);
-  }, [discrepancyOnly, search]);
+  }, [discrepancyOnly, search, pageSize]);
 
   useEffect(() => {
     let current = true;
@@ -122,22 +122,22 @@ export function MirrorPage() {
       <div className="pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
-            {tr("Data Quality & Discrepancy Diagnostics", "数据质量与差异诊断")}
+            {tr("Data Quality & Verification", "数据质量与核对")}
           </div>
           <h1 className="font-editorial text-2xl text-[#051c2c]">
-            {tr("Mirror Comparison & Error Explorer", "镜像核对与数据差异")}
+            {tr("Trade Data Verification", "双边贸易核对")}
           </h1>
           <p className="text-xs text-[#486581] mt-1 inline-flex items-center gap-1.5">
             <span>
               {tr(
-                "Flags reporting gaps between exporter (FOB) and importer (CIF). Values are never silently altered.",
-                "识别出口方 (FOB) 与进口方 (CIF) 之间的申报差异，绝不静默篡改原始数值。"
+                "Cross-checks Country A's reported exports against Country B's reported imports for the same month and product.",
+                "交叉核对同一月份与产品下 A 国出口申报与 B 国进口申报之间的差异。"
               )}
             </span>
             <span
               title={tr(
-                "Typical freight & insurance adds ~2%–8% to CIF vs FOB; gaps ≥10% indicate timing, re-export hubs, or classification mismatches.",
-                "通常运保费使 CIF 较 FOB 高约 2%–8%；≥10% 差异多由船期、转口枢纽或分类口径导致。"
+                "Why gaps happen: CIF (importer) includes freight/insurance (+2–8% typical), transit/re-export hubs (NL/HK/SG), shipping month cut-offs, or HS classification differences.",
+                "差异原因：进口方 (CIF) 含运保费（通常 +2–8%）、转口枢纽（荷/港/新）、船期跨月以及 HS 分类差异。"
               )}
               className="text-[#64748b] cursor-help"
             >
@@ -153,6 +153,20 @@ export function MirrorPage() {
             onChange={(e) => setSearch(e.target.value)}
             className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42] placeholder:text-[#64748b]"
           />
+          <label className="inline-flex items-center gap-1.5 rounded-sm border border-[#dde2e8] bg-white px-2.5 py-1.5 text-[#486581]">
+            <span>{tr("Rows:", "每页：")}</span>
+            <select
+              value={String(pageSize)}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              className="bg-transparent font-medium text-[#132a42] outline-none"
+            >
+              {[25, 50, 100, 250, 500].map((n) => (
+                <option key={n} value={String(n)}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="inline-flex items-center gap-1.5 rounded-sm border border-[#dde2e8] bg-white px-3 py-1.5 cursor-pointer select-none">
             <input
               type="checkbox"

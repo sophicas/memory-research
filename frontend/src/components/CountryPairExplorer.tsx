@@ -1,42 +1,34 @@
 import { useEffect, useMemo, useState } from "react";
 import { EChartBox } from "./EChartBox";
 import { useI18n } from "../i18n";
-import { economyName } from "../economyNames";
+import { formatCountryOption, HS6_NAMES, iso2ToFlag, iso2ToName } from "../lib/countryLabels";
 
 type HistoryResponse = {
   series: [string, string, number | null, number | null, number | null][];
   partners: [string, number | null, number | null][];
 };
 
-const EU_REPORTERS: [string, string][] = [
-  ["AT", "Austria"], ["BE", "Belgium"], ["BG", "Bulgaria"], ["CY", "Cyprus"],
-  ["CZ", "Czechia"], ["DE", "Germany"], ["DK", "Denmark"], ["EE", "Estonia"],
-  ["ES", "Spain"], ["FI", "Finland"], ["FR", "France"], ["GR", "Greece"],
-  ["HR", "Croatia"], ["HU", "Hungary"], ["IE", "Ireland"], ["IT", "Italy"],
-  ["LT", "Lithuania"], ["LU", "Luxembourg"], ["LV", "Latvia"], ["MT", "Malta"],
-  ["NL", "Netherlands"], ["PL", "Poland"], ["PT", "Portugal"], ["RO", "Romania"],
-  ["SE", "Sweden"], ["SI", "Slovenia"], ["SK", "Slovakia"],
+const EU_REPORTERS = [
+  "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR",
+  "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO",
+  "SE", "SI", "SK",
 ];
 
-const ISO2_NAMES: Record<string, string> = {
-  ...Object.fromEntries(EU_REPORTERS),
-  CN: "China", TW: "Taiwan", KR: "South Korea", JP: "Japan", US: "United States",
-  HK: "Hong Kong", SG: "Singapore", MY: "Malaysia", VN: "Vietnam", TH: "Thailand",
-  PH: "Philippines", ID: "Indonesia", IN: "India", GB: "United Kingdom",
-  CH: "Switzerland", CA: "Canada", MX: "Mexico", BR: "Brazil", IL: "Israel",
-  AU: "Australia", AE: "United Arab Emirates", TR: "Türkiye", NO: "Norway",
-};
-
-const PRODUCTS: [string, string, string][] = [
-  ["854232", "Memory ICs (DRAM / NAND / HBM)", "存储芯片 (DRAM / NAND / HBM)"],
-  ["852351", "Solid-State / Flash Storage (SSD)", "固态硬盘 / 闪存存储"],
-  ["847330", "Memory Modules & Parts (DIMMs)", "内存模组及零部件"],
+const COMMON_PARTNERS = [
+  ...EU_REPORTERS,
+  "CN", "TW", "KR", "JP", "US", "HK", "SG", "MY", "VN", "TH", "PH", "ID",
+  "IN", "GB", "CH", "CA", "MX", "BR", "IL", "AU", "AE", "TR", "NO",
 ];
 
-function partnerDisplay(code: string, chinese: boolean): string {
-  const fallback = ISO2_NAMES[code] ?? code;
-  const label = economyName(code, fallback, chinese);
-  return label === code ? code : `${label} (${code})`;
+const PRODUCT_CODES = ["854232", "852351", "847330"] as const;
+
+function fmtCompactUsd(v: number | null): string {
+  if (v === null || !Number.isFinite(v)) return "—";
+  const sign = v < 0 ? "-" : "";
+  const abs = Math.abs(v);
+  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
+  return `${sign}$${abs.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 }
 
 export function CountryPairExplorer() {
@@ -45,29 +37,45 @@ export function CountryPairExplorer() {
   const [reporter, setReporter] = useState("NL");
   const [partner, setPartner] = useState("");
   const [hs6, setHs6] = useState("854232");
-  const [flow, setFlow] = useState<"import" | "export">("import");
-  const [data, setData] = useState<HistoryResponse | null>(null);
+  const [flow, setFlow] = useState<"import" | "export" | "both">("both");
+  const [chartType, setChartType] = useState<"line" | "area" | "bar">("line");
+  const [importData, setImportData] = useState<HistoryResponse | null>(null);
+  const [exportData, setExportData] = useState<HistoryResponse | null>(null);
   const [partnerList, setPartnerList] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const ctrl = new AbortController();
     setLoading(true);
-    const q = new URLSearchParams({ reporter, hs6, flow });
-    if (partner) q.set("partner", partner);
-    fetch("/api/history?" + q, { signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((res: HistoryResponse) => {
-        setData(res);
-        if (!partner && res.partners?.length) {
-          const codes = res.partners
+    const fetchOne = async (f: "import" | "export") => {
+      const q = new URLSearchParams({ reporter, hs6, flow: f });
+      if (partner) q.set("partner", partner);
+      const r = await fetch("/api/history?" + q, { signal: ctrl.signal });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as HistoryResponse;
+    };
+    const needImp = flow === "import" || flow === "both";
+    const needExp = flow === "export" || flow === "both";
+    Promise.all([
+      needImp ? fetchOne("import") : Promise.resolve(null),
+      needExp ? fetchOne("export") : Promise.resolve(null),
+    ])
+      .then(([imp, exp]) => {
+        setImportData(imp);
+        setExportData(exp);
+        const ref = imp ?? exp;
+        if (!partner && ref?.partners?.length) {
+          const codes = ref.partners
             .map((p) => p[0])
             .filter((c) => c && c.length === 2);
           setPartnerList(Array.from(new Set(codes)));
         }
       })
       .catch((e) => {
-        if (e.name !== "AbortError") setData(null);
+        if (e.name !== "AbortError") {
+          setImportData(null);
+          setExportData(null);
+        }
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
@@ -75,27 +83,91 @@ export function CountryPairExplorer() {
     return () => ctrl.abort();
   }, [reporter, partner, hs6, flow]);
 
-  const series = data?.series ?? [];
-  const latest = series[series.length - 1];
-  const prior = series[series.length - 13];
-  const yoy =
-    latest?.[2] != null && prior?.[2] != null && prior[2] !== 0
-      ? ((latest[2] / prior[2]) - 1) * 100
-      : null;
-
   const partnerOptions = useMemo(() => {
-    const base = new Set([...Object.keys(ISO2_NAMES), ...partnerList]);
+    const base = new Set([...COMMON_PARTNERS, ...partnerList]);
     return Array.from(base).sort((a, b) =>
-      partnerDisplay(a, chinese).localeCompare(partnerDisplay(b, chinese))
+      iso2ToName(a, chinese).localeCompare(iso2ToName(b, chinese))
     );
   }, [partnerList, chinese]);
 
+  const { periods, impVals, expVals, gapVals } = useMemo(() => {
+    const impMap = new Map((importData?.series ?? []).map((x) => [x[0], x[2]]));
+    const expMap = new Map((exportData?.series ?? []).map((x) => [x[0], x[2]]));
+    const allPeriods = Array.from(new Set([...impMap.keys(), ...expMap.keys()])).sort();
+    const impV = allPeriods.map((p) => impMap.get(p) ?? null);
+    const expV = allPeriods.map((p) => expMap.get(p) ?? null);
+    const gapV = allPeriods.map((_, i) =>
+      expV[i] !== null && impV[i] !== null ? expV[i]! - impV[i]! : null
+    );
+    return { periods: allPeriods, impVals: impV, expVals: expV, gapVals: gapV };
+  }, [importData, exportData]);
+
+  const latestIdx = periods.length - 1;
+  const latestImp = latestIdx >= 0 ? impVals[latestIdx] : null;
+  const latestExp = latestIdx >= 0 ? expVals[latestIdx] : null;
+  const latestGap = latestIdx >= 0 ? gapVals[latestIdx] : null;
+
+  const partnerShares = useMemo(() => {
+    if (partner) return [];
+    const src = flow === "export" ? exportData?.partners : importData?.partners ?? exportData?.partners;
+    const rows = (src ?? [])
+      .filter((p) => p[0] && p[0].length === 2 && (p[1] ?? 0) > 0)
+      .map((p) => ({ code: p[0], usd: p[1] as number }));
+    const total = rows.reduce((s, r) => s + r.usd, 0);
+    if (total <= 0) return [];
+    return rows
+      .sort((a, b) => b.usd - a.usd)
+      .slice(0, 10)
+      .map((r) => ({ ...r, pct: (r.usd / total) * 100 }));
+  }, [partner, flow, importData, exportData]);
+
   const rangeLabel =
-    series.length > 0
-      ? series[0][0] === series[series.length - 1][0]
-        ? series[0][0]
-        : `${series[0][0]} → ${series[series.length - 1][0]}`
+    periods.length > 0
+      ? periods[0] === periods[periods.length - 1]
+        ? periods[0]
+        : `${periods[0]} → ${periods[periods.length - 1]}`
       : "";
+
+  const chartSeries = useMemo(() => {
+    const baseType = chartType === "bar" ? ("bar" as const) : ("line" as const);
+    const s = [];
+    if (flow === "export" || flow === "both") {
+      s.push({
+        name: tr("Exports (USD)", "出口金额 (USD)"),
+        type: baseType,
+        smooth: chartType !== "bar",
+        showSymbol: false,
+        data: expVals,
+        itemStyle: { color: "#0f766e" },
+        lineStyle: { color: "#0f766e", width: 2 },
+        areaStyle: chartType === "area" ? { color: "rgba(15, 118, 110, 0.14)" } : undefined,
+      });
+    }
+    if (flow === "import" || flow === "both") {
+      s.push({
+        name: tr("Imports (USD)", "进口金额 (USD)"),
+        type: baseType,
+        smooth: chartType !== "bar",
+        showSymbol: false,
+        data: impVals,
+        itemStyle: { color: "#2251ff" },
+        lineStyle: { color: "#2251ff", width: 2 },
+        areaStyle: chartType === "area" ? { color: "rgba(34, 81, 255, 0.12)" } : undefined,
+      });
+    }
+    if (flow === "both") {
+      s.push({
+        name: tr("Trade Gap (Exports − Imports)", "贸易差额 (出口 − 进口)"),
+        type: "line" as const,
+        smooth: true,
+        showSymbol: false,
+        data: gapVals,
+        itemStyle: { color: "#d97706" },
+        lineStyle: { color: "#d97706", width: 2, type: "dashed" as const },
+      });
+    }
+    return s;
+  }, [flow, chartType, expVals, impVals, gapVals, chinese]);
 
   return (
     <section className="rounded-sm border border-[#dde2e8] bg-white p-5 space-y-4">
@@ -106,32 +178,36 @@ export function CountryPairExplorer() {
           </h2>
           <p className="text-[11px] text-[#64748b] mt-0.5">
             {tr(
-              "Pick a reporting country and any partner by full name to inspect monthly imports or exports.",
-              "按国家全称选择报告方与贸易伙伴，查看月度进出口历史序列。"
+              "Select any reporter and partner with flags & full names. Use Both to compare exports, imports, and the trade gap.",
+              "按国旗与国家全称选择报告方和贸易伙伴。选择“双向”可同时查看进出口与贸易差额。"
             )}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {yoy !== null && (
-            <span
-              className={`code-mono text-[11px] font-semibold px-2 py-0.5 rounded-sm border ${
-                yoy >= 0
-                  ? "bg-[#ecf9f6] border-[#a7e0d4] text-[#0f766e]"
-                  : "bg-[#fef2f2] border-[#fecaca] text-[#b42318]"
-              }`}
-            >
-              YoY {yoy >= 0 ? "+" : ""}{yoy.toFixed(1)}%
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          {latestExp !== null && (
+            <span className="code-mono px-2 py-0.5 rounded-sm bg-[#ecf9f6] border border-[#a7e0d4] text-[#0f766e]">
+              {tr("Exp", "出")}: {fmtCompactUsd(latestExp)}
+            </span>
+          )}
+          {latestImp !== null && (
+            <span className="code-mono px-2 py-0.5 rounded-sm bg-[#eff6ff] border border-[#bfdbfe] text-[#2251ff]">
+              {tr("Imp", "进")}: {fmtCompactUsd(latestImp)}
+            </span>
+          )}
+          {flow === "both" && latestGap !== null && (
+            <span className="code-mono px-2 py-0.5 rounded-sm bg-[#fffbeb] border border-[#fde68a] text-[#9a6700]">
+              {tr("Gap", "差额")}: {fmtCompactUsd(latestGap)}
             </span>
           )}
           {rangeLabel && (
-            <span className="code-mono text-[11px] font-medium text-[#334e68] bg-[#f1f5f9] border border-[#dde2e8] rounded-sm px-2 py-0.5">
+            <span className="code-mono font-medium text-[#334e68] bg-[#f1f5f9] border border-[#dde2e8] rounded-sm px-2 py-0.5">
               {rangeLabel}
             </span>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
         <label className="block space-y-1">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
             {tr("Reporter", "报告方")}
@@ -141,9 +217,9 @@ export function CountryPairExplorer() {
             onChange={(e) => setReporter(e.target.value)}
             className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42]"
           >
-            {EU_REPORTERS.map(([code, name]) => (
+            {EU_REPORTERS.map((code) => (
               <option key={code} value={code}>
-                {economyName(code, name, chinese)} ({code})
+                {formatCountryOption(code, chinese)}
               </option>
             ))}
           </select>
@@ -158,10 +234,10 @@ export function CountryPairExplorer() {
             onChange={(e) => setPartner(e.target.value)}
             className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42]"
           >
-            <option value="">{tr("All Partners (World)", "全部伙伴（全球）")}</option>
+            <option value="">🌐 {tr("All Partners (World)", "全部伙伴（全球）")}</option>
             {partnerOptions.map((code) => (
               <option key={code} value={code}>
-                {partnerDisplay(code, chinese)}
+                {formatCountryOption(code, chinese)}
               </option>
             ))}
           </select>
@@ -176,9 +252,9 @@ export function CountryPairExplorer() {
             onChange={(e) => setHs6(e.target.value)}
             className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42]"
           >
-            {PRODUCTS.map(([code, en, zh]) => (
+            {PRODUCT_CODES.map((code) => (
               <option key={code} value={code}>
-                {code} — {chinese ? zh : en}
+                {code} — {chinese ? HS6_NAMES[code].zh : HS6_NAMES[code].en}
               </option>
             ))}
           </select>
@@ -188,51 +264,81 @@ export function CountryPairExplorer() {
           <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
             {tr("Flow", "流向")}
           </span>
-          <div className="grid grid-cols-2 rounded-sm border border-[#c2cbd6] overflow-hidden">
-            {(["import", "export"] as const).map((f) => (
+          <div className="grid grid-cols-3 rounded-sm border border-[#c2cbd6] overflow-hidden">
+            {([
+              ["import", tr("In", "进口"), "bg-[#2251ff] text-white"],
+              ["export", tr("Out", "出口"), "bg-[#0f766e] text-white"],
+              ["both", tr("Both", "双向"), "bg-[#051c2c] text-white"],
+            ] as const).map(([f, lbl, cls]) => (
               <button
                 key={f}
                 type="button"
                 aria-pressed={flow === f}
                 onClick={() => setFlow(f)}
                 className={`py-1.5 font-medium transition-colors ${
-                  flow === f
-                    ? f === "export"
-                      ? "bg-[#0f766e] text-white"
-                      : "bg-[#2251ff] text-white"
+                  flow === f ? cls : "bg-white text-[#334e68] hover:bg-[#f1f5f9]"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
+            {tr("Chart Type", "图表类型")}
+          </span>
+          <div className="grid grid-cols-3 rounded-sm border border-[#c2cbd6] overflow-hidden">
+            {([
+              ["line", tr("Line", "折线")],
+              ["area", tr("Area", "面积")],
+              ["bar", tr("Bar", "柱状")],
+            ] as const).map(([ct, lbl]) => (
+              <button
+                key={ct}
+                type="button"
+                aria-pressed={chartType === ct}
+                onClick={() => setChartType(ct)}
+                className={`py-1.5 font-medium transition-colors ${
+                  chartType === ct
+                    ? "bg-[#102a43] text-white"
                     : "bg-white text-[#334e68] hover:bg-[#f1f5f9]"
                 }`}
               >
-                {f === "export" ? tr("Exports", "出口") : tr("Imports", "进口")}
+                {lbl}
               </button>
             ))}
           </div>
         </div>
       </div>
 
-      {loading && !series.length ? (
-        <div className="h-[240px] grid place-items-center text-xs text-[#64748b]">
+      {loading && periods.length === 0 ? (
+        <div className="h-[250px] grid place-items-center text-xs text-[#64748b]">
           {tr("Loading series…", "加载序列中…")}
         </div>
-      ) : series.length === 0 ? (
+      ) : periods.length === 0 ? (
         <div className="h-[180px] grid place-items-center text-xs text-[#64748b]">
           {tr("No observations for this reporter/partner pair.", "该配对暂无贸易观测值。")}
         </div>
       ) : (
         <EChartBox
-          height={250}
+          height={270}
           option={{
+            legend: { type: "scroll", top: 0 },
             tooltip: {
               trigger: "axis",
               confine: true,
               backgroundColor: "#ffffff",
               borderColor: "#c2cbd6",
               textStyle: { color: "#051c2c", fontSize: 12 },
+              valueFormatter: (v: unknown) =>
+                typeof v === "number" ? fmtCompactUsd(v) : "—",
             },
-            grid: { left: 72, right: 20, top: 18, bottom: 32 },
+            grid: { left: 72, right: 20, top: 34, bottom: 32 },
             xAxis: {
               type: "category",
-              data: series.map((x) => x[0]),
+              data: periods,
               axisLine: { lineStyle: { color: "#cbd5e1" } },
               axisLabel: { color: "#486581", fontSize: 10, hideOverlap: true },
             },
@@ -242,28 +348,56 @@ export function CountryPairExplorer() {
               axisLabel: {
                 color: "#486581",
                 fontSize: 10,
-                formatter: (v: number) =>
-                  v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : `$${(v / 1e6).toFixed(0)}M`,
+                formatter: (v: number) => fmtCompactUsd(v),
               },
             },
-            series: [
-              {
-                name: flow === "export" ? tr("Exports (USD)", "出口金额 (USD)") : tr("Imports (USD)", "进口金额 (USD)"),
-                type: "line",
-                smooth: true,
-                showSymbol: false,
-                data: series.map((x) => x[2]),
-                lineStyle: { color: flow === "export" ? "#0f766e" : "#2251ff", width: 2 },
-                areaStyle: {
-                  color:
-                    flow === "export"
-                      ? "rgba(15, 118, 110, 0.08)"
-                      : "rgba(34, 81, 255, 0.08)",
-                },
-              },
-            ],
+            series: chartSeries,
           }}
         />
+      )}
+
+      {/* Partner % Share Breakdown when All Partners is selected */}
+      {!partner && partnerShares.length > 0 && (
+        <div className="pt-3 border-t border-[#edf0f4] space-y-2.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="text-xs font-semibold text-[#051c2c]">
+              {tr(
+                `Top Partner Share (${flow === "export" ? "Exports" : "Imports"})`,
+                `主要伙伴占比（${flow === "export" ? "出口" : "进口"}）`
+              )}
+            </h3>
+            <span className="text-[10px] text-[#64748b]">
+              {tr("Click any partner to inspect its timeline", "点击任意伙伴查看历史走势")}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 text-xs">
+            {partnerShares.map((row) => (
+              <button
+                key={row.code}
+                type="button"
+                onClick={() => setPartner(row.code)}
+                className="text-left group"
+              >
+                <div className="flex items-center justify-between gap-2 mb-0.5">
+                  <span className="font-medium text-[#051c2c] group-hover:text-[#2251ff] truncate">
+                    {iso2ToFlag(row.code)} {iso2ToName(row.code, chinese)}{" "}
+                    <span className="code-mono text-[10px] text-[#64748b]">({row.code})</span>
+                  </span>
+                  <span className="tabular-nums shrink-0 text-[#334e68]">
+                    <strong className="text-[#051c2c]">{row.pct.toFixed(1)}%</strong>{" "}
+                    <span className="text-[10px] text-[#64748b]">· {fmtCompactUsd(row.usd)}</span>
+                  </span>
+                </div>
+                <div className="h-1.5 w-full bg-[#edf0f4] rounded-xs overflow-hidden">
+                  <div
+                    className={`h-full ${flow === "export" ? "bg-[#0f766e]" : "bg-[#2251ff]"}`}
+                    style={{ width: `${Math.max(2, row.pct)}%` }}
+                  />
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
     </section>
   );

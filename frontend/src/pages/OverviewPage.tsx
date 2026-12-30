@@ -1,4 +1,5 @@
 import { economyName } from "../economyNames";
+import { hs6Label } from "../lib/countryLabels";
 import { CountryPairExplorer } from "../components/CountryPairExplorer";
 import { CountingRule, type Counting } from "../components/CountingRule";
 import { useI18n } from "../i18n";
@@ -494,7 +495,7 @@ export function OverviewPage() {
             const [hs6, flow] = key.split(" ");
             return {
               type:"line" as const,
-              name:`${hs6} ${formatFlowLabel(flow, chinese)}`,
+              name:`${hs6Label(hs6, chinese)} · ${formatFlowLabel(flow, chinese)}`,
               data:filteredTrend.map(m=>data.mass_values?.find(v=>
                 v.hs6+" "+v.flow===key && v.period===m.period_key)?.usd_per_kg ?? null)
             };

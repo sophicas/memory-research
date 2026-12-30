@@ -1,5 +1,6 @@
 import { economyName } from "../economyNames";
 import { CountingRule } from "../components/CountingRule";
+import { SearchableCountrySelect } from "../components/SearchableCountrySelect";
 import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -796,14 +797,28 @@ export function TradePage() {
                 </tbody>
               </table>
             </div>
-            <div className="px-4 py-2.5 bg-[#f7f8fa] border-t border-[#dde2e8] flex items-center justify-between text-xs text-[#486581]">
+            <div className="px-4 py-2.5 bg-[#f7f8fa] border-t border-[#dde2e8] flex flex-wrap items-center justify-between gap-2 text-xs text-[#486581]">
               <span>
                 {tr(
                   `Showing ${data?.rows.length ?? 0} of ${data?.total_count ?? 0} row(s) · Click any row for source-record drawer`,
                   `显示 ${data?.rows.length ?? 0} / ${data?.total_count ?? 0} 条记录 · 点击任意行查看溯源详情`
                 )}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs text-[#486581]">
+                  <span>{tr("Rows:", "每页：")}</span>
+                  <select
+                    value={searchParams.get("page_size") ?? String(data?.page_size ?? 50)}
+                    onChange={(e) => updateFilter("page_size", e.target.value)}
+                    className="rounded-sm border border-[#c2cbd6] bg-white px-2 py-1 text-xs text-[#132a42]"
+                  >
+                    {[25, 50, 100, 250, 500].map((n) => (
+                      <option key={n} value={String(n)}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <button
                   type="button"
                   disabled={page <= 1}
@@ -903,6 +918,37 @@ export function TradePage() {
                   </button>
                 ))}
               </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-[11px] font-semibold text-[#486581]">
+                {tr("Custom countries:", "自定义国家/地区：")}
+              </span>
+              <SearchableCountrySelect
+                label={tr("Reporters", "报告方")}
+                codes={["AT","BE","BG","CY","CZ","DE","DK","EE","ES","FI","FR","GR","HR","HU","IE","IT","LT","LU","LV","MT","NL","PL","PT","RO","SE","SI","SK"]}
+                selected={(searchParams.get("sm_reporters") ?? "").split(",").filter(Boolean)}
+                onChange={(vals) => {
+                  const next = new URLSearchParams(searchParams);
+                  if (vals.length) next.set("sm_reporters", vals.join(","));
+                  else next.delete("sm_reporters");
+                  next.set("page", "1");
+                  setSearchParams(next, { replace: true });
+                }}
+                chinese={chinese}
+              />
+              <SearchableCountrySelect
+                label={tr("Partners", "伙伴")}
+                codes={["CN","TW","KR","JP","HK","SG","US","MY","VN","TH","PH","ID","IN","DE","NL","FR","IT","IE","CZ","PL","HU","ES","BE","GB","CH","CA","MX","BR","IL","AU","TR"]}
+                selected={(searchParams.get("sm_partners") ?? "").split(",").filter(Boolean)}
+                onChange={(vals) => {
+                  const next = new URLSearchParams(searchParams);
+                  if (vals.length) next.set("sm_partners", vals.join(","));
+                  else next.delete("sm_partners");
+                  next.set("page", "1");
+                  setSearchParams(next, { replace: true });
+                }}
+                chinese={chinese}
+              />
             </div>
             {(data?.aggregations.small_multiples ?? []).length === 0 ? (
               <div className="p-8 text-center text-xs text-[#64748b]">
@@ -1022,61 +1068,37 @@ export function TradePage() {
                 })}
               </div>
             </div>
-            <details className="rounded-sm border border-[#e2e8f0] bg-[#fafbfc] px-3 py-2 text-[11px]">
-              <summary className="cursor-pointer font-semibold text-[#334e68]">
-                {tr("Custom country selection (pick any reporters & partners)", "自定义选择国家/地区（任意勾选报告方与伙伴）")}
-              </summary>
-              <div className="mt-2.5 space-y-2">
-                {([
-                  {
-                    param: "matrix_reporters",
-                    label: tr("Reporters:", "报告方："),
-                    codes: ["DE", "NL", "FR", "IT", "IE", "CZ", "PL", "HU", "ES", "BE", "AT", "SK", "RO", "SE", "FI"],
-                  },
-                  {
-                    param: "matrix_partners",
-                    label: tr("Partners:", "伙伴："),
-                    codes: ["CN", "TW", "KR", "JP", "HK", "SG", "US", "MY", "VN", "TH", "PH", "ID", "IN", "DE", "NL", "GB"],
-                  },
-                ] as const).map((group) => {
-                  const selected = new Set(
-                    (searchParams.get(group.param) ?? "").split(",").filter(Boolean)
-                  );
-                  return (
-                    <div key={group.param} className="flex flex-wrap items-center gap-1.5">
-                      <span className="w-20 font-semibold text-[#486581] shrink-0">{group.label}</span>
-                      {group.codes.map((code) => {
-                        const on = selected.has(code);
-                        return (
-                          <button
-                            key={code}
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => {
-                              const nextSet = new Set(selected);
-                              if (on) nextSet.delete(code);
-                              else nextSet.add(code);
-                              const next = new URLSearchParams(searchParams);
-                              if (nextSet.size > 0) next.set(group.param, Array.from(nextSet).join(","));
-                              else next.delete(group.param);
-                              next.set("page", "1");
-                              setSearchParams(next, { replace: true });
-                            }}
-                            className={`px-2 py-0.5 rounded-sm border code-mono transition-colors ${
-                              on
-                                ? "bg-[#2251ff] text-white border-[#2251ff]"
-                                : "bg-white text-[#334e68] border-[#cbd5e1] hover:bg-[#f1f5f9]"
-                            }`}
-                          >
-                            {economyName(code, code, chinese)} ({code})
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </details>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-[11px] font-semibold text-[#486581]">
+                {tr("Custom countries:", "自定义国家/地区：")}
+              </span>
+              <SearchableCountrySelect
+                label={tr("Reporters", "报告方")}
+                codes={["AT","BE","BG","CY","CZ","DE","DK","EE","ES","FI","FR","GR","HR","HU","IE","IT","LT","LU","LV","MT","NL","PL","PT","RO","SE","SI","SK"]}
+                selected={(searchParams.get("matrix_reporters") ?? "").split(",").filter(Boolean)}
+                onChange={(vals) => {
+                  const next = new URLSearchParams(searchParams);
+                  if (vals.length) next.set("matrix_reporters", vals.join(","));
+                  else next.delete("matrix_reporters");
+                  next.set("page", "1");
+                  setSearchParams(next, { replace: true });
+                }}
+                chinese={chinese}
+              />
+              <SearchableCountrySelect
+                label={tr("Partners", "伙伴")}
+                codes={["CN","TW","KR","JP","HK","SG","US","MY","VN","TH","PH","ID","IN","DE","NL","FR","IT","IE","CZ","PL","HU","ES","BE","GB","CH","CA","MX","BR","IL","AU","TR"]}
+                selected={(searchParams.get("matrix_partners") ?? "").split(",").filter(Boolean)}
+                onChange={(vals) => {
+                  const next = new URLSearchParams(searchParams);
+                  if (vals.length) next.set("matrix_partners", vals.join(","));
+                  else next.delete("matrix_partners");
+                  next.set("page", "1");
+                  setSearchParams(next, { replace: true });
+                }}
+                chinese={chinese}
+              />
+            </div>
             <EChartBox option={heatmapOption} height={420} />
           </div>
         </Tabs.Content>
