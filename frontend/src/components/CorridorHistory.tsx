@@ -183,14 +183,11 @@ export function CorridorHistory({route, query, chinese}: {
           const value=e.target.value;
           setWhole(value==="all");
           if(value!=="all"){setFocus(value);setLocked(true)}
+          else{setLocked(false)}
         }}>
         <option value="all">{tr("Full period","整个时段")}</option>
         {data.periods.map(m=><option key={m}>{m}</option>)}
       </select>
-      <button type="button" className="rounded border border-white/30 px-1 py-0.5 text-teal-200"
-        aria-pressed={locked} onClick={()=>setLocked(!locked)}>
-        {locked ? tr("Unpin month","取消固定") : tr("Pin month","固定月份")}
-      </button>
     </div>
     <table aria-label={tr("Trade by product","按产品贸易额")} className="w-full text-right text-[10px]">
       <thead><tr><th className="text-left">HS6</th><th className="text-[#5ce3cf]">{forward}</th><th className="text-[#91baff]">{reverse}</th></tr></thead>
@@ -212,8 +209,22 @@ export function CorridorHistory({route, query, chinese}: {
       </table>
       {discrepancy && <p>{tr("Detail differs from HS6. Coverage may be partial.","明细与 HS6 不符，覆盖可能不完整。")}</p>}
       <p>Comext · {data.cn8_vintage} · {tr("Included in HS6. HBM is not isolated.","已计入 HS6，无法单列 HBM。")}</p>
-    </details> : displayed.has("854232") && <p>{tr("No matched memory type detail","暂无匹配的存储类型明细")}</p>}
-    <div>{tr("— Unavailable. Net requires both directions for each product.","— 暂无数据。计算净额需各产品双向数据齐全。")}</div>
+    </details> : displayed.has("854232") && <p className="text-[10px] text-slate-300/80 pt-1">
+      {tr(
+        data.cn8_vintage
+          ? "No CN8 sub-type breakdown (DRAM / Flash / SRAM) matched this corridor."
+          : "CN8 sub-type breakdown (DRAM / Flash / SRAM) is not loaded on this server.",
+        data.cn8_vintage
+          ? "该走廊暂无匹配的 CN8 细分类型明细（DRAM / 闪存 / SRAM）。"
+          : "当前服务器未加载 CN8 细分类型明细（DRAM / 闪存 / SRAM）。"
+      )}
+    </p>}
+    {(current.net === null || Array.from(totals.keys()).some(code => displayed.get(code)?.[0] == null || displayed.get(code)?.[1] == null)) && (
+      <div className="text-[10px] text-slate-300/75 pt-0.5">
+        {tr("“—” means no report in one direction; net requires both directions for each product.",
+            "“—” 表示单边无申报；计算净额需各产品双向数据齐全。")}
+      </div>
+    )}
     <details>
       <summary className="cursor-pointer text-teal-200">
         {tr("Previous period","上一时段")} · {prior ? prior.start+" – "+prior.end : tr("Unavailable","暂无")}
