@@ -1,6 +1,6 @@
 import { useI18n } from "../i18n";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Ban, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, Ban, Download, ShieldCheck, X } from "lucide-react";
 import { api } from "../lib/api";
 import { StatusBadge } from "../components/StatusBadge";
 import type { EvidenceResponse, SourceRecord } from "../types";
@@ -76,15 +76,113 @@ export function EvidencePage() {
 
   return (
     <div className="space-y-6">
-      <div className="pb-4 border-b border-[#dde2e8]">
-        <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
-          {tr("Source Governance & Commentary Isolation", "数据源治理与评论隔离")}
+      <div className="pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
+            {tr("Data Provenance & Processing", "数据来源与处理说明")}
+          </div>
+          <h1 className="font-editorial text-2xl text-[#051c2c]">
+            {tr("Data Sources & Downloads", "数据来源与下载")}
+          </h1>
+          <p className="text-xs text-[#486581] mt-1">
+            {tr(
+              "Where every dataset comes from, how it is cleaned and reconciled, and direct downloads for permissible data.",
+              "展示各数据集来源、清洗与去重处理流程，并提供合规允许下载的数据导出。"
+            )}
+          </p>
         </div>
-        <h1 className="font-editorial text-2xl text-[#051c2c]">
-          {tr("Qualitative Evidence & Discovery Leads", "证据与线索")}
-        </h1>
-        <p className="text-xs text-[#486581] mt-1">{data.isolation_policy}</p>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <a
+            href="/api/exports/csv"
+            className="inline-flex items-center gap-1.5 rounded-sm bg-[#051c2c] px-3 py-1.5 font-medium text-white hover:bg-[#102a43]"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            {tr("Download CSV", "下载 CSV")}
+          </a>
+          <a
+            href="/api/exports/json"
+            className="inline-flex items-center gap-1.5 rounded-sm border border-[#c2cbd6] bg-white px-3 py-1.5 font-medium text-[#132a42] hover:bg-[#f1f5f9]"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            {tr("Download JSON", "下载 JSON")}
+          </a>
+        </div>
       </div>
+
+      {/* What Data We Use & What We Did With It */}
+      <section className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
+        <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8]">
+          <h2 className="font-editorial text-base text-[#051c2c]">
+            {tr("Active Datasets & Processing Pipeline", "当前数据集与处理流程")}
+          </h2>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[680px] text-xs border-collapse">
+            <thead className="bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
+              <tr>
+                <th className="px-4 py-2 text-left font-semibold">{tr("Dataset", "数据集")}</th>
+                <th className="px-4 py-2 text-left font-semibold">{tr("Coverage", "覆盖范围")}</th>
+                <th className="px-4 py-2 text-left font-semibold">{tr("What We Did", "处理方式")}</th>
+                <th className="px-4 py-2 text-left font-semibold">{tr("Download", "下载权限")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#edf0f4]">
+              {[
+                {
+                  name: "Eurostat Comext (DS-045409)",
+                  cov: tr("EU-27 reporters · 2017-01 → 2026-10", "欧盟 27 国 · 2017-01 → 2026-10"),
+                  proc: tr("Deduplicated parent/child HS codes, normalized to USD, mapped 242 ISO economies", "去重父子 HS 编码、折算为美元、映射 242 个经济体"),
+                  dl: tr("Permissible (CC BY 4.0)", "允许下载（CC BY 4.0）"),
+                  href: "/api/exports/csv",
+                },
+                {
+                  name: "SingStat & HK C&SD",
+                  cov: tr("SG & HK recent bilateral snapshots", "新加坡与香港近期双边快照"),
+                  proc: tr("Resolved HS6/HS8 double counting (SG), flagged World totals separately", "解决 SG HS6/HS8 重复计数，单独标记全球合计行"),
+                  dl: tr("Permissible", "允许下载"),
+                  href: "/api/exports/csv",
+                },
+                {
+                  name: "SEC EDGAR · Open DART · EDINET",
+                  cov: tr("MU, WDC, Sandisk, Samsung, SK hynix, Kioxia", "美光、西数、闪迪、三星、海力士、铠侠"),
+                  proc: tr("Extracted revenue, operating income, CapEx & operating cash flow in reporting currency", "提取原始币种营收、营业利润、资本开支与经营现金流"),
+                  dl: tr("Public filings", "公开财报"),
+                  href: null,
+                },
+                {
+                  name: "FRED Macro & Policy Feeds",
+                  cov: tr("4 monthly semiconductor series + EU/US/NL/KR policy", "4 项月度半导体指标 + 欧美荷韩政策"),
+                  proc: tr("Sorted/deduplicated monthly series, computed MoM/YoY & period bounds", "排序去重月度序列，计算环比/同比及区间极值"),
+                  dl: tr("Public", "公开来源"),
+                  href: null,
+                },
+                {
+                  name: "UN Comtrade Preview (Local-only)",
+                  cov: tr("Asia reporters (excluded from public server)", "亚洲报告方（未上传公共服务器）"),
+                  proc: tr("Kept local-only pending written UNSD redistribution permission", "等待 UNSD 书面再分发许可，仅本地保留"),
+                  dl: tr("Restricted — no export", "受限 · 禁止导出"),
+                  href: null,
+                },
+              ].map((row) => (
+                <tr key={row.name} className="hover:bg-[#f7f8fa]">
+                  <td className="px-4 py-2.5 font-semibold text-[#051c2c] whitespace-nowrap">{row.name}</td>
+                  <td className="px-4 py-2.5 text-[#334e68]">{row.cov}</td>
+                  <td className="px-4 py-2.5 text-[#486581]">{row.proc}</td>
+                  <td className="px-4 py-2.5 whitespace-nowrap">
+                    {row.href ? (
+                      <a href={row.href} className="text-[#2251ff] hover:underline font-medium">
+                        {row.dl} ↓
+                      </a>
+                    ) : (
+                      <span className="text-[#64748b]">{row.dl}</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       {/* Qualitative Sources Cards */}
       <section className="space-y-3">

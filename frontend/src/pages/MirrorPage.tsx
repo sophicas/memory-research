@@ -1,6 +1,6 @@
 import { useI18n } from "../i18n";
-import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Download, Info } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtSignedPct, fmtUsd } from "../lib/format";
 import { StatusBadge } from "../components/StatusBadge";
@@ -12,6 +12,7 @@ export function MirrorPage() {
   const [data, setData] = useState<MirrorResponse | null>(null);
   const [discrepancyOnly, setDiscrepancyOnly] = useState(false);
   const [activeTab, setActiveTab] = useState<"valid" | "unmatched">("valid");
+  const [errorTypeFilter, setErrorTypeFilter] = useState<"all" | "large_gap" | "spread" | "ok">("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 100;
@@ -52,24 +53,99 @@ export function MirrorPage() {
   };
   const validPairs = (data?.pairs ?? []).filter(isValidPair);
   const unmatchedPairs = (data?.pairs ?? []).filter((p) => !isValidPair(p));
-  const displayedPairs = activeTab === "valid" ? validPairs : unmatchedPairs;
+
+  const classifyError = (p: MirrorResponse["pairs"][number]) => {
+    const pct = Math.abs(p.sym_pct_diff ?? 0);
+    if (pct >= 10) return "large_gap";
+    if (pct >= 2) return "spread";
+    return "ok";
+  };
+
+  const errorCounts = useMemo(() => {
+    let large = 0;
+    let spread = 0;
+    let ok = 0;
+    for (const p of validPairs) {
+      const c = classifyError(p);
+      if (c === "large_gap") large += 1;
+      else if (c === "spread") spread += 1;
+      else ok += 1;
+    }
+    return { large, spread, ok, unmatched: unmatchedPairs.length };
+  }, [validPairs, unmatchedPairs]);
+
+  const displayedPairs =
+    activeTab === "valid"
+      ? validPairs.filter((p) => errorTypeFilter === "all" || classifyError(p) === errorTypeFilter)
+      : unmatchedPairs;
+
+  const downloadFile = (format: "csv" | "json") => {
+    const rows = displayedPairs;
+    let content = "";
+    let mime = "application/json";
+    if (format === "json") {
+      content = JSON.stringify(rows, null, 2);
+    } else {
+      mime = "text/csv;charset=utf-8";
+      const cols = [
+        "period_key",
+        "reporter_entity_id",
+        "partner_entity_id",
+        "product_equivalence_key",
+        "reporter_value_usd",
+        "partner_value_usd",
+        "abs_diff_usd",
+        "sym_pct_diff",
+        "compatibility_status",
+      ] as const;
+      const lines = [cols.join(",")];
+      for (const r of rows) {
+        lines.push(
+          cols
+            .map((k) => `"${String(r[k] ?? "").replace(/"/g, '""')}"`)
+            .join(",")
+        );
+      }
+      content = lines.join("\n");
+    }
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `mirror_discrepancies_${activeTab}_${errorTypeFilter}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="space-y-5">
       <div className="pb-4 border-b border-[#dde2e8] flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="text-[10px] uppercase tracking-[0.14em] text-[#486581] font-semibold mb-1">
-            {tr("Bilateral Reconciliation Diagnostics", "双边核对诊断")}
+            {tr("Data Quality & Discrepancy Diagnostics", "数据质量与差异诊断")}
           </div>
-          <h1 className="font-editorial text-2xl text-[#051c2c]">{tr("Mirror Comparison Explorer", "镜像贸易比较")}</h1>
-          <p className="text-xs text-[#486581] mt-1">
-            {tr(
-              "Strict 8-key paired bilateral flows · FOB & CIF kept explicitly separate · Trigger ≥ 10.0%",
-              "严格 8 键配对双边流向 · FOB 与 CIF 明确分离 · 触发阈值 ≥ 10.0%"
-            )}
+          <h1 className="font-editorial text-2xl text-[#051c2c]">
+            {tr("Mirror Comparison & Error Explorer", "镜像核对与数据差异")}
+          </h1>
+          <p className="text-xs text-[#486581] mt-1 inline-flex items-center gap-1.5">
+            <span>
+              {tr(
+                "Flags reporting gaps between exporter (FOB) and importer (CIF). Values are never silently altered.",
+                "识别出口方 (FOB) 与进口方 (CIF) 之间的申报差异，绝不静默篡改原始数值。"
+              )}
+            </span>
+            <span
+              title={tr(
+                "Typical freight & insurance adds ~2%–8% to CIF vs FOB; gaps ≥10% indicate timing, re-export hubs, or classification mismatches.",
+                "通常运保费使 CIF 较 FOB 高约 2%–8%；≥10% 差异多由船期、转口枢纽或分类口径导致。"
+              )}
+              className="text-[#64748b] cursor-help"
+            >
+              <Info className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <input
             type="text"
             placeholder={tr("Filter pairs or status…", "筛选配对或状态…")}
@@ -86,55 +162,86 @@ export function MirrorPage() {
             />
             <span className="text-[#132a42]">{tr("Flagged ≥10% only", "仅显示 ≥10% 异常")}</span>
           </label>
+          <button
+            type="button"
+            onClick={() => downloadFile("csv")}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 font-medium text-[#132a42] hover:bg-[#f1f5f9]"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadFile("json")}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 font-medium text-[#132a42] hover:bg-[#f1f5f9]"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            JSON
+          </button>
         </div>
       </div>
 
-      {/* Policy & Freight/Insurance Informational Banners */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-sm border border-[#e5cfa0] border-l-2 border-l-[#9a6700] bg-[#fdf6e7] p-3.5 text-xs text-[#5c3d00] flex items-start gap-2.5">
-          <AlertTriangle className="h-4 w-4 text-[#9a6700] shrink-0 mt-0.5" aria-hidden="true" />
-          <div>
-            <div className="font-semibold">{tr("No Silent Reconciliation Policy", "无静默调和政策")}</div>
-            <p className="mt-0.5 text-[#6b4a0e]">
-              {data?.reconciliation_policy ??
-                tr(
-                  "Reporter (FOB) and partner (CIF) values are never averaged, adjusted, or silently reconciled.",
-                  "报告方（FOB）与伙伴方（CIF）金额绝不平均、调整或静默调和。"
-                )}
-            </p>
-          </div>
-        </div>
-        <div className="rounded-sm border border-[#dde2e8] border-l-2 border-l-[#334e68] bg-white p-3.5 text-xs text-[#334e68] flex items-start gap-2.5">
-          <Info className="h-4 w-4 text-[#334e68] shrink-0 mt-0.5" aria-hidden="true" />
-          <div>
-            <div className="font-semibold text-[#051c2c]">
-              {tr("Informational Freight & Insurance Note", "参考性运保费说明")}
-            </div>
-            <p className="mt-0.5 text-[#486581]">
-              {data?.freight_insurance_note ??
-                tr(
-                  "Reference freight/insurance bands (approx. 2%–8%) are informational only and never subtracted.",
-                  "参考运保费区间（约 2%–8%）仅供参考，绝不扣减。"
-                )}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* EU-only Mirror Scope Note */}
-      <div className="rounded-sm border border-[#cbd5e1] border-l-2 border-l-[#486581] bg-[#f1f5f9] px-3.5 py-2.5 text-xs text-[#334e68] flex items-start gap-2">
-        <Info className="h-3.5 w-3.5 text-[#486581] shrink-0 mt-0.5" aria-hidden="true" />
-        <span>
-          {data?.counts?.valid_pair_count != null
-            ? tr(
-                `${data.counts.valid_pair_count} valid mirror pairs cover intra-EU bilateral flows only. Non-EU economies cannot be mirror-checked until at least two trading partners report directly.`,
-                `${data.counts.valid_pair_count} 组有效镜像配对仅覆盖欧盟内部双边流向。在至少两个贸易伙伴均接入直报数据前，非欧盟经济体无法进行镜像核对。`
-              )
-            : tr(
-                "Valid mirror pairs cover intra-EU bilateral flows only. Non-EU economies cannot be mirror-checked until at least two trading partners report directly.",
-                "有效镜像配对仅覆盖欧盟内部双边流向。在至少两个贸易伙伴均接入直报数据前，非欧盟经济体无法进行镜像核对。"
-              )}
-        </span>
+      {/* Clickable Discrepancy Type Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        {([
+          {
+            key: "large_gap" as const,
+            tab: "valid" as const,
+            label: tr("Large Gap (≥ 10%)", "显著差异 (≥ 10%)"),
+            count: errorCounts.large,
+            hint: tr("Re-exports, timing, or HS mismatch", "转口、船期或 HS 口径差异"),
+            accent: "border-l-[#b42318] text-[#b42318]",
+          },
+          {
+            key: "spread" as const,
+            tab: "valid" as const,
+            label: tr("FOB/CIF Band (2–10%)", "运保费区间 (2–10%)"),
+            count: errorCounts.spread,
+            hint: tr("Normal freight & insurance spread", "正常运保费差异区间"),
+            accent: "border-l-[#9a6700] text-[#9a6700]",
+          },
+          {
+            key: "ok" as const,
+            tab: "valid" as const,
+            label: tr("Close Match (< 2%)", "高度一致 (< 2%)"),
+            count: errorCounts.ok,
+            hint: tr("Both reporters closely agree", "双边申报高度一致"),
+            accent: "border-l-[#0f766e] text-[#0f766e]",
+          },
+          {
+            key: "all" as const,
+            tab: "unmatched" as const,
+            label: tr("Missing Counterpart", "缺少对手方申报"),
+            count: errorCounts.unmatched,
+            hint: tr("Only one side reports directly", "仅单方直报，无法对账"),
+            accent: "border-l-[#486581] text-[#334e68]",
+          },
+        ]).map((card) => {
+          const active =
+            card.tab === "unmatched"
+              ? activeTab === "unmatched"
+              : activeTab === "valid" && errorTypeFilter === card.key;
+          return (
+            <button
+              key={card.label}
+              type="button"
+              aria-pressed={active}
+              onClick={() => {
+                setActiveTab(card.tab);
+                setErrorTypeFilter(card.tab === "valid" ? (active ? "all" : card.key) : "all");
+              }}
+              className={`text-left rounded-sm border border-l-4 bg-white p-3.5 transition-colors ${card.accent} ${
+                active ? "border-[#051c2c] ring-1 ring-[#051c2c]/20" : "border-[#dde2e8] hover:bg-[#fafbfc]"
+              }`}
+            >
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
+                {card.label}
+              </div>
+              <div className="mt-1 font-editorial text-2xl tabular-nums">{card.count}</div>
+              <div className="mt-0.5 text-[10px] text-[#64748b]">{card.hint}</div>
+            </button>
+          );
+        })}
       </div>
 
       {error && (

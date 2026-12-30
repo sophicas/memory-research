@@ -237,11 +237,11 @@ export function IndustryPage() {
           })}
         </ul>
       </details>}
-      <ChartChoices label={tr("Indicators","指标")} names={data.series.map(s=>s.code)}
-        labels={data.series.map(s=>chinese ? LABELS_ZH[s.code] ?? s.title : s.title)}
+      <ChartChoices label={tr("Indicators","指标")} names={data.series.filter(s=>!s.code.startsWith("WB_") && s.source !== "macro_world_bank").map(s=>s.code)}
+        labels={data.series.filter(s=>!s.code.startsWith("WB_") && s.source !== "macro_world_bank").map(s=>chinese ? LABELS_ZH[s.code] ?? s.title : s.title)}
         hidden={hiddenSeries} onChange={setHiddenSeries}/>
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {data.series.filter(s=>!hiddenSeries.includes(s.code)).map((s) => {
+        {data.series.filter(s=>!s.code.startsWith("WB_") && s.source !== "macro_world_bank" && !hiddenSeries.includes(s.code)).map((s) => {
           const allSorted = cleanPoints(s.points);
           const pts = filterSeriesPoints(s.points, s.frequency);
           const latest = pts[pts.length - 1];
@@ -502,33 +502,6 @@ export function IndustryPage() {
           </section>
         );
       })()}
-      {data.qualitative_sources && data.qualitative_sources.length > 0 && <section className="rounded-sm border border-[#c9d8ea] bg-[#f5f9fd] px-4 py-3 text-xs">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-semibold text-[#102a43]">{tr("Qualitative headline sources", "定性新闻来源")}</h2>
-          <span className="font-mono text-[10px] text-[#627d98]">{tr("Citation links only · isolated from trade totals", "仅保留引用链接 · 与贸易总额隔离")}</span>
-        </div>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          {data.qualitative_sources.map(source => <a key={source.source_id} href={source.url} target="_blank" rel="noreferrer"
-            className="rounded border border-[#d9e2ec] bg-white px-3 py-2 hover:border-[#2251ff]">
-            <span className="block font-medium text-[#102a43]">{source.publisher}</span>
-            <span className="mt-0.5 block text-[10px] text-[#627d98]">{source.tag} · {source.access}</span>
-          </a>)}
-        </div>
-      </section>}
-
-      <details className="rounded border border-slate-200 bg-white px-5 py-4 text-sm">
-        <summary className="cursor-pointer font-medium">{tr("Planned research views","计划中的研究视图")}</summary>
-        <div className="mt-3 grid gap-3 md:grid-cols-3">
-          {[
-            [tr("Memory segment margins","存储业务利润率"),tr("Requires separately reported segment revenue and operating profit.","需要分部披露的收入和营业利润。")],
-            [tr("Inventory days","存货周转天数"),tr("Requires comparable inventory balances and cost of sales.","需要可比的存货余额及销售成本。")],
-            [tr("HBM capacity","高带宽存储产能"),tr("Requires disclosed production units and reporting dates.","需要披露产能单位和报告日期。")],
-          ].map(([title,need])=><section key={title} className="rounded border border-dashed border-slate-300 p-3">
-            <h3 className="font-medium">{title}</h3>
-            <p className="mt-1 text-xs text-slate-600">{need}</p>
-          </section>)}
-        </div>
-      </details>
     </div>
   );
 }
@@ -546,7 +519,7 @@ function CompanyPanel({rows}: {rows: ContextData["financials"]}) {
   const role: Record<string,string> = {
     Sandisk: "NAND · Flash", Micron: "DRAM · NAND", "SK hynix": "DRAM · NAND",
     "Samsung Electronics": tr("Diversified group","多元化集团"),
-    "Western Digital": tr("HDD peer · Flash separated Feb 2025","硬盘对照组 · 闪存业务于2025年2月拆分"),
+    "Western Digital": tr("HDD peer","硬盘对照组"),
     "Nanya Technology": "DRAM", "Winbond Electronics": tr("Specialty DRAM · Flash","利基型 DRAM · 闪存")
   };
   const revenue = rows.filter(f => f.metric==="Revenue" && (f.basis ??

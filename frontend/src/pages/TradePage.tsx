@@ -2,7 +2,7 @@ import { economyName } from "../economyNames";
 import { CountingRule } from "../components/CountingRule";
 import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import * as Tabs from "@radix-ui/react-tabs";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -68,6 +68,7 @@ export function TradePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedRow, setSelectedRow] = useState<TradeObservation | null>(null);
+  const [compareMode, setCompareMode] = useState<"line" | "area" | "bar" | "indexed">("line");
 
   const sortBy = searchParams.get("sort_by") ?? "period_key";
   const sortDir = (searchParams.get("sort_dir") ?? "desc") as "asc" | "desc";
@@ -732,7 +733,7 @@ export function TradePage() {
           {[
             { value: "table", label: tr(`Data Table (${data?.total_count ?? 0})`, `数据明细 (${data?.total_count ?? 0})`) },
             { value: "rankings", label: tr("Rankings", "排名") },
-            { value: "multiples", label: tr("Small Multiples", "小多图") },
+            { value: "multiples", label: tr("Comparison", "对比叠加") },
             { value: "matrix", label: tr("Corridor Matrix", "走廊矩阵") },
             { value: "composition", label: tr("Composition & HHI", "构成与集中度 (HHI)") },
           ].map((tab) => (
@@ -837,123 +838,139 @@ export function TradePage() {
         </Tabs.Content>
 
         <Tabs.Content value="multiples">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-[#dde2e8] bg-white px-4 py-2.5 text-[11px]">
-            <span className="font-semibold text-[#051c2c]">
-              {tr("Small Multiples — Country group:", "小多图 — 国家/地区分组：")}
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {([
-                { id: "auto", en: "Top 6 (Auto)", zh: "默认前6", reps: "", parts: "" },
-                { id: "eu_core", en: "EU Core", zh: "欧盟核心", reps: "DE,NL,FR,IT,IE,ES", parts: "" },
-                { id: "central", en: "Central Europe", zh: "中欧", reps: "CZ,PL,HU,SK,RO,AT", parts: "" },
-                { id: "southern", en: "Southern EU", zh: "南欧", reps: "IT,ES,PT,GR,HR,SI", parts: "" },
-                { id: "east_asia", en: "East Asia", zh: "东亚伙伴", reps: "", parts: "CN,TW,KR,JP,HK,SG" },
-                { id: "asean", en: "ASEAN", zh: "东盟伙伴", reps: "", parts: "SG,MY,TH,VN,PH,ID" },
-                { id: "global", en: "Global Hubs", zh: "全球枢纽", reps: "", parts: "US,CN,TW,KR,JP,SG" },
-              ] as const).map((g) => {
-                const curR = searchParams.get("sm_reporters") ?? "";
-                const curP = searchParams.get("sm_partners") ?? "";
-                const active = curR === g.reps && curP === g.parts;
-                return (
+          <div className="rounded-sm border border-[#dde2e8] bg-white p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-[#edf0f4]">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-semibold text-[#051c2c] mr-1">
+                  {tr("Country group:", "国家/地区分组：")}
+                </span>
+                {([
+                  { id: "auto", en: "Top 6 (Auto)", zh: "默认前6", reps: "", parts: "" },
+                  { id: "eu_core", en: "EU Core", zh: "欧盟核心", reps: "DE,NL,FR,IT,IE,ES", parts: "" },
+                  { id: "central", en: "Central Europe", zh: "中欧", reps: "CZ,PL,HU,SK,RO,AT", parts: "" },
+                  { id: "southern", en: "Southern EU", zh: "南欧", reps: "IT,ES,PT,GR,HR,SI", parts: "" },
+                  { id: "east_asia", en: "East Asia", zh: "东亚伙伴", reps: "", parts: "CN,TW,KR,JP,HK,SG" },
+                  { id: "asean", en: "ASEAN", zh: "东盟伙伴", reps: "", parts: "SG,MY,TH,VN,PH,ID" },
+                  { id: "global", en: "Global Hubs", zh: "全球枢纽", reps: "", parts: "US,CN,TW,KR,JP,SG" },
+                ] as const).map((g) => {
+                  const curR = searchParams.get("sm_reporters") ?? "";
+                  const curP = searchParams.get("sm_partners") ?? "";
+                  const active = curR === g.reps && curP === g.parts;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        const next = new URLSearchParams(searchParams);
+                        if (g.reps) next.set("sm_reporters", g.reps);
+                        else next.delete("sm_reporters");
+                        if (g.parts) next.set("sm_partners", g.parts);
+                        else next.delete("sm_partners");
+                        next.set("page", "1");
+                        setSearchParams(next, { replace: true });
+                      }}
+                      className={`px-2.5 py-1 rounded-sm border font-medium transition-colors ${
+                        active
+                          ? "bg-[#102a43] text-white border-[#102a43]"
+                          : "bg-white text-[#334e68] border-[#cbd5e1] hover:bg-[#f1f5f9]"
+                      }`}
+                    >
+                      {chinese ? g.zh : g.en}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center rounded-sm border border-[#c2cbd6] bg-white overflow-hidden text-[11px]">
+                {([
+                  ["line", tr("Line", "折线")],
+                  ["area", tr("Area", "面积")],
+                  ["bar", tr("Stacked Bar", "堆叠柱")],
+                  ["indexed", tr("Index = 100", "指数 = 100")],
+                ] as const).map(([mode, label]) => (
                   <button
-                    key={g.id}
+                    key={mode}
                     type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      const next = new URLSearchParams(searchParams);
-                      if (g.reps) next.set("sm_reporters", g.reps);
-                      else next.delete("sm_reporters");
-                      if (g.parts) next.set("sm_partners", g.parts);
-                      else next.delete("sm_partners");
-                      next.set("page", "1");
-                      setSearchParams(next, { replace: true });
-                    }}
-                    className={`px-2.5 py-1 rounded-sm border font-medium transition-colors ${
-                      active
-                        ? "bg-[#102a43] text-white border-[#102a43]"
-                        : "bg-white text-[#334e68] border-[#cbd5e1] hover:bg-[#f1f5f9]"
+                    aria-pressed={compareMode === mode}
+                    onClick={() => setCompareMode(mode)}
+                    className={`px-2.5 py-1 font-medium transition-colors ${
+                      compareMode === mode
+                        ? "bg-[#2251ff] text-white"
+                        : "text-[#334e68] hover:bg-[#f1f5f9]"
                     }`}
                   >
-                    {chinese ? g.zh : g.en}
+                    {label}
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {(data?.aggregations.small_multiples ?? []).length === 0 ? (
-              <div className="col-span-full rounded-sm border border-[#dde2e8] bg-white p-6 text-center text-xs text-[#64748b]">
+              <div className="p-8 text-center text-xs text-[#64748b]">
                 {tr("No time-series data available for active filters.", "当前筛选条件下暂无时间序列数据。")}
               </div>
             ) : (() => {
               const allSm = data?.aggregations.small_multiples ?? [];
-              const sharedMaxY = Math.max(
-                1,
-                ...allSm.flatMap((sm) =>
-                  sm.series.map((s) => (s.value_usd !== null ? s.value_usd : 0))
-                )
+              const palette = ["#2251ff", "#0f766e", "#d97706", "#7050b5", "#dc2626", "#334e68"];
+              const periods = Array.from(
+                new Set(allSm.flatMap((sm) => sm.series.map((pt) => pt.period_key)))
+              ).sort();
+              const series = allSm.map((sm, idx) => {
+                const map = new Map(sm.series.map((pt) => [pt.period_key, pt.value_usd]));
+                const rawVals = periods.map((p) => map.get(p) ?? null);
+                let vals = rawVals;
+                if (compareMode === "indexed") {
+                  const base = rawVals.find((v): v is number => v !== null && v > 0);
+                  vals = rawVals.map((v) => (v !== null && base ? Number(((v / base) * 100).toFixed(1)) : null));
+                }
+                const color = palette[idx % palette.length];
+                return {
+                  name: sm.entity,
+                  type: compareMode === "bar" ? ("bar" as const) : ("line" as const),
+                  stack: compareMode === "bar" ? "total" : undefined,
+                  smooth: false,
+                  showSymbol: periods.length <= 18,
+                  connectNulls: false,
+                  data: vals,
+                  itemStyle: { color },
+                  lineStyle: { color, width: 2 },
+                  areaStyle: compareMode === "area" ? { opacity: 0.14 } : undefined,
+                };
+              });
+              return (
+                <EChartBox
+                  height={380}
+                  option={{
+                    legend: { type: "scroll", top: 0 },
+                    tooltip: {
+                      trigger: "axis",
+                      confine: true,
+                      valueFormatter: (v: unknown) =>
+                        typeof v === "number"
+                          ? compareMode === "indexed"
+                            ? `${v.toFixed(1)}`
+                            : fmtUsdMillions(v)
+                          : "—",
+                    },
+                    grid: { left: 68, right: 20, top: 44, bottom: 32 },
+                    xAxis: {
+                      type: "category",
+                      data: periods,
+                      axisLabel: { color: "#486581", fontSize: 10, hideOverlap: true },
+                    },
+                    yAxis: {
+                      type: "value",
+                      axisLabel: {
+                        color: "#486581",
+                        fontSize: 10,
+                        formatter: (v: number) =>
+                          compareMode === "indexed" ? `${v}` : fmtUsdMillions(v),
+                      },
+                      splitLine: { lineStyle: { color: "#edf0f4" } },
+                    },
+                    series,
+                  }}
+                />
               );
-              return allSm.map((sm) => (
-                <div
-                  key={sm.entity}
-                  className="rounded-sm border border-[#dde2e8] bg-white p-3.5"
-                >
-                  <div className="flex items-baseline justify-between gap-2 mb-1">
-                    <span className="text-xs font-semibold text-[#051c2c] truncate">
-                      {sm.entity}
-                    </span>
-                    <span className="text-[9px] text-[#64748b] code-mono shrink-0">
-                      {tr("shared scale", "统一坐标")}
-                    </span>
-                  </div>
-                  <EChartBox
-                    height={140}
-                    option={{
-                      grid: { left: 46, right: 10, top: 10, bottom: 22 },
-                      tooltip: {
-                        trigger: "axis",
-                        formatter: (params: unknown) => {
-                          const arr = Array.isArray(params) ? params : [params];
-                          const first = arr[0] as { dataIndex?: number } | undefined;
-                          const pt = sm.series[first?.dataIndex ?? 0];
-                          if (!pt) return "";
-                          if (pt.value_usd === null) {
-                            return `${pt.period_key}<br/><strong>${tr("Unavailable", "不可用")}</strong> (${pt.status ?? "missing"})`;
-                          }
-                          return `${pt.period_key}<br/><strong>${fmtUsdMillions(pt.value_usd)}</strong> (${pt.status ?? "observed"})`;
-                        },
-                      },
-                      xAxis: {
-                        type: "category",
-                        data: sm.series.map((s) => s.period_key),
-                        axisLabel: { color: "#64748b", fontSize: 10 },
-                      },
-                      yAxis: {
-                        type: "value",
-                        min: 0,
-                        max: sharedMaxY,
-                        axisLabel: {
-                          color: "#64748b",
-                          fontSize: 9,
-                          formatter: (v: number) => fmtUsdMillions(v),
-                        },
-                        splitLine: { lineStyle: { color: "#edf0f4" } },
-                      },
-                      series: [
-                        {
-                          type: "line",
-                          connectNulls: false,
-                          data: sm.series.map((s) => s.value_usd),
-                          smooth: false,
-                          lineStyle: { color: "#0f766e", width: 2 },
-                          itemStyle: { color: "#0f766e" },
-                          areaStyle: { color: "rgba(15,118,110,0.08)" },
-                        },
-                      ],
-                    }}
-                  />
-                </div>
-              ));
             })()}
           </div>
         </Tabs.Content>
@@ -966,7 +983,7 @@ export function TradePage() {
               </h2>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className="text-[#486581] font-semibold mr-1">
-                  {tr("Country group:", "国家/地区分组：")}
+                  {tr("Presets:", "快捷分组：")}
                 </span>
                 {([
                   { id: "auto", en: "Top (Auto)", zh: "默认前N", reps: "", parts: "" },
@@ -1005,6 +1022,61 @@ export function TradePage() {
                 })}
               </div>
             </div>
+            <details className="rounded-sm border border-[#e2e8f0] bg-[#fafbfc] px-3 py-2 text-[11px]">
+              <summary className="cursor-pointer font-semibold text-[#334e68]">
+                {tr("Custom country selection (pick any reporters & partners)", "自定义选择国家/地区（任意勾选报告方与伙伴）")}
+              </summary>
+              <div className="mt-2.5 space-y-2">
+                {([
+                  {
+                    param: "matrix_reporters",
+                    label: tr("Reporters:", "报告方："),
+                    codes: ["DE", "NL", "FR", "IT", "IE", "CZ", "PL", "HU", "ES", "BE", "AT", "SK", "RO", "SE", "FI"],
+                  },
+                  {
+                    param: "matrix_partners",
+                    label: tr("Partners:", "伙伴："),
+                    codes: ["CN", "TW", "KR", "JP", "HK", "SG", "US", "MY", "VN", "TH", "PH", "ID", "IN", "DE", "NL", "GB"],
+                  },
+                ] as const).map((group) => {
+                  const selected = new Set(
+                    (searchParams.get(group.param) ?? "").split(",").filter(Boolean)
+                  );
+                  return (
+                    <div key={group.param} className="flex flex-wrap items-center gap-1.5">
+                      <span className="w-20 font-semibold text-[#486581] shrink-0">{group.label}</span>
+                      {group.codes.map((code) => {
+                        const on = selected.has(code);
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => {
+                              const nextSet = new Set(selected);
+                              if (on) nextSet.delete(code);
+                              else nextSet.add(code);
+                              const next = new URLSearchParams(searchParams);
+                              if (nextSet.size > 0) next.set(group.param, Array.from(nextSet).join(","));
+                              else next.delete(group.param);
+                              next.set("page", "1");
+                              setSearchParams(next, { replace: true });
+                            }}
+                            className={`px-2 py-0.5 rounded-sm border code-mono transition-colors ${
+                              on
+                                ? "bg-[#2251ff] text-white border-[#2251ff]"
+                                : "bg-white text-[#334e68] border-[#cbd5e1] hover:bg-[#f1f5f9]"
+                            }`}
+                          >
+                            {economyName(code, code, chinese)} ({code})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </details>
             <EChartBox option={heatmapOption} height={420} />
           </div>
         </Tabs.Content>
@@ -1138,45 +1210,43 @@ export function TradePage() {
                           )}
                     </dd>
                   </div>
-                  <div>
-                    <dt className="text-slate-500">{tr("Source ID / Dataset", "数据源 ID / 数据集")}</dt>
-                    <dd className="code-mono text-[11px]">{selectedRow.source_id} / {selectedRow.dataset_id ?? "—"}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-500">{tr("Vintage / Licence", "数据版本 / 许可")}</dt>
-                    <dd className="code-mono text-[11px]">{selectedRow.vintage_id ?? "—"} / {selectedRow.licence_status ?? "—"}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-500">{tr("Retrieved (UTC)", "抓取时间 (UTC)")}</dt>
-                    <dd className="code-mono text-[11px]">{selectedRow.retrieval_ts_utc ?? "—"}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-500">{tr("Publication Date", "发布日期")}</dt>
-                    <dd className="code-mono text-[11px]">{selectedRow.publication_date ?? "—"}</dd>
-                  </div>
-                  {selectedRow.source_url && (
-                    <div className="col-span-2">
-                      <dt className="text-slate-500">{tr("Source URL", "原始链接")}</dt>
-                      <dd className="mt-0.5">
-                        <a
-                          href={selectedRow.source_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[#2251ff] underline break-all code-mono text-[11px]"
-                        >
-                          {selectedRow.source_url}
-                        </a>
-                      </dd>
-                    </div>
-                  )}
                 </dl>
 
-                {selectedRow.notes_caveats && (
-                  <div className="rounded border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-                    <div className="font-semibold mb-1">{tr("Notes & Caveats", "备注与限制说明")}</div>
-                    <p>{selectedRow.notes_caveats}</p>
+                <div className="rounded-sm border border-[#dde2e8] bg-[#f7f8fa] p-3.5 space-y-2 text-xs">
+                  <div className="font-semibold text-[#051c2c]">
+                    {tr("Source & Calculation Details", "数据源与计算口径")}
                   </div>
-                )}
+                  <p className="text-[11px] text-[#486581]">
+                    {tr(
+                      `Source: ${selectedRow.source_id}${selectedRow.dataset_id ? ` · ${selectedRow.dataset_id}` : ""}`,
+                      `来源：${selectedRow.source_id}${selectedRow.dataset_id ? ` · ${selectedRow.dataset_id}` : ""}`
+                    )}
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <Link
+                      to="/methodology"
+                      className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 font-medium text-[#2251ff] hover:bg-[#eff6ff]"
+                    >
+                      {tr("FX & Formula Rules →", "汇率与计算规则 →")}
+                    </Link>
+                    <Link
+                      to="/evidence"
+                      className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 font-medium text-[#0f766e] hover:bg-[#ecfdf5]"
+                    >
+                      {tr("Data Sources & Downloads →", "数据来源与下载 →")}
+                    </Link>
+                    {selectedRow.source_url && (
+                      <a
+                        href={selectedRow.source_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 font-medium text-[#334e68] hover:bg-[#f1f5f9]"
+                      >
+                        {tr("Original Source ↗", "原始链接 ↗")}
+                      </a>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </Dialog.Content>

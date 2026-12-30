@@ -1,4 +1,5 @@
 import { economyName } from "../economyNames";
+import { CountryPairExplorer } from "../components/CountryPairExplorer";
 import { CountingRule, type Counting } from "../components/CountingRule";
 import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
@@ -474,8 +475,8 @@ export function OverviewPage() {
           <div>
             <h2 className="font-editorial text-base text-[#051c2c]">{tr("Trade unit values · USD/kg", "贸易单位价值 · 美元/公斤")}</h2>
             <p className="text-[11px] text-[#64748b] mt-0.5">{tr(
-              "Value divided by reported weight (valid mass rows only).",
-              "申报货值除以有效重量。"
+              "Value divided by reported weight (valid mass rows only) — mix-sensitive proxy, not chip spot price.",
+              "申报货值除以有效重量——受产品结构影响的代理指标，并非芯片现货价格。"
             )}</p>
           </div>
           {filteredTrend.length > 0 && (
@@ -711,6 +712,8 @@ export function OverviewPage() {
           })}
         </section>
       )}
+
+      <CountryPairExplorer />
 
       <Link to="/industry" className="block rounded-sm border border-[#dde2e8] p-5 bg-white text-[#2251ff] hover:border-[#2251ff]/50 transition-colors">
         {tr("Explore price, demand, capacity and company financials →", "查看产业周期、企业财务与产能 →")}

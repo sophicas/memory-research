@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Languages,
   Menu,
+  Settings,
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n";
@@ -19,12 +20,9 @@ const NAV_ITEMS = [
   { to: "/", labelKey: "overview" as const, end: true },
   { to: "/trade", labelKey: "trade" as const, end: false },
   { to: "/industry", labelKey: "context" as const, end: false },
-  { to: "/history", labelKey: "history" as const, end: false },
   { to: "/mirror", labelKey: "mirror" as const, end: false },
   { to: "/evidence", labelKey: "evidence" as const, end: false },
   { to: "/methodology", labelKey: "methodology" as const, end: false },
-  { to: "/briefing", labelKey: "briefing" as const, end: false },
-  { to: "/operator", labelKey: "operator" as const, end: false },
 ];
 
 export function Layout({ health, healthLoading = false, children }: LayoutProps) {
@@ -137,6 +135,20 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
             <Languages className="h-3 w-3" />
             {chinese ? "EN" : "中文"}
           </button>
+          <NavLink
+            to="/operator"
+            title={tr("Operator Console (testing / admin)", "操作台（测试 / 管理）")}
+            aria-label={tr("Operator Console", "操作台")}
+            className={({ isActive }) =>
+              `inline-flex items-center justify-center rounded-sm border p-1.5 transition-colors ${
+                isActive
+                  ? "border-[#2251ff] bg-[#2251ff]/20 text-white"
+                  : "border-white/20 text-slate-300 hover:bg-white/10 hover:text-white"
+              }`
+            }
+          >
+            <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+          </NavLink>
         </div>
       </header>
 

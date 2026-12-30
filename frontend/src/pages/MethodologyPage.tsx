@@ -229,29 +229,6 @@ export function MethodologyPage() {
         )}
       </section>
 
-      {/* Deferred Modules Cards */}
-      {data.deferred_modules?.deferred_modules && data.deferred_modules.deferred_modules.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="font-editorial text-base text-[#051c2c]">
-            {tr("Deferred Modules & Post-V1 Roadmap", "延期模块与后续路线图")}
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {data.deferred_modules.deferred_modules.map((m) => (
-              <div key={m.id} className="rounded-sm border border-[#dde2e8] bg-white p-4 text-xs space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-[#051c2c]">{m.name}</span>
-                  <span className="code-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-[#eef2f6] text-[#486581]">
-                    {m.target_phase}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#334e68]">{m.scope}</p>
-                <p className="text-[11px] text-[#64748b]">{m.missing_data_rationale}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
       {/* Validation Rules Table */}
       <section className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
         <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8] flex items-center justify-between gap-2">
