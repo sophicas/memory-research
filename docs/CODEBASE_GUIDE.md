@@ -336,3 +336,20 @@ a percentage. An absent total or incomplete set of World subcodes leaves
 the comparison unverifiable. Historical checkpoints without retained World
 evidence are labelled `legacy_unverified`. Neither kind counts as verified.
 The release audit rechecks the retained bilateral amounts against Parquet.
+
+### Exploring coverage in the dashboard
+
+Open **Data Sources & Downloads → Coverage**. Select one HS6 product and
+search for either economy by localized name or ISO2 code. The matrix supports
+both `origin` and `destination` filters and excludes self-pairs. **Reverse**
+checks the opposite flow. The denominator is the entire loaded calendar.
+A month with both declarations counts once toward observed months. The
+reporter history table shows the latest loaded dates by source and revision,
+without claiming that a later official publication is unavailable.
+
+Choose a route to inspect monthly declaration amounts, valuations and
+source identifiers. **Review only** includes one-sided and absent months,
+unknown or incompatible revisions and gaps above the configured symmetric
+threshold. A dash denotes an undefined comparison, including two zeros.
+JSON exports contain the current matrix page or every month of the
+selected direction. Restricted local previews disable both exports.

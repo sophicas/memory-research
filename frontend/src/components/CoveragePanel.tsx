@@ -1,0 +1,246 @@
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Download, Lock, Repeat2 } from "lucide-react";
+import { useI18n } from "../i18n";
+import { flagUrl } from "./MapFlags";
+
+const products = [
+  ["854232","Memory ICs","存储芯片"], ["852351","Solid-state storage","固态存储"],
+  ["847330","Computer parts","计算机零部件"], ["848620","Semiconductor equipment","半导体设备"],
+  ["848690","Equipment parts","设备零件"], ["847150","Processing units","处理单元"],
+  ["847180","Other computer units","其他计算机单元"],
+];
+type Meta = {hs6:string; restricted:boolean; history_vintage:string|null; national_vintage:string|null};
+type Span = {first_seen:string|null; last_seen:string|null; observed_months:number};
+type Summary = Meta & Span & {review_threshold_pct:number;codes:string[]; reporters:number; observed_pairs:number; possible_pairs:number;
+  calendar:{start_month:string;end_month:string;months:number}};
+type Route = Span & {origin:string; destination:string; exports:number; imports:number};
+type Country = Span & {reporter:string; source_id:string; revision:string; flow:string; partners:number};
+type Month = {month:string; exporter_usd:number|null; importer_usd:number|null;
+  export_status:string; import_status:string; export_revision:string|null; import_revision:string|null;
+  comparison:string; symmetric_pct:number|null; different_valuation:boolean|null;
+  export_source:string|null; import_source:string|null; export_valuation:string|null; import_valuation:string|null};
+type Page<T> = Meta & {rows:T[]; total:number};
+const control="rounded-sm border border-slate-300 bg-white px-2 py-2 text-xs text-slate-900";
+const table="w-full text-left text-xs whitespace-nowrap tabular-nums [&_th]:font-medium [&_th]:bg-slate-100 [&_th]:p-2 [&_td]:p-2 [&_tr]:border-b [&_tr]:border-slate-100";
+const range = (r:Span) => r.first_seen ? r.first_seen+" – "+r.last_seen : "—";
+
+function useReport<T>(path:string):{data?:T;error?:number} {
+  const [result,setResult]=useState<{path:string;data?:T;error?:number}>();
+  useEffect(()=>{
+    if(!path) return;
+    const controller=new AbortController();
+    // Coalesce rapid origin/destination edits before starting the DuckDB query.
+    const timer=window.setTimeout(()=>fetch("/api/coverage/"+path,{signal:controller.signal}).then(async response=>{
+      if(!response.ok) throw response.status;
+      const data:T=await response.json();
+      if(!controller.signal.aborted) setResult({path,data});
+    }).catch(error=>{if(!controller.signal.aborted) setResult({path,error:typeof error==="number"?error:500});}),
+      path.startsWith("matrix?") ? 180 : 0);
+    return ()=>{window.clearTimeout(timer);controller.abort();};
+  },[path]);
+  return path && result?.path===path ? result : {};
+}
+
+function save(name:string,report:unknown) {
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}));
+  link.download=name+".json";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+}
+
+export function CoveragePanel(){
+  const {chinese}=useI18n();
+  const t=(en:string,zh:string)=>chinese?zh:en;
+  const [hs,setHs]=useState("854232");
+  const [retry,setRetry]=useState(0);
+  const {data,error}=useReport<Summary>("summary?hs6="+hs+"&retry="+retry);
+  return <section className="space-y-4 text-[#183651]">
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div><h2 className="font-editorial text-xl">{t("Trade coverage","贸易数据覆盖")}</h2>
+      <p className="mt-1 text-xs text-slate-600">{t("Coverage reflects loaded records. Missing months do not imply zero trade.",
+        "覆盖情况仅反映已载入记录。缺少月份不代表零贸易。")}</p></div>
+      <select aria-label={t("Coverage product","覆盖产品")} value={hs} className={control} onChange={e=>setHs(e.target.value)}>
+        {products.map(p=><option key={p[0]} value={p[0]}>{p[0]} · {p[chinese?2:1]}</option>)}
+      </select>
+    </div>
+    {error ? <div role="alert" className={error===404?"text-slate-600":"text-red-800"}>
+      {error===404?t("No active history panel.","尚无已启用的历史数据。"):t("Coverage could not be loaded.","无法载入覆盖数据。")}
+      <button className="ml-3 underline" onClick={()=>setRetry(n=>n+1)}>{t("Retry","重试")}</button></div> :
+      data ? <Inventory key={hs} summary={data}/> : <p role="status">{t("Loading coverage…","正在载入覆盖数据…")}</p>}
+  </section>;
+}
+
+function Inventory({summary:s}:{summary:Summary}){
+  const {chinese}=useI18n();
+  const t=(en:string,zh:string)=>chinese?zh:en;
+  const [origin,setOrigin]=useState("");
+  const [destination,setDestination]=useState("");
+  const [offset,setOffset]=useState(0);
+  const [selected,setSelected]=useState<Route|null>(null);
+  const [limit,setLimit]=useState(25);
+  const [retry,setRetry]=useState(0);
+  const names=new Intl.DisplayNames([chinese?"zh-CN":"en"],{type:"region"});
+  const name=(code:string)=>names.of(code) || code;
+  const economy=(code:string)=><span className="inline-flex items-center gap-1.5">
+    <img className="w-4" src={flagUrl(code)} alt=""/>{name(code)} <span className="text-slate-500">{code}</span></span>;
+  const query="hs6="+s.hs6+"&retry="+retry;
+  const matrix=useReport<Page<Route>>("matrix?"+query+"&origin="+origin+"&destination="+destination+"&offset="+offset+"&limit="+limit);
+  const countries=useReport<Page<Country>>("countries?"+query);
+  const months=useReport<Page<Month>>(selected?"pair?"+query+"&origin="+selected.origin+"&destination="+selected.destination:"");
+  const consistent=(r:Meta)=>r.history_vintage===s.history_vintage && r.national_vintage===s.national_vintage && r.hs6===s.hs6;
+  const reports=[matrix.data,countries.data,months.data];
+  const restricted=s.restricted || reports.some(r=>r?.restricted);
+  const invalid=reports.some(r=>r && !consistent(r));
+  const error=matrix.error||countries.error||months.error;
+  const count=s.calendar.months;
+  function filter(label:string,value:string,other:string,update:(v:string)=>void){
+    return <EconomySearch label={label} value={value} codes={s.codes.filter(c=>c!==other)} name={name}
+      onChange={code=>{update(code);setOffset(0);setSelected(null);}}/>;
+  }
+  const spans=countries.data?.rows.filter(r=>
+    (!origin&&!destination) || (origin===r.reporter&&r.flow==="export") || (destination===r.reporter&&r.flow==="import"));
+  const page=matrix.data;
+  const download=<Download size={14} aria-hidden="true"/>;
+  return <>
+    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-sm border border-slate-200 bg-slate-200 lg:grid-cols-4">
+      {[[t("Loaded calendar","已载入日历"),s.calendar.start_month+" – "+s.calendar.end_month],
+        [t("Product observations","产品观测时段"),range(s)],
+        [t("Reporting economies","报告经济体"),s.reporters+" / "+s.codes.length],
+        [t("Directed pairs with records","有记录的单向组合"),s.observed_pairs.toLocaleString()+" / "+s.possible_pairs.toLocaleString()]]
+        .map(([label,value])=><div key={label} className="bg-white p-3"><div className="text-xs text-slate-600">{label}</div>
+          <strong className="mt-1 block text-sm tabular-nums">{value}</strong></div>)}
+    </div>
+    <div className="flex flex-wrap items-end gap-3">
+      {filter(t("Origin","始发地"),origin,destination,setOrigin)}
+      {filter(t("Destination","目的地"),destination,origin,setDestination)}
+      <button className={control} onClick={()=>{setOrigin(destination);setDestination(origin);setOffset(0);setSelected(null);}}>
+        <Repeat2 size={15} className="inline mr-1" aria-hidden="true"/>{t("Reverse","反向")}</button>
+      <button className={control} onClick={()=>{setOrigin("");setDestination("");setOffset(0);setSelected(null);}}>{t("Clear","清除")}</button>
+    </div>
+    {restricted && <p className="text-xs text-purple-800"><Lock size={14} className="inline" aria-hidden="true"/> {t("Restricted preview · downloads disabled","受限预览 · 禁止下载")}</p>}
+    {invalid ? <p role="alert">{t("Data changed. Reload to compare one vintage.","数据版本已更改，请刷新后比较同一版本。")}</p> :
+    error ? <p className="text-red-800 text-xs" role="alert">{t("Report unavailable.","报告不可用。")} <button className="underline" onClick={()=>setRetry(n=>n+1)}>{t("Retry","重试")}</button></p> : <>
+    <details className="rounded-sm border border-slate-200 bg-white p-3 text-xs">
+      <summary className="cursor-pointer font-semibold">{t("Reporter history by source and HS revision","按来源与 HS 版本查看报告方历史")}</summary>
+      <p className="my-2 text-slate-600">{t("Ranges cover all partners of each reporter. Last seen is the latest loaded month, not a publication date.",
+        "时段涵盖各报告方的所有伙伴，最后观测月份为最新载入月份，并非发布日期。")}</p>
+      {!spans ? t("Loading…","正在载入…") : !spans.length ? t("No reporter records for this selection.","当前选择无报告方记录。") :
+      <div className="max-h-72 overflow-auto"><table className={table}><thead><tr>
+        {[t("Reporter","报告方"),t("Flow","流向"),t("Source","来源"),"HS",t("First – last","起止月份"),t("Months","月数"),t("Partners","伙伴数")].map(x=><th key={x}>{x}</th>)}
+      </tr></thead><tbody>{spans.map((r,i)=><tr key={i}><td>{economy(r.reporter)}</td><td>{r.flow==="export"?t("Export","出口"):t("Import","进口")}</td>
+        <td>{r.source_id}</td><td>{r.revision??"—"}</td><td>{range(r)}</td><td>{r.observed_months}</td><td>{r.partners}</td></tr>)}</tbody></table></div>}
+    </details>
+    {selected && (months.data ? <PairMonths key={selected.origin+selected.destination} rows={months.data.rows} route={selected}
+      restricted={restricted} summary={s} close={()=>setSelected(null)}/> : <p role="status">{t("Loading months…","正在载入月份…")}</p>)}
+    <div className="flex items-center flex-wrap justify-between gap-2 text-xs">
+      <h3 className="font-editorial text-lg">{t("Country-pair matrix","双边覆盖矩阵")}</h3>
+      {page && !restricted && countries.data && <button className="inline-flex items-center gap-1 text-teal-800 underline"
+        onClick={()=>save("coverage-"+s.hs6+"-"+offset,{summary:s,origin,destination,offset,rows:page.rows,reporters:spans})}>
+        {download}{t("Download this page · JSON","下载本页 · JSON")}</button>}
+    </div>
+    <p className="text-xs text-slate-600">{t("Months with export and import reports can overlap. Missing counts months with neither report. Select a route to inspect both sides.",
+      "出口与进口申报月份可能重叠。缺失月数指双方均无记录的月份。选择路线查看双方明细。")}</p>
+    {!page ? <p role="status">{t("Loading routes…","正在载入路线…")}</p> : <>
+      <div className="max-h-[480px] overflow-auto rounded-sm border border-slate-200 bg-white">
+        <table className={table}><thead className="sticky top-0"><tr>
+          {[t("Origin → Destination","始发地 → 目的地"),t("First – last","起止月份"),t("Direct","直接申报"),t("Mirror","镜像申报"),t("Observed","有记录"),t("Missing","缺失")].map(x=><th key={x}>{x}</th>)}
+        </tr></thead><tbody>{page.rows.map(r=><tr key={r.origin+r.destination} className={selected===r?"bg-teal-50":"hover:bg-slate-50"}>
+          <td><button className="inline-flex items-center gap-2 text-teal-900 hover:underline" onClick={()=>setSelected(r)}>
+            {economy(r.origin)}<ArrowRight size={14} aria-hidden="true"/>{economy(r.destination)}</button></td>
+          <td>{range(r)}</td><td className="text-emerald-800">{r.exports}</td><td className="text-blue-800">{r.imports}</td>
+          <td>{r.observed_months} / {count}</td><td className="text-amber-900">{count-r.observed_months}</td></tr>)}</tbody></table>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-3 text-xs">
+        <label>{t("Rows","行数")} <select className={control} value={limit} onChange={e=>{setLimit(+e.target.value);setOffset(0);setSelected(null);}}>
+          {[25,50,100,250,500].map(n=><option key={n}>{n}</option>)}</select></label>
+        <span>{offset+1}–{offset+page.rows.length} / {page.total}</span>
+        {[-1,1].map(d=><button key={d} className={control+" disabled:opacity-50"} disabled={d<0?!offset:offset+limit>=page.total}
+          onClick={()=>{setOffset(offset+d*limit);setSelected(null);}}>{d<0?t("Previous","上一页"):t("Next","下一页")}</button>)}
+      </div>
+    </>}
+    </>}
+  </>;
+}
+
+function EconomySearch({label,value,codes,name,onChange}:{
+  label:string;value:string;codes:string[];name:(code:string)=>string;onChange:(code:string)=>void;
+}){
+  const {chinese}=useI18n();
+  const [search,setSearch]=useState("");
+  const [open,setOpen]=useState(false);
+  const options=codes.filter(code=>(code+" "+name(code)).toLowerCase().includes(search.trim().toLowerCase()));
+  function choose(code:string){setOpen(false);setSearch("");onChange(code);}
+  return <div className="relative text-xs" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)){setOpen(false);setSearch("");}}}>
+    <label className="block">{label}
+      <input className={control+" block mt-1 w-48"} type="search" placeholder={chinese?"全部经济体":"All economies"}
+        value={open?search:value?value+" · "+name(value):""} onFocus={()=>setOpen(true)}
+        onClick={()=>setOpen(true)} onChange={e=>{setSearch(e.target.value);setOpen(true);}}
+        onKeyDown={e=>{
+          if(e.key==="Escape"){setOpen(false);setSearch("");}
+          if(e.key==="Enter"&&open){
+            const exact=codes.find(c=>c===search.toUpperCase());
+            if(exact || options.length===1) choose(exact??options[0]);
+          }
+        }}/>
+    </label>
+    {open && <div className="absolute z-20 mt-1 max-h-56 w-56 overflow-auto rounded-sm border bg-white shadow-lg">
+      <button className="block w-full p-2 text-left hover:bg-slate-100" onClick={()=>choose("")}>{chinese?"全部经济体":"All economies"}</button>
+      {options.map(c=><button key={c} className="flex w-full items-center gap-2 p-2 text-left hover:bg-slate-100" onClick={()=>choose(c)}>
+        <img src={flagUrl(c)} className="w-4" alt=""/>{name(c)} · {c}</button>)}
+      {!options.length && <p className="p-2">{chinese?"未找到匹配项":"No matches"}</p>}
+    </div>}
+  </div>;
+}
+
+function PairMonths({route,rows,summary,restricted,close}:{
+  route:Route;rows:Month[];summary:Summary;restricted:boolean;close:()=>void;
+}){
+  const {chinese}=useI18n();
+  const t=(en:string,zh:string)=>chinese?zh:en;
+  const [onlyIssues,setOnlyIssues]=useState(false);
+  const fmt=new Intl.NumberFormat(chinese?"zh-CN":"en-US",{style:"currency",currency:"USD",maximumFractionDigits:2});
+  const threshold=summary.review_threshold_pct;
+  const issues=rows.filter(r=>r.comparison!=="same_revision" || (r.symmetric_pct??0)>threshold);
+  const heading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{heading.current?.focus();},[]);
+  const pair=route.origin+" → "+route.destination;
+  function declaration(r:Month,direct:boolean){
+    const amount=direct?r.exporter_usd:r.importer_usd;
+    const status=direct?r.export_status:r.import_status;
+    const source=direct?r.export_source:r.import_source;
+    const valuation=direct?r.export_valuation:r.import_valuation;
+    const revision=direct?r.export_revision:r.import_revision;
+    if(amount===null) return status==="partner_absent"
+      ? <span className="text-amber-900">{t("Other partners only","仅有其他伙伴记录")}</span>
+      : <span className="text-slate-600">{t("No reporter records","报告方无记录")}</span>;
+    return <span className={direct?"text-emerald-800":"text-blue-800"}>
+      <CheckCircle2 size={12} className="mr-1 inline" aria-hidden="true"/>{fmt.format(amount)}
+      <span className="block text-[11px] text-slate-600">{[revision,source,valuation].filter(Boolean).join(" · ")}</span>
+    </span>;
+  }
+  return <section className="rounded-sm border border-slate-300 bg-white p-3 text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h3 ref={heading} tabIndex={-1} className="scroll-mt-24 font-semibold">{pair} · {summary.hs6} · {t("Monthly evidence","月度证据")}</h3>
+      <label><input type="checkbox" checked={onlyIssues} onChange={e=>setOnlyIssues(e.target.checked)}/> {t("Review only","仅看待核查")} ({issues.length})</label>
+      {!restricted && <button className="text-teal-800 underline" onClick={()=>save("coverage-"+route.origin+"-"+route.destination+"-"+summary.hs6,{summary,route,rows})}>
+        {t("Download all months · JSON","下载全部月份 · JSON")}</button>}
+      <button className="underline" onClick={close}>{t("Close detail","关闭明细")}</button>
+    </div>
+    <p className="my-2 text-slate-600">{t("Review includes missing reports, incompatible or unknown HS revisions and symmetric differences over {pct}. Valuation and timing may differ.",
+      "核查范围包括申报缺失、HS 版本不一致或未知以及对称差异超过 {pct} 的月份。估值和申报时间可能不同。").replace("{pct}",threshold+"%")}</p>
+    <div className="max-h-72 overflow-auto">
+      <table className={table}><thead className="sticky top-0"><tr>
+        <th>{t("Month","月份")}</th><th>{route.origin} {t("exports","出口申报")}</th>
+        <th>{route.destination} {t("imports","进口申报")}</th><th>{t("Symmetric gap","对称差异")}</th>
+      </tr></thead><tbody>{[...(onlyIssues?issues:rows)].reverse().map(r=><tr key={r.month}>
+        <td>{r.month}</td><td>{declaration(r,true)}</td><td>{declaration(r,false)}</td>
+        <td>{r.comparison==="incompatible_revision" || r.comparison==="unknown_revision" ?
+          <span className="text-purple-800">{t("HS revision limits","HS 版本限制")}</span> :
+          r.symmetric_pct===null ? "—" : <span>{r.symmetric_pct>threshold && <AlertTriangle aria-hidden="true" size={13} className="mr-1 inline text-amber-800"/>}{r.symmetric_pct.toFixed(1)}%</span>}
+          {r.different_valuation && <span className="block text-slate-600">{t("Different valuations","估值口径不同")}</span>}
+        </td></tr>)}</tbody></table>
+      {onlyIssues && !issues.length && <p className="p-2">{t("No months flagged.","无待核查月份。")}</p>}
+    </div>
+  </section>;
+}

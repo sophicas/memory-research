@@ -389,3 +389,53 @@ test('Chinese corridor keeps HS revisions separate and marks absent products', a
   await expect(page.getByText(/2 组申报因 HS 版本/)).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+for (const zh of [false,true]) {
+  test("Coverage matrix, investigation and download rights "+(zh?"ZH":"EN"),async({page})=>{
+    await page.setViewportSize({width:1440,height:900});
+    if(zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+    const errors:string[]=[];
+    page.on("pageerror",e=>errors.push(e.message));
+    await page.route("**/api/coverage/**",request=>{
+      const url=new URL(request.request().url());
+      const meta={hs6:url.searchParams.get('hs6'),history_vintage:"v20261231_000001",national_vintage:null,restricted:zh};
+      const span={first_seen:"2026-09",last_seen:"2026-10",observed_months:2};
+      const route={origin:"JP",destination:"US",exports:1,imports:2,...span};
+      const payload:Record<string,object>={
+        summary:{...span,review_threshold_pct:10,codes:["JP","US","DE"],reporters:2,observed_pairs:1,possible_pairs:6,
+          calendar:{start_month:"2026-08",end_month:"2026-10",months:3}},
+        matrix:{rows:[route],total:1},
+        countries:{rows:[{...span,reporter:"JP",flow:"export",source_id:"trade_jp_estat",revision:"HS2022",partners:2}]},
+        pair:{rows:[
+          {month:"2026-08",exporter_usd:null,importer_usd:null,comparison:"unpaired",symmetric_pct:null},
+          {month:"2026-09",exporter_usd:null,importer_usd:12,export_status:"partner_absent",comparison:"unpaired",symmetric_pct:null},
+          {month:"2026-10",exporter_usd:0,importer_usd:2,comparison:"same_revision",symmetric_pct:200,different_valuation:true}
+        ]}
+      };
+      return request.fulfill({json:{...meta,...payload[url.pathname.split("/").at(-1)!]}});
+    });
+    await page.goto("/evidence");
+    await page.getByRole("button",{name:zh?"数据覆盖":"Coverage",exact:true}).click();
+    const origin=page.getByRole("searchbox",{name:zh?"始发地":"Origin"});
+    await origin.fill("jp");
+    await origin.press("Enter");
+    await expect(origin).toHaveValue(/JP/);
+    await page.getByText(zh?/按来源与 HS 版本/:/Reporter history by source/).click();
+    await expect(page.getByText("trade_jp_estat")).toBeVisible();
+    await page.getByRole("button",{name:/JP.*US/}).click();
+    await expect(page.getByText("200.0%")).toBeVisible();
+    await expect(page.getByText(zh?"仅有其他伙伴记录":"Other partners only")).toBeVisible();
+    await expect(page.getByText(zh?"估值口径不同":"Different valuations")).toBeVisible();
+    if(zh){
+      await expect(page.getByText(/受限预览/)).toBeVisible();
+      await expect(page.getByRole("button",{name:/下载全部月份|下载本页/})).toHaveCount(0);
+    }else{
+      const pending=page.waitForEvent("download");
+      await page.getByRole("button",{name:/Download all months/}).click();
+      expect((await pending).suggestedFilename()).toBe("coverage-JP-US-854232.json");
+    }
+    await page.getByLabel(zh?"覆盖产品":"Coverage product").selectOption("848620");
+    await expect(page.getByText("200.0%")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}

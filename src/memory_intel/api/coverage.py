@@ -7,6 +7,7 @@ from fastapi import HTTPException, Query
 
 from memory_intel.orchestration.asia import PRODUCTS, PROXIES
 from memory_intel.derived.indicators import sym_pct_diff
+from memory_intel.orchestration.pair_audit import mirror_review_threshold
 
 
 def declaration_status(value, active):
@@ -39,7 +40,8 @@ def register_coverage(app, root, data, panel, national, national_files, extra):
             raise HTTPException(404, "No active panels")
         codes = sorted(json.loads((root / "config/geography/iso3166.json").read_text()))
         meta = dict(scope="collected_only", hs6=hs6, history_vintage=vintage or None,
-                    national_vintage=national.name if national else None, economies=len(codes))
+                    national_vintage=national.name if national else None, economies=len(codes),
+                    restricted=bool(extra or panel.preview_rows is not None))
         with panel.cursor(files, "declarations") as db:
             # Only the validated, fixed product whitelist is interpolated in the view.
             db.execute(f"""CREATE TEMP VIEW product AS
@@ -57,7 +59,14 @@ def register_coverage(app, root, data, panel, national, national_files, extra):
                        count(DISTINCT (origin,destination)) FILTER(
                          list_contains(?,origin) AND list_contains(?,destination)) AS observed_pairs
                 FROM product""", [codes, codes]))[0]
-            return dict(meta, **row, possible_pairs=len(codes)*(len(codes)-1))
+            calendar = records(db.execute("""
+                SELECT min(month) AS start_month, max(month) AS end_month,
+                       date_diff('month', strptime(min(month),'%Y-%m'),
+                                 strptime(max(month),'%Y-%m'))+1 AS months
+                FROM keyed"""))[0]
+            return dict(meta, **row, calendar=calendar, codes=codes,
+                        review_threshold_pct=mirror_review_threshold(),
+                        possible_pairs=len(codes)*(len(codes)-1))
 
     @app.get("/api/coverage/countries")
     def countries(hs6: str = "854232"):
@@ -70,11 +79,14 @@ def register_coverage(app, root, data, panel, national, national_files, extra):
             return dict(meta, rows=rows)
 
     @app.get("/api/coverage/matrix")
-    def matrix(hs6: str = "854232", origin: str = "", limit: int = Query(50, ge=1, le=500),
+    def matrix(hs6: str = "854232", origin: str = "", destination: str = "",
+               limit: int = Query(50, ge=1, le=500),
                offset: int = Query(0, ge=0)):
         with inventory(hs6) as (db, codes, meta):
             if origin and origin not in codes:
                 raise HTTPException(422, "Unknown ISO2 origin")
+            if destination and (destination not in codes or destination == origin):
+                raise HTTPException(422, "Invalid ISO2 destination")
             origins = [origin] if origin else codes
             width = len(codes)-1
             total = len(origins)*width
@@ -83,6 +95,10 @@ def register_coverage(app, root, data, panel, national, national_files, extra):
                 i, j = divmod(index, width)
                 a = origins[i]
                 pairs.append((a, codes[j + int(codes[j] >= a)]))
+            if destination:
+                filtered = [(code, destination) for code in origins if code != destination]
+                total = len(filtered)
+                pairs = filtered[offset:offset+limit]
             rows = []
             if pairs:
                 rows = records(db.execute("""

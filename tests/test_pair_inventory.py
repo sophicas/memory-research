@@ -69,6 +69,13 @@ def test_collected_coverage_endpoints(tmp_path):
         return response.json()
     query = "?origin=DE&destination=US"
     summary = get("summary")
+    assert summary["calendar"] == {"start_month":"2021-12", "end_month":"2022-04", "months":5}
+    assert summary["review_threshold_pct"] == 10
+    assert "JP" in summary["codes"] and not summary["restricted"]
+    assert get("matrix?origin=DE&destination=US")["total"] == 1
+    assert get("matrix?destination=US")["total"] == summary["economies"]-1
+    assert get("matrix?destination=US&origin=DE&offset=1")["rows"] == []
+    assert client.get("/api/coverage/matrix?destination=US&origin=US").status_code == 422
     assert summary["declarations"] == 6 and summary["observed_pairs"] == 2
     assert get("summary?hs6=848620")["declarations"] == 1
     assert get("summary?hs6=847180")["first_seen"] is None

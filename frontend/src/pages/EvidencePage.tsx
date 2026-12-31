@@ -1,3 +1,4 @@
+import { CoveragePanel } from "../components/CoveragePanel";
 import { useI18n } from "../i18n";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Ban, Download, ShieldCheck, X } from "lucide-react";
@@ -40,6 +41,7 @@ export function EvidencePage() {
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [data, setData] = useState<EvidenceResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [coverage, setCoverage] = useState(false);
   const [selectedSource, setSelectedSource] = useState<SourceRecord | null>(null);
 
   useEffect(() => {
@@ -109,6 +111,12 @@ export function EvidencePage() {
         </div>
       </div>
 
+      <div className="flex gap-5 border-b border-slate-200 text-sm" role="group" aria-label={tr("Evidence view","证据视图")}>
+        {[tr("Sources & processing","来源与处理"),tr("Coverage","数据覆盖")].map((label,i)=>
+          <button key={i} type="button" aria-pressed={coverage===Boolean(i)} onClick={()=>setCoverage(Boolean(i))}
+            className="border-b-2 border-transparent pb-2 text-slate-600 aria-pressed:border-teal-700 aria-pressed:text-teal-800 aria-pressed:font-semibold">{label}</button>)}
+      </div>
+      {coverage ? <CoveragePanel/> : <>
       {/* What Data We Use & What We Did With It */}
       <section className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
         <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8]">
@@ -461,6 +469,7 @@ export function EvidencePage() {
           </div>
         </div>
       )}
+      </>}
     </div>
   );
 }

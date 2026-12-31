@@ -8,13 +8,18 @@ from pathlib import Path
 import yaml
 
 
-def reconciliation(con, output: Path, start: str, end: str, size: int) -> dict:
+def mirror_review_threshold() -> float:
     config = Path(__file__).resolve().parents[3] / "config/app.yaml"
     threshold = float(yaml.safe_load(config.read_text(encoding="utf8"))
                       ["validation_thresholds"]["mirror_discrepancy_pct"])
     if not 0 <= threshold <= 200:
         raise ValueError("Invalid mirror review threshold")
 
+    return threshold
+
+
+def reconciliation(con, output: Path, start: str, end: str, size: int) -> dict:
+    threshold = mirror_review_threshold()
     con.read_parquet(str(output / "observations.parquet")).create_view("pair_observations")
     con.read_parquet(str(output / "reporter_calendar.parquet")).create_view("activity")
     # The calendar is a presence index, not evidence of publication or collection success.
