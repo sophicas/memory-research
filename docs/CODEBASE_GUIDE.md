@@ -435,6 +435,25 @@ month may cover only some reporters. Review new and revised slots before
 running the corresponding backfill. This check does not promote vintages,
 replace the full pair audit or deploy.
 
+### Investigating EU reporting gaps
+
+After each successful publication watch, `comext-gaps.yml` rechecks missing EU
+reporter months using narrower queries and a separate JSON-stat decoder.
+Run manually with `gh workflow run comext-gaps.yml --ref main -f watch_run=RUN_ID`.
+In `comext-gaps.json`, `no_reporting_control` means the comparison has no
+observations from any EU reporter for that month, flow and product.
+`source_empty` requires a matching control reporter and no returned value.
+Neither status establishes zero trade.
+
+For controlled gaps, `eu_mirror` lists the other 26 EU reporters by outcome.
+A missing export is compared with imports naming that economy, and vice versa.
+Positive and explicit zero reports are separate. A missing partner within an
+observed reporter differs from a reporter with no observations. Each mirror
+query has a response digest and each reporter is compared with the publication
+watch. Changed comparisons, ambiguous Greek aliases, control mismatches and
+unexpected direct observations fail the review. Mirror evidence is limited to
+EU reporters and never overwrites the original gap or enters totals here.
+
 ### Financial revisions and context candidates
 
 `financials.yml` runs daily at 01:15 UTC. Its `financial-watch` artifact

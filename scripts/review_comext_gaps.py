@@ -105,6 +105,69 @@ def review(state, months, get, codes=WATCH_CODES, reporters=REPORTERS):
     return results
 
 
+def mirror_review(results, state, get, reporters=REPORTERS):
+    """Check the reverse declaration, never imputing it to the missing reporter."""
+    groups = defaultdict(list)
+    for item in results:
+        if item["status"] in ("source_empty", "flagged_without_value"):
+            opposite = "import" if item["flow"] == "export" else "export"
+            groups[item["hs6"], opposite].append(item)
+    evidence = []
+    for (code, flow), gaps in groups.items():
+        months = sorted({gap["month"] for gap in gaps})
+        for start in range(0, len(months), 3):
+            window = months[start:start + 3]
+            query = dict(product=[code], flow=[FLOW[flow]], freq=["M"], indicators=["VALUE_IN_EUROS"],
+                         reporter=list(reporters), time=window)
+            raw = get(query)
+            rows, _ = decode(json.loads(raw), query)
+            proof = hashlib.sha256(raw).hexdigest()
+            for month in window:
+                verified = {}
+                for reporter in reporters:
+                    observations = rows[reporter, month]
+                    digest = hashlib.sha256(json.dumps(sorted(observations.items())).encode()).hexdigest()
+                    verified[reporter] = state[slot_key(code, reporter, flow, month)] == dict(
+                        count=len(observations), sha256=digest)
+                for gap in gaps:
+                    if gap["month"] != month:
+                        continue
+                    target = gap["reporter"]
+                    aliases = ("GR", "EL") if target == "GR" else (target,)
+                    kinds = defaultdict(list)
+                    for reporter in reporters:
+                        if reporter == target:
+                            continue
+                        facts = rows[reporter, month]
+                        values = [facts[p, code] for p in aliases if (p, code) in facts]
+                        if not verified[reporter]:
+                            kind = "comparison_changed"
+                        elif len(values) > 1:
+                            kind = "ambiguous_alias"
+                        elif not facts:
+                            kind = "reporter_unobserved"
+                        elif not values:
+                            kind = "partner_unobserved"
+                        else:
+                            kind = "reported_zero" if values[0] == 0 else "reported_positive"
+                        kinds[kind].append(reporter)
+                    gap["eu_mirror"] = dict(flow=flow, evidence_index=len(evidence), reporters=dict(kinds))
+            evidence.append(dict(query=query, sha256=proof))
+    return evidence
+
+
+def mirror_counts(results):
+    counts = Counter()
+    for row in results:
+        if "eu_mirror" in row:
+            kinds = row["eu_mirror"]["reporters"]
+            counts.update({k: len(v) for k, v in kinds.items()})
+            counts["gaps_checked"] += 1
+            if kinds.get("reported_positive"):
+                counts["gaps_with_positive_mirror"] += 1
+    return counts
+
+
 def main():
     registry = build_default_registry()
     gate = registry.app_config["gate_status"]
@@ -117,14 +180,23 @@ def main():
         raise ValueError("Incomplete publication watch")
     state = json.loads((path / "state.json").read_text())
     with httpx.Client(timeout=90) as client:
-        results = review(state, report["months"], lambda q: fetch(client, adapter.base_url, dict(q, lang="en")))
+        def get(query):
+            return fetch(client, adapter.base_url, dict(query, lang="en"))
+
+        results = review(state, report["months"], get)
+        evidence = mirror_review(results, state, get)
+    mirrors = mirror_counts(results)
+    print("EU mirrors", dict(mirrors))
     counts = Counter(r["status"] for r in results)
     print(dict(counts))
     for code in WATCH_CODES:
-        print(code, dict(Counter(r["status"] for r in results if r["hs6"] == code)))
+        subset = [r for r in results if r["hs6"] == code]
+        print(code, dict(Counter(r["status"] for r in subset)), dict(mirror_counts(subset)))
     Path("comext-gaps.json").write_text(json.dumps(dict(checked=datetime.now(UTC).isoformat(),
-        comparison=report["checked"], endpoint=adapter.base_url, counts=counts, rows=results), indent=2))
-    return int(bool(counts["control_mismatch"] or counts["value_found"]))
+        comparison=report["checked"], endpoint=adapter.base_url, counts=counts, rows=results,
+        eu_mirror_counts=mirrors, eu_mirror_queries=evidence), indent=2))
+    return int(bool(counts["control_mismatch"] or counts["value_found"]
+                    or mirrors["comparison_changed"] or mirrors["ambiguous_alias"]))
 
 
 if __name__ == "__main__":
