@@ -22,12 +22,13 @@ from memory_intel.orchestration.policy import refresh_policy  # noqa: E402
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", default=str(REPO_ROOT / "data"), type=Path)
+    parser.add_argument("--baseline", type=Path, help="Previously accepted data root")
     parser.add_argument("--allow-live", action="store_true", help="opt in to official HTTP requests")
     args = parser.parse_args()
     if not args.allow_live:
         parser.error("refusing network access without --allow-live")
     try:
-        result = refresh_policy(args.data_dir, allow_live=True)
+        result = refresh_policy(args.data_dir, allow_live=True, baseline=args.baseline)
     except Exception as exc:
         print(json.dumps({"status": "error", "error": f"{type(exc).__name__}: {exc}"}), file=sys.stderr)
         return 1
@@ -36,6 +37,7 @@ def main() -> int:
         "vintage": result["vintage"],
         "data_label": result["data_label"],
         "event_count": len(result["policy"]),
+        "retained": result.get("retained"),
         "unavailable": result["unavailable"],
     }, indent=2))
     return 0 if result["policy"] else 2

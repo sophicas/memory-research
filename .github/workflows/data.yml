@@ -19,6 +19,9 @@ on:
         description: All seven Japan HS6 groups (smoke probes Japan only, once per table pair)
         type: boolean
         default: false
+      policy_run:
+        description: Optional accepted policy run when different from the national baseline
+        required: false
       resume:
         description: Optional previous run ID for encrypted national checkpoints
         required: false
@@ -56,8 +59,22 @@ jobs:
           tar -xzf "$RUNNER_TEMP/data.tgz" -C data --wildcards 'national/v*'
           if [[ -f "$RUNNER_TEMP/previous/ready.tar.gz.gpg" ]]; then
             mkdir "$RUNNER_TEMP/prior-release"
-            tar -xzf "$RUNNER_TEMP/data.tgz" -C "$RUNNER_TEMP/prior-release" --wildcards 'national/*' 'context/*'
+            tar -xzf "$RUNNER_TEMP/data.tgz" -C "$RUNNER_TEMP/prior-release" --wildcards 'national/*' 'context/*' 'policy/*'
           fi
+      - name: Restore separately accepted policy timeline
+        if: inputs.mode == 'release' && inputs.policy_run != ''
+        env:
+          RUN: ${{ inputs.policy_run }}
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.MEMORY_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '[.head_branch,.path,.event,.conclusion]|join(" ")')" = "main .github/workflows/data.yml workflow_dispatch success"
+          gh run download "$RUN" --name dashboard-data --dir "$RUNNER_TEMP/policy-artifact"
+          mkdir "$RUNNER_TEMP/approved-policy"
+          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --decrypt "$RUNNER_TEMP/policy-artifact/ready.tar.gz.gpg" <<< "$KEY" |
+            tar -xzf - -C "$RUNNER_TEMP/approved-policy" --wildcards 'policy/*'
       - name: Pull official data and audit
         env:
           MODE: ${{ inputs.mode }}
@@ -73,6 +90,9 @@ jobs:
         run: |
           set -euo pipefail
           args=()
+          if [[ -d "$RUNNER_TEMP/approved-policy" ]]; then
+            args+=(--policy-baseline "$RUNNER_TEMP/approved-policy")
+          fi
           if [[ "$JP_ALL_PRODUCTS" == true ]]; then args+=(--jp-all-products); fi
           if [[ "$MODE" == smoke ]]; then args+=(--smoke); fi
           if [[ "$MODE" == release && -d "$RUNNER_TEMP/prior-release" ]]; then

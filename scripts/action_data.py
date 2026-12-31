@@ -185,6 +185,7 @@ def main():
     parser.add_argument("--start", default="2022-01")
     parser.add_argument("--end", required=True)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--policy-baseline", type=Path)
     parser.add_argument("--baseline", type=Path, help="Previously accepted national/context data root")
     parser.add_argument("--jp-all-products", action="store_true")
     args = parser.parse_args()
@@ -217,7 +218,13 @@ def main():
         if args.smoke:
             return
         run("cli", "refresh-context", "--allow-live")
-        run("refresh_policy", "--allow-live")
+        from memory_intel.orchestration.policy import POLICY_SOURCES, policy_baseline
+        prior_policy = args.policy_baseline or args.baseline
+        run("refresh_policy", "--allow-live", *(["--baseline", str(prior_policy)] if prior_policy else []))
+        timeline = policy_baseline(root)
+        if {r["source"] for r in timeline["policy"]} != POLICY_SOURCES:
+            raise ValueError("Missing policy sources. Supply an accepted policy baseline or retry.")
+        print("Policy records", len(timeline["policy"]), "retained", timeline.get("retained", {}).get("counts", {}))
         run("refresh_disclosures")
         disclosures = json.loads((root / "disclosures/active.json").read_text())
         if not disclosures["records"]:

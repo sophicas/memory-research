@@ -102,3 +102,59 @@ def test_refresh_policy_writes_real_partial_contract_with_http_200_mock(tmp_path
     assert len(result["policy"]) >= 5
     assert (tmp_path / "policy" / "active.txt").is_file()
     assert load_policy(tmp_path)["vintage"] == result["vintage"]
+
+
+def test_retain_missing_policy_with_fresh_correction():
+    from memory_intel.orchestration.policy import retain_policy_history
+    eu = dict(source="policy_eu_eurlex_trade", document_id="A", date="2024-01-01", retrieved="old")
+    kr = dict(eu, source="policy_kr_motir")
+    prior = dict(vintage="prior", policy=[eu, kr])
+    corrected = dict(eu, date="2024-01-02", retrieved="new")
+    candidate = dict(policy=[corrected], unavailable=[])
+    retain_policy_history(candidate, prior)
+    retain_policy_history(candidate, prior)
+    assert candidate["policy"] == [kr, corrected]
+    assert candidate["retained"]["counts"] == {"policy_kr_motir": 1}
+    assert len(candidate["unavailable"]) == 1
+
+
+def test_policy_outage_and_partial_recovery(tmp_path):
+    import httpx
+    from memory_intel.orchestration.policy import EU_SPARQL_URL, refresh_policy, policy_baseline
+    directory = tmp_path / "policy"
+    directory.mkdir()
+    version = "p20261231_010203_123456"
+    row = dict(source="policy_kr_motir", document_id="K", date="2024-01-01",
+               is_synthetic=False, retrieved="2024-01-02T00:00:00Z", vintage=version)
+    file = directory / (version + ".json")
+    file.write_text(json.dumps(dict(vintage=version, is_synthetic=False, policy=[row])))
+    pointer = directory / "active.txt"
+    pointer.write_text(file.name)
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(503))) as client:
+        failed = refresh_policy(tmp_path, allow_live=True, client=client)
+    assert failed["data_label"] == "UNAVAILABLE" and pointer.read_text() == file.name
+
+    def handler(request):
+        if str(request.url).startswith(EU_SPARQL_URL):
+            return httpx.Response(200, content=_eu_payload().replace(b'"bad"', b'"2025-11-14"'))
+        return httpx.Response(503)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = refresh_policy(tmp_path / "candidate", baseline=tmp_path, allow_live=True, client=client)
+    assert row in result["policy"] and len(result["policy"]) > 1
+    assert result["retained"] == {"baseline": version, "counts": {"policy_kr_motir": 1}}
+    assert policy_baseline(tmp_path / "candidate") == result
+    assert pointer.read_text() == file.name
+
+
+def test_reject_synthetic_policy_baseline(tmp_path):
+    import pytest
+    from memory_intel.orchestration.policy import policy_baseline
+    folder = tmp_path / "policy"
+    folder.mkdir()
+    version = "p20261231_010203_123456"
+    (folder / "active.txt").write_text(version + ".json")
+    (folder / (version + ".json")).write_text(json.dumps(dict(
+        vintage=version, policy=[{"is_synthetic": True}], is_synthetic=False)))
+    with pytest.raises(ValueError, match="Invalid policy event"):
+        policy_baseline(tmp_path)

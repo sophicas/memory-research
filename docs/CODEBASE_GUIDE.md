@@ -425,3 +425,21 @@ response for a single month can reflect publication lag. The latest observed
 month may cover only some reporters. Review new and revised slots before
 running the corresponding backfill. This check does not promote vintages,
 replace the full pair audit or deploy.
+
+### Policy history during source outages
+
+Local policy refreshes read the active timeline before fetching. Release
+builds use the accepted policy file in the resumed ready artifact. When the
+accepted policy timeline differs from the national checkpoint, supply
+`-f policy_run=52886202677` alongside `-f resume=52911520211` for the first
+follow-up to that deployment. Use a successful ready run containing the
+approved timeline while those artifacts remain available. A checkpoint alone
+does not supply an accepted timeline.
+
+The source and document ID identify a document. Fresh documents replace
+older versions, including date corrections. Documents absent from the latest
+response retain their original vintage and retrieval time. Inspect
+`retained.counts` and `unavailable` in the policy JSON before promotion.
+A complete outage leaves the local pointer unchanged and fails the refresh.
+Release packaging requires all four policy sources. An incomplete response
+is evidence of a gap in retrieval, never proof that a rule was withdrawn.

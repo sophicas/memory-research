@@ -260,8 +260,48 @@ def load_policy(root: Path) -> dict[str, Any]:
         return _empty(unavailable=[{"source": "policy", "reason": f"local read failed: {type(exc).__name__}"}])
 
 
+POLICY_SOURCES = {"policy_eu_eurlex_trade", "policy_nl_koop", "policy_kr_motir",
+                  "policy_us_bis_export_controls"}
+
+
+def policy_baseline(root: Path) -> dict[str, Any]:
+    """Only restore an explicitly promoted, non-synthetic policy vintage."""
+    base = root / "policy"
+    name = (base / "active.txt").read_text(encoding="utf-8").strip()
+    if not re.fullmatch(r"p\d{8}_\d{6}_\d{6}\.json", name):
+        raise ValueError("Invalid policy pointer")
+    data = json.loads((base / name).read_text(encoding="utf-8"))
+    if (data.get("vintage") != name[:-5] or data.get("is_synthetic") is not False
+            or not isinstance(data.get("policy"), list)):
+        raise ValueError("Invalid policy baseline")
+    for row in data["policy"]:
+        if (row.get("source") not in POLICY_SOURCES or row.get("is_synthetic") is not False
+                or not all(row.get(k) for k in ("document_id", "date", "retrieved", "vintage"))):
+            raise ValueError("Invalid policy event")
+    return data
+
+
+def retain_policy_history(output, previous):
+    """Keep original evidence dates for absent documents. Fresh corrections win."""
+    current = {(r["source"], r["document_id"]) for r in output["policy"]}
+    retained = [r for r in previous["policy"] if (r["source"], r["document_id"]) not in current]
+    if not retained:
+        return
+    counts = {}
+    for row in retained:
+        source = row["source"]
+        counts[source] = counts.get(source, 0) + 1
+    output["retained"] = {"baseline": previous["vintage"], "counts": counts}
+    output["policy"] = sorted(output["policy"] + retained,
+                              key=lambda row: (row["date"], row["source"], row["document_id"]))
+    failed = {r["source"] for r in output["unavailable"]}
+    for source in sorted(counts.keys() - failed):
+        output["unavailable"].append({"source": source,
+            "reason": "Earlier documents absent from latest response. Original retrieval dates retained."})
+
+
 def refresh_policy(data_dir: Path | str, *, allow_live: bool = False,
-                   client: httpx.Client | None = None) -> dict[str, Any]:
+                   client: httpx.Client | None = None, baseline: Path | None = None) -> dict[str, Any]:
     """Fetch selected official feeds and persist a new policy vintage.
 
     ``allow_live`` is required even when a client is injected.  An injected
@@ -271,6 +311,9 @@ def refresh_policy(data_dir: Path | str, *, allow_live: bool = False,
     if not allow_live:
         raise ValueError("Pass --allow-live explicitly for official policy sources")
     root = Path(data_dir)
+    previous = None
+    if baseline is not None or (root / "policy/active.txt").is_file():
+        previous = policy_baseline(baseline or root)
     vintage = datetime.now(UTC).strftime("p%Y%m%d_%H%M%S_%f")
     writer = RawArtifactWriter(root / "raw")
     own_client = client is None
@@ -365,6 +408,13 @@ def refresh_policy(data_dir: Path | str, *, allow_live: bool = False,
     output["scope_note"] = _EMPTY_SCOPE
     if not output["policy"]:
         output["data_label"] = "UNAVAILABLE"
+        if previous and previous["policy"]:
+            # No current evidence. Leave the local pointer intact and let the caller retry.
+            if own_client:
+                http.close()
+            return output
+    if previous:
+        retain_policy_history(output, previous)
     target = root / "policy" / f"{vintage}.json"
     _write_json_atomic(target, output)
     _write_json_atomic(root / "policy" / "manifest.json", {
