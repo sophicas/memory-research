@@ -1,0 +1,84 @@
+name: Prepare dashboard data
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [smoke, release]
+        default: smoke
+        required: true
+      end:
+        description: Last published month
+        required: true
+        default: '2026-10'
+      resume:
+        description: Optional previous run ID for encrypted national checkpoints
+        required: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: national-backfill
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'sophicas/memory-research'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Restore encrypted months
+        if: inputs.resume != ''
+        env:
+          RUN: ${{ inputs.resume }}
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.MEMORY_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          gh run download "$RUN" --name dashboard-data --dir "$RUNNER_TEMP/previous"
+          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --output "$RUNNER_TEMP/data.tgz" --decrypt "$RUNNER_TEMP"/previous/*.gpg <<< "$KEY"
+          mkdir -p data
+          tar -xzf "$RUNNER_TEMP/data.tgz" -C data --wildcards 'national/v*'
+      - name: Pull official data and audit
+        env:
+          MODE: ${{ inputs.mode }}
+          END: ${{ inputs.end }}
+          US_CENSUS_API_KEY: ${{ secrets.US_CENSUS_API_KEY }}
+          JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
+          KR_DART_API_KEY: ${{ secrets.KR_DART_API_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          JP_EDINET_API_KEY: ${{ secrets.JP_EDINET_API_KEY }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$MODE" == smoke ]]; then args+=(--smoke); fi
+          python scripts/action_data.py --end "$END" "${args[@]}"
+      - name: Encrypt completed data or interrupted progress
+        if: always() && inputs.mode == 'release'
+        env:
+          KEY: ${{ secrets.MEMORY_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          test "${#KEY}" -eq 64
+          mkdir sealed
+          for file in ready.tar.gz checkpoint.tar.gz; do
+            if test -f "$file"; then
+              gpg --batch --pinentry-mode loopback --passphrase-fd 0 --cipher-algo AES256 --symmetric --output "sealed/$file.gpg" "$file" <<< "$KEY"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.mode == 'release'
+        with:
+          name: dashboard-data
+          path: sealed/*.gpg
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

@@ -154,3 +154,42 @@ gcloud alpha run deploy memory-intel-dashboard \
 Stored only in gitignored `.env` (`chmod 600`) and encrypted **GitHub Actions Repository Secrets** (`sophicas/memory-research`):
 
 `BEA_API_KEY`, `BLS_API_KEY`, `BOT_EXCHANGE_RATE_API_TOKEN`, `BOT_STATISTICS_API_TOKEN`, `DE_GENESIS_API_TOKEN`, `EIA_API_KEY`, `FINNHUB_API_KEY`, `FRED_API_KEY`, `GNEWS_API_KEY`, `JAPAN_ESTAT_APP_ID`, `JP_EDINET_API_KEY`, `KR_DART_API_KEY`, `MARKETAUX_API_KEY`, `MX_INEGI_API_TOKEN`, `SEC_USER_AGENT`, `UN_COMTRADE_API_KEY`, `USITC_DATAWEB_API_KEY` *(expires 2027-01-12)*, `US_CENSUS_API_KEY`, `WTO_API_KEY`.
+
+### Preparing deployment data on GitHub Actions
+
+The manual `data.yml` workflow runs on main. It requires the Census, e-Stat,
+SEC, DART, EDINET, FRED and dedicated MEMORY_ARTIFACT_KEY secrets. It never
+requests Comtrade credentials. Keep the corresponding 64-character random
+hex encryption key in a private file outside the deployment checkout, mode
+0600. Transfer it through an approved private channel once. Never paste it
+into a command line, issue or run input.
+
+```bash
+gh workflow run data.yml --ref main -f mode=smoke -f end=2026-10
+gh workflow run data.yml --ref main -f mode=release -f end=2026-10
+```
+
+Smoke checks a single month without uploading data. Release collects both
+reporters from January 2022, refreshes financial context, policy and disclosures,
+and checks coverage. The last supported Japanese table year is 2026.
+For a retry, append `-f resume=RUN_ID` using a prior encrypted checkpoint or
+release. Reuse only runs with the same or earlier end month. A hard runner
+timeout can prevent checkpoint upload. Omit resume to regenerate all months.
+Only encrypted archives are uploaded, with 30-day retention. The deployment
+host retains the existing EU history, CN8, snapshot and Python vendor baseline.
+Updates to those inputs are outside this workflow.
+
+On the populated deployment host, use a successful release run at the checked
+out main commit. The staging script uses gh, GnuPG, the existing Python
+environment, and the private file at `$HOME/.memory-research-artifact-key`
+(or MEMORY_KEY_FILE). It builds a disposable directory without updating the
+VM's active data pointers. Use that directory as the Cloud Run source. Keep
+a private copy of the encrypted release for rollback beyond artifact expiry.
+
+```bash
+set -euo pipefail
+git pull --ff-only origin main
+source .venv/bin/activate
+BUNDLE=$(bash scripts/stage_release.sh "$RUN_ID")
+test -f "$BUNDLE/data/national/active.txt"
+```

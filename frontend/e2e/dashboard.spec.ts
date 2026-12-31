@@ -7,30 +7,30 @@ for (const width of [1440, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const health = await (await request.get('/api/health')).json();
     expect(health).toMatchObject({
-      is_synthetic: true, gate_1_approved: false, live_ingestion_enabled: false,
+      is_synthetic: true, gate_1_approved: true, live_ingestion_enabled: true,
       frontend_built: true, validation_summary: expect.any(Object),
     });
     const errors: string[] = [];
     page.on('pageerror', err => errors.push(err.message));
     page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
-    for (const route of ['/', '/trade', '/mirror', '/evidence', '/methodology', '/briefing', '/operator']) {
+    for (const route of ['/', '/trade', '/mirror', '/evidence', '/methodology', '/industry', '/operator']) {
       await page.goto(route, { waitUntil: 'networkidle' });
       await expect(page.locator('main h1').first()).toBeVisible();
       await expect(page.locator('body')).toContainText(/synthetic/i);
       if (route === '/') {
         await expect(page.locator('canvas').first()).toBeVisible();
-        const partner = page.getByRole('button', { name: /^Partner \(/ });
-        const reporter = page.getByRole('button', { name: /^Reporter \(/ });
-        await partner.focus();
+        const storageButton = page.getByRole('button', { name: /^852351/ });
+        const memoryButton = page.getByRole('button', { name: /^854232/ });
+        await storageButton.focus();
         await page.keyboard.press('Enter');
-        await expect(partner).toHaveAttribute('aria-pressed', 'true');
+        await expect(storageButton).toHaveAttribute('aria-pressed', 'true');
         await page.keyboard.press('Shift+Tab');
-        await expect(reporter).toBeFocused();
+        await expect(memoryButton).toBeFocused();
         await page.keyboard.press('Space');
-        await expect(reporter).toHaveAttribute('aria-pressed', 'true');
+        await expect(memoryButton).toHaveAttribute('aria-pressed', 'true');
         await page.evaluate(() => window.scrollTo(0, 0));
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-        await expect(page.getByText('Republic of Korea → China', { exact: true })).toHaveCount(2);
+        await expect(page.getByRole('button',{name:'Apply dates'})).toBeVisible();
 
         await page.screenshot({ path: 'test-results/overview-' + width + '.png', fullPage: true });
       }
@@ -52,19 +52,25 @@ test('overview failure is visible and a reload recovers', async ({ page }) => {
   await expect(page.locator('canvas').first()).toBeVisible();
 });
 
-test('industry custom range waits for Apply and rejects reversed dates', async ({ page }) => {
-  await page.goto('/industry', { waitUntil: 'networkidle' });
+test('overview rejects reversed dates', async ({ page }) => {
+  const json = await (await page.request.get('/api/overview/history?compact=true')).json();
+  await page.route('**/api/overview/history**', async route => {
+    await route.fulfill({json:{...json, available_periods:['2025-10','2025-11']}});
+  });
+  await page.goto('/', { waitUntil: 'networkidle' });
   const from = page.getByLabel('From month', { exact: true });
   const to = page.getByLabel('To month', { exact: true });
-  await from.fill('2026-09');
-  await to.fill('2026-02');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(page.getByText('End month must be on or after start month.', { exact: true })).toBeVisible();
-  await to.fill('2026-10');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(page.getByText('End month must be on or after start month.', { exact: true })).toHaveCount(0);
-  await expect(from).toHaveValue('2026-09');
-  await expect(to).toHaveValue('2026-10');
+  const first = await from.getAttribute('min');
+  const last = await to.getAttribute('max');
+  expect(first).toBeTruthy();
+  expect(first).not.toBe(last);
+  await from.fill(last!);
+  await to.fill(first!);
+  await page.getByRole('button', { name: 'Apply dates' }).click();
+  expect(await to.evaluate((el: HTMLInputElement) => el.validationMessage)).toContain('End month');
+  await to.fill(last!);
+  await page.getByRole('button', { name: 'Apply dates' }).click();
+  await expect(to).toHaveValue(last!);
 });
 
 test('globe shows the leading route once and exposes its coverage on hover', async ({ page }) => {
@@ -106,13 +112,13 @@ test('globe shows the leading route once and exposes its coverage on hover', asy
   const perspective = card.getByRole("group",{name:"View trade from"});
   await perspective.getByRole("button",{name:"CHN"}).click();
   await expect(month).toHaveAttribute("aria-valuetext",/Net -\$6$/);
-  await card.getByText("Memory ICs · EU CN8 detail").click();
-  await expect(card.getByText("DRAM · 85423231")).toBeVisible();
+  await card.getByText("Memory ICs · customs detail").click();
+  await expect(card.getByText("DRAM · EU CN8 85423231")).toBeVisible();
   await month.press("Home");
   await expect(card.getByText("No reports for this month")).toBeVisible();
-  await expect(card.getByText("DRAM · 85423231")).toHaveCount(0);
+  await expect(card.getByText("DRAM · EU CN8 85423231")).toHaveCount(0);
   await card.getByLabel("Product month").selectOption("all");
-  await expect(card.getByText("Memory ICs · EU CN8 detail")).toBeVisible();
+  await expect(card.getByText("Memory ICs · customs detail")).toBeVisible();
   await expect(month).toHaveAttribute("aria-valuetext",/^2025-10 .*Net —$/);
   const download = page.waitForEvent("download");
   await card.getByText("Download corridor CSV").click();
