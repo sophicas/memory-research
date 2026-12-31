@@ -15,6 +15,10 @@ on:
         description: Last US month and default Japan month
         required: true
         default: '2026-10'
+      remap_partners:
+        description: Recollect months built with earlier national partner mappings
+        type: boolean
+        default: false
       jp_end:
         description: Optional separate final Japan month (YYYY-MM)
         required: false
@@ -84,6 +88,7 @@ jobs:
           JP_ALL_PRODUCTS: ${{ inputs.jp_all_products }}
           START: ${{ inputs.start }}
           END: ${{ inputs.end }}
+          REMAP: ${{ inputs.remap_partners }}
           JP_END: ${{ inputs.jp_end }}
           US_CENSUS_API_KEY: ${{ secrets.US_CENSUS_API_KEY }}
           JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
@@ -94,6 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           args=()
+          if [[ "$REMAP" == true ]]; then args+=(--remap-partners); fi
           if [[ -n "$JP_END" ]]; then args+=(--jp-end "$JP_END"); fi
           if [[ -d "$RUNNER_TEMP/approved-policy" ]]; then
             args+=(--policy-baseline "$RUNNER_TEMP/approved-policy")

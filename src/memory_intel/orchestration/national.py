@@ -215,12 +215,51 @@ def detail_label(source, flow, code, label, month=None):
     return label
 
 
+# Reviewed against Census Schedule C and Japan Customs country list.
+# A code is scoped to its source and expected label to avoid historical reuse.
+PARTNER_VERSION = 1
+CENSUS_PARTNERS = {
+    "2360": ("BAHAMAS", "BS"), "2483": ("ST KITTS AND NEVIS", "KN"),
+    "2487": ("ST LUCIA", "LC"), "2488": ("ST VINCENT AND THE GRENADINES", "VC"),
+    "2777": ("CURACAO", "CW"), "2831": ("GUADELOUPE", "GP"),
+    "2839": ("MARTINIQUE", "MQ"), "3170": ("FRENCH GUIANA", "GF"),
+    "4039": ("NORWAY", "NO"), "4720": ("GIBRALTAR", "GI"),
+    "4803": ("KOSOVO", "XK"), "5460": ("BURMA", "MM"),
+    "6820": ("MICRONESIA", "FM"), "7480": ("COTE D'IVOIRE", "CI"),
+    "7630": ("CONGO", "CG"), "7810": ("BRITISH INDIAN OCEAN TERRITORIES", "IO"),
+    "7881": ("MAYOTTE", "YT"), "7904": ("REUNION", "RE"),
+}
+JAPAN_PARTNERS = {
+    "107": ("モンゴル", "MN"), "202": ("ノルウェー", "NO"),
+    "219": ("ジブラルタル(英)", "GI"), "324": ("プエルトリコ(米)", "PR"),
+    "328": ("ケイマン諸島(英)", "KY"), "537": ("セントヘレナ及びその附属諸島(英)", "SH"),
+    "618": ("ニューカレドニア(仏)", "NC"), "619": ("仏領ポリネシア", "PF"),
+    "620": ("グアム(米)", "GU"), "625": ("マーシャル", "MH"), "626": ("ミクロネシア", "FM"),
+}
+
+
+def reviewed_partner(row, name):
+    code = str(row.get("partner_native", "")).strip()
+    if row["reporter"] == "US" and row.get("source_id") == "trade_us_census":
+        match = CENSUS_PARTNERS.get(code)
+    elif row["reporter"] == "JP" and row.get("source_id") == "trade_jp_estat":
+        number = code[-3:]
+        if not str(row["partner_name"]).strip().startswith(number + "_"):
+            return None
+        match = JAPAN_PARTNERS.get(number)
+    else:
+        return None
+    return match[1] if match and name == match[0] else None
+
+
 def normalize(records, rates):
     groups = defaultdict(dict)
     excluded = []
     for r in records:
         name = re.sub(r"^[0-9]+[ ._-]*", "", str(r["partner_name"]).strip()).upper()
         partner = countries().get(name) if name and not name.isdigit() else None
+        if not partner:
+            partner = reviewed_partner(r, name)
         if not partner and r["reporter"] == "HK":
             partner = countries().get(str(r["partner_native"]).upper())
         month, currency = r["month"], r["currency"]

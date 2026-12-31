@@ -26,7 +26,7 @@ from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.asia import _periods, PRODUCTS, PROXIES
 from memory_intel.orchestration.jp_trade import japan_month
 from memory_intel.orchestration.national_audit import validate_world, world_totals
-from memory_intel.orchestration.national import active_national, historical_fx, hub_month, normalize
+from memory_intel.orchestration.national import PARTNER_VERSION, active_national, historical_fx, hub_month, normalize
 from memory_intel.orchestration.us_trade import census_month
 
 SOURCES = {
@@ -90,6 +90,7 @@ def build(
     workers=3,
     release_resume=False,
     jp_all_products=False,
+    remap_partners=False,
 ):
     if not "2010-01" <= start <= end <= "2026-12" or not reporters:
         raise ValueError("Unsupported period or empty reporter set")
@@ -113,7 +114,8 @@ def build(
             # Deployment archives intentionally omit excluded rows and re-exports.
             # Local research still requires every file recorded in its manifest.
             required = ("panel", "detail") if release_resume and rep in ("US", "JP") else names
-            if stats.get("panel") and (not release_resume or stats.get("detail")) and all(
+            stale = remap_partners and rep in {"US", "JP"} and stats.get("partner_version") != PARTNER_VERSION
+            if not stale and stats.get("panel") and (not release_resume or stats.get("detail")) and all(
                 not stats.get(k) or (path.is_file() and pq.read_metadata(path).num_rows == stats[k])
                 for k, path in files.items() if k in required
             ):
@@ -182,6 +184,7 @@ def build(
             from memory_intel.orchestration.jp_trade import release_status
             if publication := release_status(month):
                 stats["publication"] = publication
+        stats["partner_version"] = PARTNER_VERSION
         stats["imports"] = sum(r["flow"] == "import" for r in groups[0])
         if not stats["panel"] or any(r["reason"] == "missing_fx" for r in groups[3]):
             raise ValueError(f"Incomplete {key}: empty panel or missing FX. No checkpoint written")
@@ -205,6 +208,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--jp-all-products", action="store_true",
                         help="Request all seven Japanese HS6 groups and verify both flows")
+    parser.add_argument("--remap-partners", action="store_true")
     parser.add_argument("--release-resume", action="store_true", help="Verify only archived US/JP panel and detail files on resume")
     parser.add_argument("--start", default="2010-01")
     parser.add_argument("--end", default="2026-10")
@@ -288,6 +292,7 @@ def main():
             max_pages=args.max_pages,
             workers=args.census_workers,
             release_resume=args.release_resume,
+            remap_partners=args.remap_partners,
             jp_all_products=args.jp_all_products,
         )
         print("Staged", folder)

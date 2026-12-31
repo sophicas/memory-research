@@ -195,6 +195,7 @@ def main():
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--policy-baseline", type=Path)
     parser.add_argument("--baseline", type=Path, help="Previously accepted national/context data root")
+    parser.add_argument("--remap-partners", action="store_true")
     parser.add_argument("--jp-end", help="Japan last month, defaults to --end")
     parser.add_argument("--jp-all-products", action="store_true")
     args = parser.parse_args()
@@ -220,6 +221,7 @@ def main():
                 span = [m for m in dates if m.startswith(year)]
                 print("Checking", rep, span[0], span[-1], flush=True)
                 run("refresh_national", "--start", span[0], "--end", span[-1],
+                    *(["--remap-partners"] if args.remap_partners else []),
                     "--reporters", rep, "--allow-live", "--release-resume", "--vintage", vintage,
                     *(["--jp-all-products"] if rep == "JP" and args.jp_all_products else []))
         audit(folder, plan, args.jp_all_products)

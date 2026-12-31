@@ -175,6 +175,15 @@ def test_estat_dimensions_and_boj(tmp_path, monkeypatch):
     requested.clear()
     build(*args, vintage=vintage, release_resume=True, jp_all_products=True)
     assert not requested
+    manifest = folder / "manifest.json"
+    state = json.loads(manifest.read_text())
+    del state["JP_202501"]["partner_version"]
+    manifest.write_text(json.dumps(state))
+    build(*args, vintage=vintage, release_resume=True, jp_all_products=True, remap_partners=True)
+    assert requested == [expected, expected]
+    requested.clear()
+    build(*args, vintage=vintage, release_resume=True, jp_all_products=True, remap_partners=True)
+    assert not requested
     with pytest.raises(ValueError, match="Missing or ambiguous"):
         list(japan_month(tmp_path, adapter, get, "2025-01", ("854232", "999999")))
 
@@ -264,3 +273,27 @@ def test_dart_no_quarterly_ytd_leak():
     rows = parse_dart(data, "2025", "Samsung", 2)
     assert [r["metric"] for r in rows] == ["Revenue", "Gross profit", "Gross margin"]
     assert rows[-1]["value"] == 30 and rows[-1]["period"] == "2025 Q2"
+
+
+@pytest.mark.parametrize("rep,code,name,expected", [
+    ("US", "2360", "BAHAMAS", "BS"), ("US", "2483", "ST KITTS AND NEVIS", "KN"),
+    ("US", "2831", "GUADELOUPE", "GP"), ("US", "2839", "MARTINIQUE", "MQ"),
+    ("US", "7881", "MAYOTTE", "YT"), ("US", "7904", "REUNION", "RE"),
+    ("US", "7630", "CONGO", "CG"), ("US", "4803", "KOSOVO", "XK"),
+    ("JP", "50202", "202_ノルウェー", "NO"), ("JP", "50328", "328_ケイマン諸島(英)", "KY"),
+    ("JP", "50626", "626_ミクロネシア", "FM"), ("JP", "50620", "620_グアム(米)", "GU"),
+    ("US", "0003", "EUROPEAN UNION", None), ("US", "2XXX", "CENTRAL AMERICA", None),
+    ("US", "1234", "CONGO", None), ("JP", "50523", "523_カナリー諸島(西)", None),
+    ("JP", "50328", "626_ミクロネシア", None),
+])
+def test_national_partner_codes(rep, code, name, expected):
+    source = "trade_us_census" if rep == "US" else "trade_jp_estat"
+    row = dict(source_id=source, reporter=rep, partner_native=code, partner_name=name,
+               currency="USD", amount=0, native_code="854232", flow="export",
+               month="2026-10", valuation="FOB")
+    panel, _, _, excluded = normalize([row], {})
+    if expected:
+        assert len(panel) == 1 and panel[0]["partner"] == expected
+        assert panel[0]["usd"] == 0 and not excluded
+    else:
+        assert not panel and len(excluded) == 1

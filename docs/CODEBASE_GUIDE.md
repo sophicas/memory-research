@@ -477,3 +477,16 @@ against zero totals, missing bilateral evidence with a known total, or
 source errors. An unavailable total is reported separately and cannot prove
 reconciliation. Excluded labels may be overlapping regions or confidential
 buckets. Verify their definitions before adding country mappings.
+
+The October 2026 review identified 18 US and 11 Japanese partner labels
+missing from name-based matching. Aliases require a matching reporter,
+source, native code and name. See [Census Schedule C](https://www.census.gov/foreign-trade/schedules/c/countrycodes.html)
+and [Japan Customs country codes](https://www.customs.go.jp/toukei/sankou/code/country_e.htm).
+Kosovo maps to the dashboard's XK. Japan code 523 remains separate from
+Spain pending a territorial aggregation decision. Regional totals stay out
+of bilateral sums.
+
+Set `remap_partners=true` when rebuilding an earlier national checkpoint.
+The release runner recollects months with an older or absent partner mapping
+version. Months already rebuilt with the current version can resume after
+an interruption. Use the accepted ready artifact as the comparison baseline.
