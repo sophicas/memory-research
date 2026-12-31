@@ -219,3 +219,25 @@ the reporter calendar with publication evidence before diagnosing a missing
 download. Counts of zero observed months do not establish zero trade.
 The inventory reports unknown country codes surviving panel validation and
 exits unsuccessfully when they occur. Keep audit outputs out of public bundles.
+
+### Collected coverage API
+
+The read-only routes under `/api/coverage/` take one HS6 code (default
+`854232`). The scope is the active panel. Dates measure observations in
+that panel and say nothing about the earliest possible official publication.
+
+* `summary` counts observed directed pairs and reporting economies.
+* `countries` lists reporter, flow, source and classification spans.
+* `matrix?origin=DE&offset=0&limit=50` pages through ISO2 pairs in code
+  order. Omit origin for all economies. The maximum page size is 500.
+* `pair?origin=DE&destination=US` includes every calendar month in the
+  loaded history, even if the selected product has no rows. Activity flags
+  describe exports or imports with any partner for that product. Direct
+  declarations take precedence, including explicit zero. Reverse the two
+  ISO2 parameters to check the opposite flow.
+* `gaps` accepts the same pair and lists missing sides, classification
+  mismatches and unequal same-revision amounts. Import minus export is a
+  raw USD difference. Check valuation and timing before inferring an error.
+* `revisions` groups observations by HS revision and source. Vintage
+  identifiers distinguish releases. These counts do not track restatements
+  between vintages.

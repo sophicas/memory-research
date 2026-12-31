@@ -1386,6 +1386,9 @@ def create_app(
     history_panel = HistoryPanel(preview_rows)
     _overview_history_cache = _BoundedLRUCache(maxsize=16)
 
+    from memory_intel.api.coverage import register_coverage
+    register_coverage(app, root, resolved_data, history_panel, national, national_files, subscription_files)
+
     @app.get("/api/overview/history")
     def api_overview_history(
         corridor: str = Query("", pattern="^([A-Z]{3}-[A-Z]{3})?$"),

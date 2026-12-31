@@ -1,0 +1,146 @@
+"""Read-only inventory of collected declarations. No assertions of source availability."""
+import json
+import re
+from contextlib import contextmanager
+
+from fastapi import HTTPException, Query
+
+from memory_intel.orchestration.asia import PRODUCTS, PROXIES
+
+
+def records(result):
+    names = [col[0] for col in result.description]
+    return [dict(zip(names, row)) for row in result.fetchall()]
+
+
+def register_coverage(app, root, data, panel, national, national_files, extra):
+    @contextmanager
+    def inventory(hs6):
+        if hs6 not in PRODUCTS + PROXIES:
+            raise HTTPException(422, "Unsupported HS6")
+        pointer = data / "history/active.txt"
+        vintage = pointer.read_text(encoding="ascii").strip() if pointer.is_file() else ""
+        files = []
+        if vintage:
+            if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", vintage):
+                raise HTTPException(404, "Invalid history vintage")
+            files = sorted(map(str, (pointer.parent / vintage).glob("panel_*.parquet")))
+            if not files:
+                raise HTTPException(404, "Missing history shards")
+        files += national_files + extra
+        if not files:
+            raise HTTPException(404, "No active panels")
+        codes = sorted(json.loads((root / "config/geography/iso3166.json").read_text()))
+        meta = dict(scope="collected_only", hs6=hs6, history_vintage=vintage or None,
+                    national_vintage=national.name if national else None, economies=len(codes))
+        with panel.cursor(files, "declarations") as db:
+            # Only the validated, fixed product whitelist is interpolated in the view.
+            db.execute(f"""CREATE TEMP VIEW product AS
+                SELECT *, IF(flow='export',r,p) AS origin, IF(flow='export',p,r) AS destination
+                FROM keyed WHERE hs6='{hs6}'""")
+            yield db, codes, meta
+
+    @app.get("/api/coverage/summary")
+    def summary(hs6: str = "854232"):
+        with inventory(hs6) as (db, codes, meta):
+            row = records(db.execute("""
+                SELECT min(month) AS first_seen, max(month) AS last_seen,
+                       count(DISTINCT month) AS observed_months, count(*) AS declarations,
+                       count(DISTINCT r) AS reporters, count(*) FILTER(usd=0) AS reported_zeros,
+                       count(DISTINCT (origin,destination)) FILTER(
+                         list_contains(?,origin) AND list_contains(?,destination)) AS observed_pairs
+                FROM product""", [codes, codes]))[0]
+            return dict(meta, **row, possible_pairs=len(codes)*(len(codes)-1))
+
+    @app.get("/api/coverage/countries")
+    def countries(hs6: str = "854232"):
+        with inventory(hs6) as (db, _, meta):
+            rows = records(db.execute("""
+                SELECT r AS reporter, source_id, flow, revision, min(month) AS first_seen,
+                       max(month) AS last_seen, count(DISTINCT month) AS observed_months,
+                       count(DISTINCT p) AS partners
+                FROM product GROUP BY ALL ORDER BY reporter, source_id, flow, first_seen, revision"""))
+            return dict(meta, rows=rows)
+
+    @app.get("/api/coverage/matrix")
+    def matrix(hs6: str = "854232", origin: str = "", limit: int = Query(50, ge=1, le=500),
+               offset: int = Query(0, ge=0)):
+        with inventory(hs6) as (db, codes, meta):
+            if origin and origin not in codes:
+                raise HTTPException(422, "Unknown ISO2 origin")
+            origins = [origin] if origin else codes
+            width = len(codes)-1
+            total = len(origins)*width
+            pairs = []
+            for index in range(offset, min(offset+limit, total)):
+                i, j = divmod(index, width)
+                a = origins[i]
+                pairs.append((a, codes[j + int(codes[j] >= a)]))
+            rows = []
+            if pairs:
+                rows = records(db.execute("""
+                    WITH page AS (SELECT unnest(?) AS origin, unnest(?) AS destination)
+                    SELECT origin, destination, min(month) AS first_seen, max(month) AS last_seen,
+                           count(DISTINCT month) AS observed_months,
+                           count(*) FILTER(flow='export') AS exports,
+                           count(*) FILTER(flow='import') AS imports
+                    FROM page LEFT JOIN product USING(origin,destination)
+                    GROUP BY ALL ORDER BY origin, destination""", list(zip(*pairs))))
+            return dict(meta, rows=rows, total=total, offset=offset, limit=limit)
+
+    def series(origin, destination, hs6):
+        with inventory(hs6) as (db, codes, meta):
+            if origin == destination or origin not in codes or destination not in codes:
+                raise HTTPException(422, "Two distinct ISO2 codes required")
+            rows = records(db.execute("""
+                WITH dates AS (
+                  SELECT strftime(d,'%Y-%m') AS month FROM generate_series(
+                    (SELECT min(strptime(month,'%Y-%m')) FROM keyed),
+                    (SELECT max(strptime(month,'%Y-%m')) FROM keyed), INTERVAL 1 MONTH) t(d)
+                ), evidence AS (
+                  SELECT month, flow, p, usd, revision, source_id, valuation,
+                         IF(flow='export',p=$2,p=$1) AS relevant
+                  FROM product WHERE (r=$1 AND flow='export') OR (r=$2 AND flow='import')
+                )
+                SELECT month, count(*) FILTER(flow='export')>0 AS exporter_active,
+                       count(*) FILTER(flow='import')>0 AS importer_active,
+                       max(usd) FILTER(flow='export' AND relevant) AS exporter_usd,
+                       max(usd) FILTER(flow='import' AND relevant) AS importer_usd,
+                       max(revision) FILTER(flow='export' AND relevant) AS export_revision,
+                       max(revision) FILTER(flow='import' AND relevant) AS import_revision,
+                       max(source_id) FILTER(flow='export' AND relevant) AS export_source,
+                       max(source_id) FILTER(flow='import' AND relevant) AS import_source,
+                       max(valuation) FILTER(flow='export' AND relevant) AS export_valuation,
+                       max(valuation) FILTER(flow='import' AND relevant) AS import_valuation
+                FROM dates LEFT JOIN evidence USING(month) GROUP BY month ORDER BY month
+            """, [origin, destination]))
+            for row in rows:
+                direct, mirror = row["exporter_usd"], row["importer_usd"]
+                row["status"] = ("reported_zero" if direct == 0 else "reported" if direct is not None
+                                 else "mirror_reported" if mirror is not None else "no_loaded_record")
+                a, b = row["export_revision"], row["import_revision"]
+                row["comparison"] = ("unpaired" if direct is None or mirror is None else
+                                     "unknown_revision" if not a or not b else
+                                     "same_revision" if a == b else "incompatible_revision")
+                row["import_minus_export_usd"] = (
+                    mirror - direct if row["comparison"] == "same_revision" else None)
+            return dict(meta, origin=origin, destination=destination, rows=rows)
+
+    @app.get("/api/coverage/pair")
+    def pair(origin: str, destination: str, hs6: str = "854232"):
+        return series(origin, destination, hs6)
+
+    @app.get("/api/coverage/gaps")
+    def gaps(origin: str, destination: str, hs6: str = "854232"):
+        result = series(origin, destination, hs6)
+        result["rows"] = [r for r in result["rows"] if r["import_minus_export_usd"] != 0]
+        return result
+
+    @app.get("/api/coverage/revisions")
+    def revisions(hs6: str = "854232"):
+        with inventory(hs6) as (db, _, meta):
+            rows = records(db.execute("""
+                SELECT source_id, revision, min(month) AS first_seen, max(month) AS last_seen,
+                       count(DISTINCT month) AS observed_months, count(*) AS declarations
+                FROM product GROUP BY ALL ORDER BY first_seen, source_id, revision"""))
+            return dict(meta, rows=rows)
