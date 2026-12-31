@@ -353,3 +353,32 @@ unknown or incompatible revisions and gaps above the configured symmetric
 threshold. A dash denotes an undefined comparison, including two zeros.
 JSON exports contain the current matrix page or every month of the
 selected direction. Restricted local previews disable both exports.
+
+### Comparing national releases and financial revisions
+
+To compare two extracted dashboard data roots offline, run
+`python scripts/compare_releases.py <previous-data-root> <current-data-root>`.
+Each root needs the active national and context pointers and their associated
+files. A new private folder under `data/audit/revisions/` holds the summary,
+HS6 and native-code Parquet changes, and financial changes in JSON Lines.
+
+National matches require the same month, reporter, partner, flow and product.
+A new historical observation is an addition. A missing observation is a
+removal even if its earlier amount was zero. Changes in source, classification,
+valuation or currency suppress the dollar delta. The comparison distinguishes
+a revised native amount from a USD conversion change exceeding half a cent
+with unchanged native value. Read the panel and detail reports separately
+because they describe overlapping trade.
+
+Financial metrics match on source, company, start and end period, metric,
+basis and unit. An absent financial row, a withdrawn value and a reported
+zero are distinct. Financial changes require review since rolling source
+windows can expire. There is no automatic inference of a restatement.
+
+A release resumed from a completed dashboard artifact compares with that
+artifact before activating the national pointer. Missing national observations
+or ambiguous keys stop release creation. A partial checkpoint has no complete
+comparison baseline. In that case compare with the last accepted release
+separately before deployment. The workflow logs aggregate counts only and
+does not put private change files in the public bundle. Use the offline
+command for persistent, row-level review.

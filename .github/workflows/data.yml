@@ -54,6 +54,10 @@ jobs:
           gpg --batch --pinentry-mode loopback --passphrase-fd 0 --output "$RUNNER_TEMP/data.tgz" --decrypt "$RUNNER_TEMP"/previous/*.gpg <<< "$KEY"
           mkdir -p data
           tar -xzf "$RUNNER_TEMP/data.tgz" -C data --wildcards 'national/v*'
+          if [[ -f "$RUNNER_TEMP/previous/ready.tar.gz.gpg" ]]; then
+            mkdir "$RUNNER_TEMP/prior-release"
+            tar -xzf "$RUNNER_TEMP/data.tgz" -C "$RUNNER_TEMP/prior-release" --wildcards 'national/*' 'context/*'
+          fi
       - name: Pull official data and audit
         env:
           MODE: ${{ inputs.mode }}
@@ -71,6 +75,9 @@ jobs:
           args=()
           if [[ "$JP_ALL_PRODUCTS" == true ]]; then args+=(--jp-all-products); fi
           if [[ "$MODE" == smoke ]]; then args+=(--smoke); fi
+          if [[ "$MODE" == release && -d "$RUNNER_TEMP/prior-release" ]]; then
+            args+=(--baseline "$RUNNER_TEMP/prior-release")
+          fi
           python scripts/action_data.py --start "$START" --end "$END" "${args[@]}"
       - name: Encrypt completed data or interrupted progress
         if: always() && inputs.mode == 'release'

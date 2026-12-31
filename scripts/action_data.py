@@ -185,6 +185,7 @@ def main():
     parser.add_argument("--start", default="2022-01")
     parser.add_argument("--end", required=True)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--baseline", type=Path, help="Previously accepted national/context data root")
     parser.add_argument("--jp-all-products", action="store_true")
     args = parser.parse_args()
     plan = (japan_probes(args.start, args.end) if args.smoke and args.jp_all_products
@@ -231,6 +232,12 @@ def main():
             if not any(company.lower() in name for name in names):
                 print("Missing company", company, flush=True)
                 raise ValueError("Missing financial coverage")
+        if args.baseline:
+            from memory_intel.orchestration.revisions import check_release
+            summary = check_release(args.baseline, root, root / "audit/revisions" / vintage,
+                                    candidate_vintage=vintage)
+            for kind in ("panel", "detail", "financials"):
+                print("Release changes", kind, summary[kind], flush=True)
         (folder.parent / "active.txt").write_text(vintage)
         ready = True
     finally:
