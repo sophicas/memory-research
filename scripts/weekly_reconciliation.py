@@ -1,0 +1,120 @@
+"""Reconcile pinned public-source archives. This job never promotes a vintage."""
+import json
+from pathlib import Path
+
+import duckdb
+
+from scripts.action_data import audit as audit_national, windows
+from scripts.audit_pairs import audit
+from memory_intel.orchestration.revisions import check_release
+
+
+def compare_signals(db, current, observations, previous=None):
+    """A missing declaration is not evidence that a discrepancy was resolved."""
+    if previous is None:
+        return {"baseline": db.execute("SELECT count(*) FROM read_parquet(?)", [str(current)]).fetchone()[0]}
+    rows = db.execute("""
+        WITH prior AS (SELECT * FROM read_parquet(?)),
+             latest AS (SELECT * FROM read_parquet(?)),
+             observed AS (SELECT * FROM read_parquet(?)),
+             changes AS (
+                 SELECT CASE WHEN p.month IS NULL THEN 'new'
+                             WHEN c.month IS NULL AND o.month IS NULL THEN 'lost_evidence'
+                             WHEN c.month IS NULL THEN 'resolved'
+                             WHEN c.comparison <> p.comparison THEN 'reclassified'
+                             WHEN c.review_usd IS DISTINCT FROM p.review_usd THEN 'revised'
+                             ELSE 'persistent' END AS status
+                 FROM prior p FULL JOIN latest c USING (origin,destination,hs6,month)
+                 LEFT JOIN observed o USING (origin,destination,hs6,month)
+             )
+        SELECT status,count(*) FROM changes GROUP BY status
+    """, [str(previous), str(current), str(observations)]).fetchall()
+    return dict(rows)
+
+
+def check_classifications(db, files):
+    invalid = db.execute("""
+        SELECT count(*) FROM read_parquet(?, union_by_name=true)
+        WHERE revision IS DISTINCT FROM CASE
+          WHEN month < '2012-01' THEN 'HS2007'
+          WHEN month < '2017-01' THEN 'HS2012'
+          WHEN month < '2022-01' THEN 'HS2017'
+          ELSE 'HS2022' END
+    """, [files]).fetchone()[0]
+    if invalid:
+        raise ValueError(f"Unexpected HS edition on {invalid} declarations")
+
+
+def run(root, baseline, previous=None):
+    def active(name):
+        folder = root / name
+        return folder / (folder / "active.txt").read_text().strip()
+
+    national = active("national")
+    history = active("history")
+    plan = windows("2013-01", "2026-10", jp_end="2026-11")
+    audit_national(national, plan, jp_all_products=True)
+    meta = json.loads((history / "manifest.json").read_text())
+    groups = meta["historical_groups"]
+    if any(g["code"] != "AN" or g["last"] >= "2013-01" for g in groups):
+        raise ValueError("Unexpected historical customs group")
+    grouped = sum(g["rows"] for g in groups)
+    if grouped + meta["rows"] != meta["parsed_rows"]:
+        raise ValueError("Unaccounted EU declarations")
+    output = root / "audit"
+    summary = audit(root)
+    if summary["unmapped"] or summary["reported"] != summary["mapped_declarations"]:
+        raise ValueError("Unmapped declarations")
+    stats = json.loads((national / "manifest.json").read_text())
+    if summary["reported"] != meta["rows"] + sum(s["panel"] for s in stats.values()):
+        raise ValueError("Archive row totals differ from the mapped inventory")
+    us_checks = [s for key, row in stats.items() if key.startswith("US_") for s in row["world_checks"]]
+    if len(us_checks) != 14 * len(plan["US"]) or any(
+            s.get("status") not in {"within_tolerance", "both_zero"} for s in us_checks):
+        raise ValueError("US World reconciliation incomplete")
+    context = json.loads(active("context").with_suffix(".json").read_text(encoding="utf8"))
+    disclosures = json.loads((root / "disclosures/active.json").read_text(encoding="utf8"))
+    companies = {r["company"].lower() for r in context["financials"] + disclosures["records"]
+                 if r.get("value") is not None and "/" not in r["company"]}
+    required = ["Kioxia", "Samsung", "SK hynix", "Micron", "Western Digital", "Sandisk"]
+    missing = [name for name in required if not any(name.lower() in c for c in companies)]
+    if missing:
+        raise ValueError(f"Missing company values for {missing}")
+    revisions = check_release(baseline, root, output / "revisions")
+    with duckdb.connect(config={"threads": 2, "memory_limit": "512MB"}) as db:
+        check_classifications(db, [str(p) for folder in (national, history)
+                                   for p in folder.glob("panel_*.parquet")])
+        changes = compare_signals(db, output / "review_signals.parquet",
+                                  output / "observations.parquet", previous)
+        cases = db.execute("""
+            SELECT origin,destination,hs6,month,gap_usd FROM read_parquet(?)
+            WHERE comparison='same_revision' ORDER BY gap_usd DESC,month,origin,destination LIMIT 10
+        """, [str(output / "review_signals.parquet")]).fetchall()
+    lines = [
+        "## Weekly trade reconciliation",
+        f"Archives {history.name} and {national.name} cover {summary['first']} through {summary['last']}.",
+        f"Checked {summary['directed_pair_products']:,} directed pair and product combinations.",
+        f"{summary['reported']:,} declarations include {summary['reported_zero']:,} reported zeros.",
+        f"{summary['reporter_absent']:,} slots lack a reporter and {summary['partner_absent']:,} lack a partner.",
+        f"EU data have {len(meta['missing']):,} reporter-product months without observations.",
+        f"Kept {grouped} historical Netherlands Antilles declarations separate.",
+        "The national revision comparison uses the pinned earlier release. Weekly changes use the previous successful audit.",
+        f"National records added {revisions['panel'].get('added', 0):,}. "
+        f"Financial records absent from the candidate {revisions['financials'].get('removed', 0):,}.",
+        "Retain the prior financial snapshot until missing observations are reviewed.",
+        "The US comparison uses archived World controls. The separate Japan step checks current e-Stat totals.",
+        "EU World totals are unverified. The VM-only CN8 panel is outside this audit.",
+        "", "### Weekly review signals", *[f"- {k} {v:,}" for k, v in sorted(changes.items())],
+        "", "### Largest comparable gaps",
+        "Check valuation, timing and partner attribution before interpreting these differences.",
+        "", "| Route | HS6 | Month | Absolute difference (USD) |", "|---|---|---|---:|",
+        *[f"| {a} → {b} | {hs} | {m} | {v:,.0f} |" for a, b, hs, m, v in cases],
+    ]
+    (output / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf8")
+    (output / "weekly.json").write_text(json.dumps(dict(changes=changes, revisions=revisions,
+        required_companies=required, missing_eu_months=meta["missing"], grouped=grouped), indent=2))
+
+
+if __name__ == "__main__":
+    prior = Path("previous/review_signals.parquet")
+    run(Path("data"), Path("baseline"), prior if prior.exists() else None)
