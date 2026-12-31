@@ -84,3 +84,19 @@ def test_early_japan_requires_label_evidence():
     assert memory_label(*args, "ダイナミック", "2017-01") == "DRAM"
     assert detail_label(*args, "Unspecified ICs", "2017-01") == "Unspecified ICs"
     assert detail_label(*args, "Unspecified ICs", "2022-01") == "DRAM"
+
+
+def test_release_inventory_detects_panel_filter_losses(tmp_path):
+    plan = {"JP": ["2026-10"]}
+    path = tmp_path / "panel_JP_2026-10.parquet"
+    row = dict(month="2026-10", reporter="JP", partner="US", revision="HS2022",
+               flow="export", hs6="854232", source_id="trade_jp_estat", usd=1.0)
+    (tmp_path / "manifest.json").write_text(json.dumps({"JP_202610":{"panel":2}}))
+    pq.write_table(pa.Table.from_pylist([row, dict(row, flow="import", usd=0.)]), path)
+    assert job.verify_pair_inventory(tmp_path, plan)["reported_zero"] == 1
+    pq.write_table(pa.Table.from_pylist([row, dict(row, partner="WW")]), path)
+    with pytest.raises(ValueError, match="declarations lost"):
+        job.verify_pair_inventory(tmp_path, plan)
+    (tmp_path / "panel_JP_2026-09.parquet").touch()
+    with pytest.raises(ValueError, match="Unexpected national panel set"):
+        job.verify_pair_inventory(tmp_path, plan)

@@ -31,6 +31,19 @@ def test_audit_pairs(tmp_path):
     assert partners["JP"]["observed_months"] == 0
     assert partners["JP"]["first_seen"] is None
     assert "DE" not in partners
+    assert partners["JP"]["exporter_absent"] == 192
+    assert partners["JP"]["export_partner_absent"] == 1
+    assert partners["US"]["import_partner_absent"] == 0
+    assert stats["declaration_slots"] == stats["directed_pair_products"] * 193 * 2
+    assert stats["reported_zero"] == 1
+    assert stats["reported"] == 4
+    assert stats["partner_absent"] == 3*(stats["economies"]-1) - 4
+    assert stats["reported"]+stats["partner_absent"]+stats["reporter_absent"] == stats["declaration_slots"]
+    queue = pq.read_table(tmp_path / "audit/review_queue.parquet").to_pylist()
+    pair = next(r for r in queue if r["origin"] == "DE" and r["destination"] == "US")
+    assert pair["symmetric_pct"] == 200 and pair["different_valuation"]
+    assert pair["gap_usd"] == 4 and pair["priority"] == 1
+    assert stats["review_counts"] == {"same_revision":1,"exporter_absent":1,"importer_absent":1}
 
 
 def test_collected_coverage_endpoints(tmp_path):
@@ -65,6 +78,11 @@ def test_collected_coverage_endpoints(tmp_path):
     assert rows[0]["exporter_usd"] == 0 and rows[1]["exporter_usd"] is None
     assert not rows[2]["exporter_active"] and rows[3]["exporter_active"]
     assert rows[-1]["comparison"] == "incompatible_revision"
+    assert rows[0]["export_status"] == "reported_zero"
+    assert rows[2]["export_status"] == "reporter_absent"
+    assert rows[3]["export_status"] == "partner_absent"
+    assert rows[0]["symmetric_pct"] == 200 and rows[0]["different_valuation"]
+    assert rows[1]["symmetric_pct"] is None and rows[-1]["symmetric_pct"] is None
     assert rows[0]["import_minus_export_usd"] == 4
     assert rows[-1]["import_minus_export_usd"] is None
     assert get("gaps"+query)["rows"] == rows
@@ -78,3 +96,35 @@ def test_collected_coverage_endpoints(tmp_path):
     assert get("matrix?offset=999999")["rows"] == []
     for path in ["pair?origin=US&destination=US","matrix?origin=ZZ","summary?hs6=core","matrix?limit=501"]:
         assert client.get("/api/coverage/"+path).status_code == 422
+
+
+def test_review_threshold_and_one_sided_activity(tmp_path):
+    from scripts.audit_pairs import inventory
+    import duckdb
+    values = [
+        ("DE","US","export",0.0,"HS2022"),
+        ("US","DE","import",0.0,"HS2022"),
+        ("JP","US","export",95.0,"HS2022"),
+        ("US","JP","import",105.0,"HS2022"),
+        ("DE","JP","export",123.0,"HS2022"),
+        ("JP","DE","import",900.0,"HS2017"),
+        ("JP","DE","export",0.0,"HS2022"),
+        ("US","DE","export",31.0,"HS2022"),
+        ("DE","US","import",10.0,None),
+    ]
+    with duckdb.connect() as db:
+        db.execute("""CREATE TABLE keyed(r VARCHAR, p VARCHAR, flow VARCHAR, usd DOUBLE,
+            revision VARCHAR, hs6 VARCHAR DEFAULT '854232', month VARCHAR DEFAULT '2022-01',
+            source_id VARCHAR DEFAULT 'fixture', valuation VARCHAR DEFAULT 'unspecified')""")
+        db.executemany("INSERT INTO keyed(r,p,flow,usd,revision) VALUES (?,?,?,?,?)",values)
+        stats = inventory(db, tmp_path, ["DE","US","JP"], ["854232"])
+    assert stats["declaration_slots"] == 12
+    assert stats["reported_zero"] == 3
+    assert stats["reporter_absent"] == 0
+    assert stats["partner_absent"] == 3
+    assert stats["review_counts"] == {
+        "incompatible_revision":1,"unknown_revision":1,"import_partner_absent":1}
+    queue = pq.read_table(tmp_path / "review_queue.parquet").to_pylist()
+    assert all(row["symmetric_pct"] is None and row["gap_usd"] is None for row in queue)
+    assert all(row["different_valuation"] is None for row in queue)
+    assert all(row["review_usd"] in (0,31,900) for row in queue)

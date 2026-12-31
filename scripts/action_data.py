@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 
 import httpx
@@ -110,6 +111,32 @@ def audit(folder, periods, jp_all_products=False):
         print(rep, len(dates), "months", total, "bilateral rows", flush=True)
 
 
+def verify_pair_inventory(folder, plan):
+    """Audit staged shards before writing any active pointer or public overlay."""
+    from memory_intel.orchestration.history_panel import HistoryPanel
+    if __package__:
+        from .audit_pairs import inventory
+    else:
+        from audit_pairs import inventory
+
+    manifest = json.loads((folder / "manifest.json").read_text())
+    expected = {folder / f"panel_{rep}_{month}.parquet" for rep, dates in plan.items() for month in dates}
+    if set(folder.glob("panel_*.parquet")) != expected:
+        raise ValueError("Unexpected national panel set")
+    declared = sum(manifest[rep+"_"+month.replace("-", "")]["panel"]
+                   for rep, dates in plan.items() for month in dates)
+    economies = json.loads((ROOT / "config/geography/iso3166.json").read_text(encoding="utf8"))
+    paths = sorted(map(str, expected))
+    with tempfile.TemporaryDirectory() as tmp, HistoryPanel().cursor(paths, "declarations") as db:
+        result = inventory(db, Path(tmp), economies, PRODUCTS + PROXIES)
+    if result["unmapped"] or result["reported"] != declared:
+        raise ValueError("National declarations lost during pair inventory")
+    print("Pair inventory", result["reported"], "declarations", result["same_revision_matches"],
+          "same-revision matches", result["review_counts"].get("same_revision", 0),
+          "above review threshold", flush=True)
+    return result
+
+
 def archive(root, folder, target, ready):
     with tarfile.open(target, "w:gz") as tar:
         for path in folder.iterdir():
@@ -176,6 +203,7 @@ def main():
                     "--reporters", rep, "--allow-live", "--release-resume", "--vintage", vintage,
                     *(["--jp-all-products"] if rep == "JP" and args.jp_all_products else []))
         audit(folder, plan, args.jp_all_products)
+        verify_pair_inventory(folder, plan)
         if args.smoke:
             return
         run("cli", "refresh-context", "--allow-live")

@@ -6,6 +6,13 @@ from contextlib import contextmanager
 from fastapi import HTTPException, Query
 
 from memory_intel.orchestration.asia import PRODUCTS, PROXIES
+from memory_intel.derived.indicators import sym_pct_diff
+
+
+def declaration_status(value, active):
+    if value is None:
+        return "partner_absent" if active else "reporter_absent"
+    return "reported_zero" if value == 0 else "reported"
 
 
 def records(result):
@@ -118,12 +125,19 @@ def register_coverage(app, root, data, panel, national, national_files, extra):
                 direct, mirror = row["exporter_usd"], row["importer_usd"]
                 row["status"] = ("reported_zero" if direct == 0 else "reported" if direct is not None
                                  else "mirror_reported" if mirror is not None else "no_loaded_record")
+                row["export_status"] = declaration_status(direct, row["exporter_active"])
+                row["import_status"] = declaration_status(mirror, row["importer_active"])
                 a, b = row["export_revision"], row["import_revision"]
                 row["comparison"] = ("unpaired" if direct is None or mirror is None else
                                      "unknown_revision" if not a or not b else
                                      "same_revision" if a == b else "incompatible_revision")
                 row["import_minus_export_usd"] = (
                     mirror - direct if row["comparison"] == "same_revision" else None)
+                pct = sym_pct_diff(direct, mirror) if row["comparison"] == "same_revision" else None
+                row["symmetric_pct"] = abs(pct) if pct is not None else None
+                ex, im = row["export_valuation"], row["import_valuation"]
+                row["different_valuation"] = (
+                    ex != im if ex and im and "unspecified" not in (ex, im) else None)
             return dict(meta, origin=origin, destination=destination, rows=rows)
 
     @app.get("/api/coverage/pair")

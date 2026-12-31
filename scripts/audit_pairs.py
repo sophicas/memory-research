@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from memory_intel.orchestration.asia import PRODUCTS, PROXIES
 from memory_intel.orchestration.history_panel import HistoryPanel
 from memory_intel.orchestration.national import active_national
+from memory_intel.orchestration.pair_audit import reconciliation
 
 
 def inventory(con, output, economies, products):
@@ -31,6 +32,9 @@ def inventory(con, output, economies, products):
     """).fetchone()
     if not n:
         raise ValueError("No declarations in the selected products")
+    calendar_months = con.execute("""
+        SELECT date_diff('month',strptime(?,'%Y-%m'),strptime(?,'%Y-%m'))+1
+    """, [start, end]).fetchone()[0]
     output.mkdir(parents=True, exist_ok=True)
     con.execute("""
         CREATE TEMP VIEW directed_evidence AS
@@ -61,34 +65,53 @@ def inventory(con, output, economies, products):
     """, [str(output / "reporter_calendar.parquet")])
     con.execute("""
         COPY (
-          WITH counts AS (
+          WITH activity AS (
+            SELECT reporter, hs6,
+                   count(DISTINCT month) FILTER(flow='export') AS active_exports,
+                   count(DISTINCT month) FILTER(flow='import') AS active_imports
+            FROM read_parquet($3) GROUP BY reporter, hs6
+          ), counts AS (
             SELECT origin, destination, hs6, min(month) AS first_seen, max(month) AS last_seen,
                    count(*) AS seen, count(exporter_usd) AS direct,
                    count(importer_usd) AS mirrors,
                    count(*) FILTER(exporter_usd IS NULL) AS mirror_only,
                    count(*) FILTER(exporter_usd=0) AS direct_zeros,
-                   count(*) FILTER(export_revision=import_revision) AS same_revision,
-                   count(*) FILTER(export_revision<>import_revision) AS incompatible
+                   count(*) FILTER(importer_usd=0) AS import_zeros,
+                   count(*) FILTER(nullif(export_revision,'')=import_revision) AS same_revision,
+                   count(*) FILTER(nullif(export_revision,'')<>nullif(import_revision,'')) AS incompatible
             FROM read_parquet($1) GROUP BY ALL
           )
           SELECT a.code AS origin, b.code AS destination, t.hs6, first_seen, last_seen,
                  coalesce(seen,0) AS observed_months, coalesce(direct,0) AS export_months,
                  coalesce(mirrors,0) AS import_months, coalesce(mirror_only,0) AS mirror_only,
                  coalesce(direct_zeros,0) AS reported_export_zeros,
+                 coalesce(import_zeros,0) AS reported_import_zeros,
+                 coalesce(e.active_exports,0)-export_months AS export_partner_absent,
+                 coalesce(i.active_imports,0)-import_months AS import_partner_absent,
+                 $4-coalesce(e.active_exports,0) AS exporter_absent,
+                 $4-coalesce(i.active_imports,0) AS importer_absent,
                  coalesce(same_revision,0) AS matched, coalesce(incompatible,0) AS incompatible
           FROM economies a CROSS JOIN economies b CROSS JOIN products t
           LEFT JOIN counts c ON a.code=c.origin AND b.code=c.destination AND t.hs6=c.hs6
+          LEFT JOIN activity e ON e.reporter=a.code AND e.hs6=t.hs6
+          LEFT JOIN activity i ON i.reporter=b.code AND i.hs6=t.hs6
           WHERE a.code<>b.code
         ) TO $2 (FORMAT PARQUET, COMPRESSION ZSTD)
-    """, [str(output / "observations.parquet"), str(output / "bilateral_coverage.parquet")])
-    count, seen, declarations, matched, mirrors = con.execute("""
+    """, [str(output / "observations.parquet"), str(output / "bilateral_coverage.parquet"),
+          str(output / "reporter_calendar.parquet"), calendar_months])
+    count, seen, declarations, matched, mirrors, partner_absent, reporter_absent = con.execute("""
         SELECT count(*), count(*) FILTER(observed_months>0), sum(export_months+import_months),
-               sum(matched), sum(mirror_only) FROM read_parquet(?)
+               sum(matched), sum(mirror_only), sum(export_partner_absent+import_partner_absent),
+                sum(exporter_absent+importer_absent) FROM read_parquet(?)
     """, [str(output / "bilateral_coverage.parquet")]).fetchone()
     size = len(set(economies))
     if count != size * (size - 1) * len(set(products)) or (not unmapped and declarations != n):
         raise ValueError("Inconsistent coverage totals")
-    return dict(first=start, last=end, economies=size, directed_pair_products=count,
+    status = reconciliation(con, output, start, end, size)
+    if (status["reported"] != declarations or status["partner_absent"] != partner_absent
+            or status["reporter_absent"] != reporter_absent):
+        raise ValueError("Declaration calendar differs from pair inventory")
+    return dict(first=start, last=end, economies=size, directed_pair_products=count, **status,
                 with_observations=seen, no_observations=count-seen, mapped_declarations=declarations,
                 same_revision_matches=matched, mirror_only_months=mirrors, unmapped=dict(unmapped))
 

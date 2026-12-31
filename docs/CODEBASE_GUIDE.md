@@ -281,3 +281,42 @@ review. They do not establish zero trade. Existing active files are untouched.
 The equivalent offline orchestration flag is `--jp-all-products` on
 `scripts/refresh_national.py` with a staged vintage. Live pulls require
 the official API authorization and the explicit live flag.
+
+### Investigating gaps after a pair audit
+
+`scripts/audit_pairs.py` checks both declarations for each directed pair,
+HS6 and calendar month between the first and last loaded observations.
+The universe uses the configured ISO2 roster throughout and includes periods
+before some entities reported separately. Treat it as an inventory of what
+the dashboard can display. Historical eligibility and official publication
+still require source evidence.
+
+Under the private audit folder, use the following files together.
+
+* `declaration_calendar.parquet` partitions every month, product and flow into
+  reported, partner absent and reporter absent. Reported zeros are a subset
+  of reported values. The three counts must sum to N × (N − 1).
+* `bilateral_coverage.parquet` counts the same categories by directed pair
+  and product. These totals are independently checked against the calendar.
+* `observations.parquet` retains each nonempty pair month. For an absent
+  side, look up the exact month, product, flow and reporting economy in
+  `reporter_calendar.parquet`. An entry means other partners were observed
+  (`partner_absent`). Otherwise the reporter has no loaded declaration for
+  that combination (`reporter_absent`). Both amounts remain unknown.
+  The coverage pair endpoint returns these statuses independently for
+  exports and imports, including when neither side reported.
+* `review_signals.parquet` includes one-sided observations, incompatible or
+  unknown revisions and same-revision dollar differences over the configured
+  symmetric percentage threshold. Compare 200 × |X − M| / (|X| + |M|).
+  Two zeros give an undefined percentage. Different valuation bases are
+  marked separately. Timing and re-export explanations require investigation.
+* `review_queue.parquet` ranks up to 25 cases per HS6 and comparison category.
+  Same-revision cases rank by absolute dollar gap. Other cases rank by the
+  larger available amount, which is an exposure measure. Never sum these
+  amounts as missing trade.
+
+National workflow builds check every staged panel against the expected
+month set and compare the number of declarations surviving normalization
+with the manifest before release. An unexpected file, unresolved geography
+or a lost declaration stops the build. Mirror investigation signals alone
+do not establish a source error. No private queue is added to release data.
