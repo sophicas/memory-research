@@ -134,13 +134,3 @@ gcloud alpha run deploy memory-intel-dashboard \
 Stored only in gitignored `.env` (`chmod 600`) and encrypted **GitHub Actions Repository Secrets** (`sophicas/memory-research`):
 
 `BEA_API_KEY`, `BLS_API_KEY`, `BOT_EXCHANGE_RATE_API_TOKEN`, `BOT_STATISTICS_API_TOKEN`, `DE_GENESIS_API_TOKEN`, `EIA_API_KEY`, `FINNHUB_API_KEY`, `FRED_API_KEY`, `GNEWS_API_KEY`, `JAPAN_ESTAT_APP_ID`, `JP_EDINET_API_KEY`, `KR_DART_API_KEY`, `MARKETAUX_API_KEY`, `MX_INEGI_API_TOKEN`, `SEC_USER_AGENT`, `UN_COMTRADE_API_KEY`, `USITC_DATAWEB_API_KEY` *(expires 2027-01-12)*, `US_CENSUS_API_KEY`, `WTO_API_KEY`.
-
----
-
-## 7. Project Guardrails
-
-- Keep `config/app.yaml` Gate 1 closed (`gate_1_approved: false`, `live_ingestion_enabled: false`) until explicit maintainer sign-off.
-- Keep `trade_cn_gacc`, `qual_x_api_v2`, and `prices_public_references` blocked.
-- Never commit `.env`, API keys, `data/`, `backups/`, or raw UN Comtrade preview artifacts.
-- Never redistribute restricted UN Comtrade data (`data/asia/`) on public GitHub or Cloud Run.
-- Work directly on the single canonical **`main`** branch (`git pull --ff-only origin main` before pushing).
