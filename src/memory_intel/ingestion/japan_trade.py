@@ -23,7 +23,9 @@ def trade_tables(year: int) -> tuple[str, str]:
 def monthly_plan(metadata, table_id, month, product):
     """Resolve request filters from a saved e-Stat getMetaInfo response."""
     year, number = map(int, month.split("-"))
-    if table_id not in trade_tables(year) or not 1 <= number <= 12 or not re.fullmatch(r"[0-9]{6}", product):
+    products = {product} if isinstance(product, str) else set(product)
+    if (table_id not in trade_tables(year) or not 1 <= number <= 12 or not products
+            or any(not re.fullmatch(r"[0-9]{6}", code) for code in products)):
         raise ValueError("Invalid e-Stat year, table, month or HS6")
     info = metadata["GET_META_INFO"]["METADATA_INF"]
     if info["TABLE_INF"]["@id"] != table_id:
@@ -45,12 +47,12 @@ def monthly_plan(metadata, table_id, month, product):
             label = unicodedata.normalize("NFKC", item["@name"]).strip()
             if key == "time" and label in (str(year), f"{year}年"):
                 matches["time"].append((key, code))
-            elif key != "time" and re.fullmatch(product + r"[0-9]{3}", code):
+            elif key != "time" and code[:6] in products and re.fullmatch(r"[0-9]{9}", code):
                 matches["product"].append((key, code))
             elif re.fullmatch(fr"0?{number}月[_ ]*金額", label):
                 matches["measure"].append((key, code))
     if (len(matches["time"]) != 1 or len(matches["measure"]) != 1
-            or not matches["product"] or len(partner) != 1):
+            or {code[:6] for _, code in matches["product"]} != products or len(partner) != 1):
         raise ValueError("Missing or ambiguous Japanese trade dimensions")
     filters = {}
     for entries in matches.values():

@@ -12,9 +12,10 @@ def metadata(path):
 
 
 def japan_month(root, adapter, get, month, hs6):
+    products = (hs6,) if isinstance(hs6, str) else tuple(hs6)
     for flow, table in zip(("export", "import"), trade_tables(int(month[:4]))):
         meta = metadata(root / "estat_metadata" / (table + ".json"))
-        plan = monthly_plan(meta, table, month, hs6)
+        plan = monthly_plan(meta, table, month, products)
         axes = meta["GET_META_INFO"]["METADATA_INF"]["CLASS_INF"]["CLASS_OBJ"]
         labels = {
             axis["@id"]: {
@@ -25,7 +26,7 @@ def japan_month(root, adapter, get, month, hs6):
         }
         filters = {k: v.split(",") for k, v in plan["dimensions"].items()}
         (country,) = labels.keys() - filters.keys()
-        (product,) = [k for k, values in filters.items() if values[0].startswith(hs6)]
+        (product,) = [k for k, values in filters.items() if len(values[0]) == 9 and values[0][:6] in products]
         position = 1
         while True:
             raw = get(*adapter.build_request(**plan, start_position=position))

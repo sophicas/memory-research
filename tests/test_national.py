@@ -85,7 +85,15 @@ def test_us_valuation_and_corridor(tmp_path, monkeypatch):
         assert all(c["source_id"] == "trade_us_census" for c in children)
 
 
-def test_estat_dimensions_and_boj(tmp_path):
+def test_japan_probes_cover_each_table_pair_once():
+    from scripts.action_data import japan_probes
+    assert japan_probes("2013-01", "2026-10") == {"JP": ["2020-12", "2025-12", "2026-10"]}
+    assert japan_probes("2021-01", "2023-02") == {"JP": ["2023-02"]}
+    with pytest.raises(ValueError, match="No e-Stat"):
+        japan_probes("2013-01", "2016-12")
+
+
+def test_estat_dimensions_and_boj(tmp_path, monkeypatch):
     def axis(key, name, code, label):
         return {"@id": key, "@name": name, "CLASS": [{"@code": code, "@name": label}]}
 
@@ -95,6 +103,12 @@ def test_estat_dimensions_and_boj(tmp_path):
         axis("cat02", "品目", "854232001", "SRAM"),
         axis("cat03", "国", "105", "中国"),
     ]
+    from memory_intel.orchestration.asia import PRODUCTS, PROXIES
+    from scripts.refresh_national import build
+    from scripts.action_data import audit
+
+    axes[2]["CLASS"].extend({"@code": hs+"001", "@name": hs} for hs in PRODUCTS[1:]+PROXIES)
+    requested = []
     folder = tmp_path / "estat_metadata"
     folder.mkdir()
     for table in trade_tables(2025):
@@ -124,13 +138,16 @@ def test_estat_dimensions_and_boj(tmp_path):
             ).encode()
         item = {"@" + a["@id"]: a["CLASS"][0]["@code"] for a in axes}
         item.update({"@unit": "千円", "$": "30"})
+        codes = params["cdCat02"].split(",")
+        requested.append(codes)
+        items = [dict(item, **{"@cat02": code}) for code in codes]
         return json.dumps(
             {
                 "GET_STATS_DATA": {
                     "RESULT": {"STATUS": 0},
                     "STATISTICAL_DATA": {
                         "TABLE_INF": {"@id": params["statsDataId"]},
-                        "DATA_INF": {"VALUE": [item]},
+                        "DATA_INF": {"VALUE": items},
                     },
                 }
             }
@@ -142,6 +159,24 @@ def test_estat_dimensions_and_boj(tmp_path):
     panel, detail, _, _ = normalize(japan_month(tmp_path, adapter, get, "2025-01", "854232"), rates)
     assert len(panel) == 2 and panel[0]["usd"] == pytest.approx(200)
     assert detail[0]["label"] == "SRAM"
+
+    monkeypatch.setenv("JAPAN_ESTAT_APP_ID", "fixture")
+    args = (tmp_path, "2025-01", "2025-01", ["JP"], get, registry)
+    vintage = "v20261231_000000"
+    folder = build(*args, vintage=vintage)
+    plan = {"JP": ["2025-01"]}
+    with pytest.raises(ValueError, match="Incomplete product coverage"):
+        audit(folder, plan, jp_all_products=True)
+    requested.clear()
+    build(*args, vintage=vintage, release_resume=True, jp_all_products=True)
+    expected = sorted(hs+"001" for hs in PRODUCTS+PROXIES)
+    assert requested == [expected, expected]
+    audit(folder, plan, jp_all_products=True)
+    requested.clear()
+    build(*args, vintage=vintage, release_resume=True, jp_all_products=True)
+    assert not requested
+    with pytest.raises(ValueError, match="Missing or ambiguous"):
+        list(japan_month(tmp_path, adapter, get, "2025-01", ("854232", "999999")))
 
 
 def test_signals_are_citations_only(monkeypatch):

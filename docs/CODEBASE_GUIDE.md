@@ -258,3 +258,26 @@ the net line and suppresses a combined net and mirror percentage. For a
 single revision, the mirror comparison uses only exporter and importer
 declarations with matching known revisions. These checks do not harmonize
 valuation bases.
+
+### Expanding Japan beyond memory ICs
+
+The default Japan request remains HS 854232 for compatibility with existing
+vintages. Select `jp_all_products=true` in the data workflow to batch the
+seven HS6 groups into the existing e-Stat commodity dimension. In smoke mode
+this checks Japan alone, using the last selected month for each distinct
+export/import table pair. For example, the following checks December 2020,
+December 2025 and October 2026.
+
+```bash
+gh workflow run data.yml --ref main -f mode=smoke -f start=2017-01 -f end=2026-10 -f jp_all_products=true
+```
+
+For an expanded release, use the same switch with `mode=release` and the
+full requested national window. An encrypted checkpoint supplied with
+`resume` retains verified US panels. Japan months without all seven codes in
+both directions are fetched again. Missing product codes in the source
+metadata or missing flows after normalization stop the expanded release for
+review. They do not establish zero trade. Existing active files are untouched.
+The equivalent offline orchestration flag is `--jp-all-products` on
+`scripts/refresh_national.py` with a staged vintage. Live pulls require
+the official API authorization and the explicit live flag.

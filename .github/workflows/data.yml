@@ -15,6 +15,10 @@ on:
         description: Last published month
         required: true
         default: '2026-10'
+      jp_all_products:
+        description: All seven Japan HS6 groups (smoke probes Japan only, once per table pair)
+        type: boolean
+        default: false
       resume:
         description: Optional previous run ID for encrypted national checkpoints
         required: false
@@ -53,6 +57,7 @@ jobs:
       - name: Pull official data and audit
         env:
           MODE: ${{ inputs.mode }}
+          JP_ALL_PRODUCTS: ${{ inputs.jp_all_products }}
           START: ${{ inputs.start }}
           END: ${{ inputs.end }}
           US_CENSUS_API_KEY: ${{ secrets.US_CENSUS_API_KEY }}
@@ -64,6 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           args=()
+          if [[ "$JP_ALL_PRODUCTS" == true ]]; then args+=(--jp-all-products); fi
           if [[ "$MODE" == smoke ]]; then args+=(--smoke); fi
           python scripts/action_data.py --start "$START" --end "$END" "${args[@]}"
       - name: Encrypt completed data or interrupted progress

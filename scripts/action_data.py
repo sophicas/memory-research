@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from memory_intel.ingestion.japan_trade import trade_tables, monthly_plan
+from memory_intel.orchestration.asia import PRODUCTS, PROXIES
 
 SOURCES = {"JP": "trade_jp_estat", "US": "trade_us_census"}
 
@@ -48,7 +49,18 @@ def validate_resume(folder, plan):
         raise ValueError("Checkpoint extends outside requested windows")
 
 
-def bootstrap(root, periods):
+def japan_probes(start, end):
+    """Probe the last selected month in each available e-Stat table pair."""
+    selected = {}
+    for month in months(end, start):
+        if month >= EARLIEST["JP"]:
+            selected[trade_tables(int(month[:4]))] = month
+    if not selected:
+        raise ValueError("No e-Stat tables in requested range")
+    return {"JP": list(selected.values())}
+
+
+def bootstrap(root, periods, jp_all_products=False):
     folder = root / "estat_metadata"
     folder.mkdir(parents=True, exist_ok=True)
     seen = set()
@@ -63,12 +75,12 @@ def bootstrap(root, periods):
             response.raise_for_status()
             info = response.json()["GET_META_INFO"]["METADATA_INF"]
             meta = {"GET_META_INFO": {"METADATA_INF": info}}
-            monthly_plan(meta, table, month, "854232")
+            monthly_plan(meta, table, month, PRODUCTS + PROXIES if jp_all_products else "854232")
             (folder / (table + ".json")).write_text(json.dumps(meta), encoding="utf8")
             seen.add(table)
 
 
-def audit(folder, periods):
+def audit(folder, periods, jp_all_products=False):
     report = json.loads((folder / "manifest.json").read_text())
     plan = periods if isinstance(periods, dict) else dict.fromkeys(SOURCES, periods)
     validate_resume(folder, plan)
@@ -89,6 +101,11 @@ def audit(folder, periods):
                     flows = rows["flow"].to_pylist()
                     if set(flows) != {"import", "export"} or flows.count("import") != stats["imports"]:
                         raise ValueError(f"Incomplete {path.name}")
+                    if rep == "JP" and jp_all_products:
+                        products = pq.read_table(path, columns=["hs6"])["hs6"].to_pylist()
+                        expected = {(f, h) for f in ("import", "export") for h in PRODUCTS + PROXIES}
+                        if set(zip(flows, products)) != expected:
+                            raise ValueError(f"Incomplete product coverage in {path.name}")
                     total += len(flows)
         print(rep, len(dates), "months", total, "bilateral rows", flush=True)
 
@@ -132,8 +149,10 @@ def main():
     parser.add_argument("--start", default="2022-01")
     parser.add_argument("--end", required=True)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--jp-all-products", action="store_true")
     args = parser.parse_args()
-    plan = windows(args.start, args.end, args.smoke)
+    plan = (japan_probes(args.start, args.end) if args.smoke and args.jp_all_products
+            else windows(args.start, args.end, args.smoke))
     if not args.smoke and (args.end < "2026-10" or args.start > "2022-01"):
         raise ValueError("Cannot shorten the published series")
     root = Path("data")
@@ -148,14 +167,15 @@ def main():
     ready = False
     try:
         if "JP" in plan:
-            bootstrap(root, plan["JP"])
+            bootstrap(root, plan["JP"], args.jp_all_products)
         for rep, dates in plan.items():
             for year in sorted({m[:4] for m in dates}, reverse=True):
                 span = [m for m in dates if m.startswith(year)]
                 print("Checking", rep, span[0], span[-1], flush=True)
                 run("refresh_national", "--start", span[0], "--end", span[-1],
-                    "--reporters", rep, "--allow-live", "--release-resume", "--vintage", vintage)
-        audit(folder, plan)
+                    "--reporters", rep, "--allow-live", "--release-resume", "--vintage", vintage,
+                    *(["--jp-all-products"] if rep == "JP" and args.jp_all_products else []))
+        audit(folder, plan, args.jp_all_products)
         if args.smoke:
             return
         run("cli", "refresh-context", "--allow-live")

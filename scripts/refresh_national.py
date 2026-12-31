@@ -70,6 +70,11 @@ def checkpoint(path, rows):
     temp.replace(path)
 
 
+def complete_japan_panel(rows):
+    expected = {(flow, hs) for flow in ("import", "export") for hs in PRODUCTS + PROXIES}
+    return {(row["flow"], row["hs6"]) for row in rows} == expected
+
+
 def build(
     root,
     start,
@@ -83,6 +88,7 @@ def build(
     max_pages=8,
     workers=3,
     release_resume=False,
+    jp_all_products=False,
 ):
     if not "2010-01" <= start <= end <= "2026-12" or not reporters:
         raise ValueError("Unsupported period or empty reporter set")
@@ -110,8 +116,11 @@ def build(
                 not stats.get(k) or (path.is_file() and pq.read_metadata(path).num_rows == stats[k])
                 for k, path in files.items() if k in required
             ):
-                print("Resume: verified files present", key, flush=True)
-                continue
+                if rep != "JP" or not jp_all_products or complete_japan_panel(
+                    pq.read_table(files["panel"], columns=["flow", "hs6"]).to_pylist()
+                ):
+                    print("Resume: verified files present", key, flush=True)
+                    continue
             pending.append((rep, month, key, files))
     if not pending:
         if not coverage:
@@ -153,7 +162,8 @@ def build(
                 progress=lambda line: print(line, flush=True),
             )
         elif rep == "JP":
-            records = japan_month(root, adapter, get, month, "854232")
+            products = PRODUCTS + PROXIES if jp_all_products else ("854232",)
+            records = japan_month(root, adapter, get, month, products)
         else:
 
             def product(hs):
@@ -162,6 +172,8 @@ def build(
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 records = [row for batch in pool.map(product, PRODUCTS + PROXIES) for row in batch]
         groups = normalize(records, rates)
+        if rep == "JP" and jp_all_products and not complete_japan_panel(groups[0]):
+            raise ValueError(f"Incomplete {key}: missing e-Stat product or direction")
         stats = {k: len(v) for k, v in zip(names, groups)}
         stats["imports"] = sum(r["flow"] == "import" for r in groups[0])
         if not stats["panel"] or any(r["reason"] == "missing_fx" for r in groups[3]):
@@ -181,6 +193,8 @@ def build(
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--jp-all-products", action="store_true",
+                        help="Request all seven Japanese HS6 groups and verify both flows")
     parser.add_argument("--release-resume", action="store_true", help="Verify only archived US/JP panel and detail files on resume")
     parser.add_argument("--start", default="2010-01")
     parser.add_argument("--end", default="2026-10")
@@ -264,6 +278,7 @@ def main():
             max_pages=args.max_pages,
             workers=args.census_workers,
             release_resume=args.release_resume,
+            jp_all_products=args.jp_all_products,
         )
         print("Staged", folder)
         if args.promote:
