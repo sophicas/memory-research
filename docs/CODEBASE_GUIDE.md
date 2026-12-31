@@ -459,3 +459,21 @@ as provisional at nine digits. The monthly manifest preserves this reviewed
 status. Update the reviewed status and rebuild the affected month when a
 new edition supersedes it. An absent flag is not a finality guarantee.
 A month reported by one economy cannot establish global completeness.
+
+### Reviewing national aggregates and excluded partners
+
+Run `gh workflow run world.yml --ref main -f month=2026-10` to investigate
+one historical month. This diagnostic never changes an active vintage.
+It sums bilateral declarations in native currency by flow and HS6. For
+US Census it also requests the HS6 total without either country dimension,
+following the [Census API guide](https://www.census.gov/foreign-trade/reference/guides/Guide_to_International_Trade_Datasets.pdf).
+Japan uses explicit World rows when present in the e-Stat response.
+
+Review the seven-day `national-review` artifact for signed differences
+as a percentage of the World total and excluded native codes and labels.
+The embedded status describes totals available in the original partner
+query. The diagnostic fails on discrepancies over 1%, positive amounts
+against zero totals, missing bilateral evidence with a known total, or
+source errors. An unavailable total is reported separately and cannot prove
+reconciliation. Excluded labels may be overlapping regions or confidential
+buckets. Verify their definitions before adding country mappings.

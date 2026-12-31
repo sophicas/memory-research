@@ -1,0 +1,39 @@
+name: Review national World totals
+on:
+  workflow_dispatch:
+    inputs:
+      month:
+        type: string
+        required: true
+        default: '2026-10'
+permissions:
+  contents: read
+concurrency:
+  group: national-world-review
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/main' && github.repository == 'sophicas/memory-research'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Compare national totals without promoting data
+        env:
+          MONTH: ${{ inputs.month }}
+          US_CENSUS_API_KEY: ${{ secrets.US_CENSUS_API_KEY }}
+          JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
+        run: python -m scripts.review_world "$MONTH"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: national-review
+          path: review-*.json
+          if-no-files-found: error
+          retention-days: 7
