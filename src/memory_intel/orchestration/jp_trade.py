@@ -12,6 +12,15 @@ def metadata(path):
 
 
 def japan_month(root, adapter, get, month, hs6):
+    yield from japan_months(root, adapter, get, [month], hs6)
+
+
+def japan_months(root, adapter, get, months, hs6):
+    """Fetch a single year of monthly measures, resolving codes independently per flow."""
+    months = tuple(months)
+    if not months or len({m[:4] for m in months}) != 1 or len(set(months)) != len(months):
+        raise ValueError("Expected distinct months from one e-Stat year")
+    month = months[0]
     products = (hs6,) if isinstance(hs6, str) else tuple(hs6)
     for flow, table in zip(("export", "import"), trade_tables(int(month[:4]))):
         meta = metadata(root / "estat_metadata" / (table + ".json"))
@@ -27,6 +36,15 @@ def japan_month(root, adapter, get, month, hs6):
         filters = {k: v.split(",") for k, v in plan["dimensions"].items()}
         (country,) = labels.keys() - filters.keys()
         (product,) = [k for k, values in filters.items() if len(values[0]) == 9 and values[0][:6] in products]
+        (measure,) = filters.keys() - {"time", product}
+        by_code = {filters[measure][0]: month}
+        for period in months[1:]:
+            other = monthly_plan(meta, table, period, products)["dimensions"]
+            if any(other[k] != plan["dimensions"][k] for k in ("time", product)) or other[measure] in by_code:
+                raise ValueError("Inconsistent Japanese monthly measures")
+            by_code[other[measure]] = period
+        filters[measure] = list(by_code)
+        plan["dimensions"][measure] = ",".join(by_code)
         position = 1
         while True:
             raw = get(*adapter.build_request(**plan, start_position=position))
@@ -41,7 +59,7 @@ def japan_month(root, adapter, get, month, hs6):
                 if scale is None:
                     raise ValueError("Unknown e-Stat currency unit")
                 yield dict(
-                    month=month,
+                    month=by_code[dims[measure]],
                     reporter="JP",
                     partner_name=labels[country][dims[country]],
                     partner_native=dims[country],

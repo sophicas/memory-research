@@ -1,10 +1,10 @@
 """Compare archived Japanese panels to e-Stat commodity files without promotion."""
 from collections import Counter, defaultdict
 from functools import partial
-import os
 import tempfile
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 
 from scripts.action_data import PRODUCTS, PROXIES, bootstrap
 from scripts.watch_publications import fetch
-from memory_intel.orchestration.jp_trade import japan_month
+from memory_intel.orchestration.jp_trade import japan_months
 from memory_intel.orchestration.national import resolve_partner
 from scripts.review_world import compare
 from memory_intel.ingestion.base import check_global_gate
@@ -22,55 +22,81 @@ from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.jp_world import FILES, parse_values
 
 
-def explain(rows, key, archived, world):
-    """Diagnose differences in yen without treating excluded declarations as bilateral."""
-    mapped = excluded = 0
-    labels = Counter()
+# Japan Customs statistical territory 326 covers multiple islands. Never allocate it
+# to any single ISO economy. https://www.customs.go.jp/toukei/sankou/dgorder/a1.htm
+GROUP_326 = ("50326", "326_蘭領アンティール")
+
+
+def partner_cells(rows):
+    cells = defaultdict(list)
+    seen = set()
     for row in rows:
-        if (row["month"], row["flow"], row["native_code"][:6]) != key:
-            continue
+        native = row["native_code"]
+        key = row["month"], row["flow"], native[:6]
+        identity = key, native, row["partner_native"]
+        if (row["reporter"] != "JP" or row["source_id"] != "trade_jp_estat"
+                or row["currency"] != "JPY" or len(native) != 9 or not native.isdigit()
+                or row["amount"] < 0 or int(row["amount"]) != row["amount"] or identity in seen):
+            raise ValueError("Duplicate or invalid e-Stat declaration")
+        seen.add(identity)
+        cells[key].append(row)
+    return cells
+
+
+def reconcile(rows, archived, world):
+    """Retain bilateral differences and require exact agreement for each archived partner."""
+    mapped = defaultdict(int)
+    labels = Counter()
+    residual = excluded = 0
+    for row in rows:
+        label = row["partner_native"], row["partner_name"]
         partner = resolve_partner(row)
-        if partner and partner != "JP":
-            mapped += row["amount"]
-        else:
-            excluded += row["amount"]
-            labels[row["partner_native"], row["partner_name"]] += 1
-    return dict(mapped_matches_archive=mapped == archived,
-                all_rows_match_world=mapped + excluded == world,
-                excluded=[dict(code=k[0], label=k[1], rows=n) for k, n in sorted(labels.items())])
+        amount = int(row["amount"])
+        if label == GROUP_326:
+            if partner:
+                raise ValueError("Grouped territory overlaps an ISO partner")
+            residual += amount
+        elif partner and partner != "JP":
+            mapped[partner] += amount
+            continue
+        excluded += amount
+        labels[label] += 1
+    bilateral = sum(archived.values()) if archived else None
+    raw_status, raw_pct = compare(bilateral, world)
+    status, pct = compare(bilateral + residual if archived else None, world)
+    changed = sum(mapped.get(p) != archived.get(p) for p in mapped.keys() | archived.keys())
+    if changed:
+        status = "partner_mismatch"
+    return dict(status=status, difference_pct=pct, bilateral_status=raw_status,
+                bilateral_difference_pct=raw_pct, exact=bool(archived) and bilateral + residual == world,
+                partners_checked=len(archived), partner_mismatches=changed,
+                all_rows_match_world=bool(rows) and sum(mapped.values()) + excluded == world,
+                excluded=[dict(code=k[0], label=k[1], rows=n, eligible=k == GROUP_326)
+                          for k, n in sorted(labels.items())])
 
 
-def diagnose(client, registry, failures):
-    if not failures or not os.getenv("JAPAN_ESTAT_APP_ID"):
-        return
+def fetch_cells(registry, client, months, products):
     adapter = registry.create_adapter("trade_jp_estat")
     try:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            months = sorted({key[0] for key in failures})
             bootstrap(root, months, True)
-            for month in months:
-                rows = list(japan_month(root, adapter, partial(fetch, client), month, PRODUCTS + PROXIES))
-                for key, (comparison, archived, world) in failures.items():
-                    if key[0] == month:
-                        info = explain(rows, key, archived, world)
-                        if os.environ["JAPAN_ESTAT_APP_ID"] in json.dumps(info, ensure_ascii=False):
-                            raise ValueError("Unsafe diagnostics")
-                        comparison["diagnosis"] = info
+            return partner_cells(japan_months(root, adapter, partial(fetch, client), months, products))
     except Exception as exc:
-        # Never log a request URL or let an optional diagnostic mask a failed comparison.
-        print("Partner diagnostics unavailable", type(exc).__name__)
+        # Suppress request URLs containing the e-Stat app ID.
+        raise RuntimeError("Partner verification failed: " + type(exc).__name__) from None
 
 
 def review(folder, year, client, registry):
-    failures = {}
     export, imports, last = FILES[year]
     report = {"year": year, "files": [], "comparisons": []}
-    observed = defaultdict(int)
+    observed = defaultdict(dict)
+    products = PRODUCTS + PROXIES
+    cells = fetch_cells(registry, client, [f"{year}-{i:02}" for i in range(1, last + 1)], products)
     for i in range(1, last + 1):
         month = f"{year}-{i:02}"
         rows = pq.read_table(folder / f"panel_JP_{month}.parquet",
-                             columns=["reporter", "source_id", "month", "flow", "hs6",
+                             columns=["partner", "reporter", "source_id", "month", "flow", "hs6",
                                       "valuation", "native_currency", "native_value"])
         for row in rows.to_pylist():
             direction = row["flow"]
@@ -79,7 +105,10 @@ def review(folder, year, client, registry):
                     or row["valuation"] != {"import": "CIF", "export": "FOB"}[direction]
                     or row["native_value"] < 0 or int(row["native_value"]) != row["native_value"]):
                 raise ValueError("Incompatible national panel")
-            observed[month, direction, row["hs6"]] += int(row["native_value"])
+            partners = observed[month, direction, row["hs6"]]
+            if row["hs6"] not in products or row["partner"] in partners:
+                raise ValueError("Unexpected product or duplicate archived partner")
+            partners[row["partner"]] = int(row["native_value"])
     for flow, file_id in [("export", export), ("import", imports)]:
         time.sleep(1)
         response = client.get("https://www.e-stat.go.jp/en/stat-search/file-download",
@@ -87,7 +116,6 @@ def review(folder, year, client, registry):
         response.raise_for_status()
         raw = response.content
         print(year, flow, file_id, response.status_code, len(raw), flush=True)
-        products = PRODUCTS + PROXIES
         try:
             values = parse_values(raw, year, flow, products, last)
         except ValueError:
@@ -101,12 +129,8 @@ def review(folder, year, client, registry):
             month = f"{year}-{i:02}"
             for hs in products:
                 key = month, flow, hs
-                status, pct = compare(observed.get(key), values.get(key))
-                report["comparisons"].append(dict(month=month, flow=flow, product=hs,
-                    status=status, difference_pct=pct, exact=key in values and observed.get(key) == values[key]))
-                if status == "outside_tolerance":
-                    failures[key] = report["comparisons"][-1], observed[key], values[key]
-    diagnose(client, registry, failures)
+                result = reconcile(cells.get(key, []), observed.get(key, {}), values.get(key))
+                report["comparisons"].append(dict(month=month, flow=flow, product=hs, **result))
     return report
 
 
@@ -120,7 +144,10 @@ def main():
     with httpx.Client(timeout=90) as client:
         for year in sorted(FILES, reverse=True) if sys.argv[1] == "all" else [int(sys.argv[1])]:
             report = review(folder, year, client, registry)
-            Path(f"comparison-{year}.json").write_text(json.dumps(report, indent=2))
+            encoded = json.dumps(report, indent=2, ensure_ascii=False)
+            if os.environ["JAPAN_ESTAT_APP_ID"] in encoded:
+                raise ValueError("Unsafe diagnostics")
+            Path(f"comparison-{year}.json").write_text(encoded, encoding="utf8")
             counts = Counter(r["status"] for r in report["comparisons"])
             print(year, dict(counts), "exact", sum(r["exact"] for r in report["comparisons"]))
             failed |= bool(set(counts) - {"within_tolerance", "both_zero"})
