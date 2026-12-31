@@ -13,6 +13,7 @@ import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from memory_intel.ingestion.base import check_global_gate
 from memory_intel.ingestion.raw_writer import RawArtifactWriter
 from memory_intel.ingestion.registry import build_default_registry
 
@@ -72,10 +73,13 @@ def parse_panel(cells, fx):
                    supplementary=fields.get("SUPPLEMENTARY_QUANTITY"))
 
 
-def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, resume=None, start_year=None):
+def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, resume=None, start_year=None,
+                  include_proxies=False):
     """Download a bounded monthly panel. CN8 is separate and never added to HS6."""
     if not allow_live:
         raise ValueError("Explicit --allow-live required for the Comext and ECB panel")
+    if detail and include_proxies:
+        raise ValueError("Proxy HS6 products cannot be mixed with CN8 detail")
     stamp = datetime.now(UTC)
     if not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])",end) or not (("2022-01" if detail else "2010-01") <= end < stamp.strftime("%Y-%m")):
         raise ValueError("Invalid end month for this history series")
@@ -88,10 +92,14 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
     if (output/"manifest.json").exists():
         raise ValueError("Cannot overwrite a finished vintage")
     registry = build_default_registry()
+    check_global_gate(registry.app_config)
     adapter = registry.create_adapter(COMEXT)
     if adapter.config.is_blocked or registry.get_source_config("fx_ecb").is_blocked:
         raise ValueError("Blocked panel source")
-    products = SUBCODES if detail else PRODUCTS
+    batches = [("panel_", SUBCODES, 1)] if detail else [("panel_", PRODUCTS, 4)]
+    if include_proxies:
+        from memory_intel.orchestration.asia import PROXIES
+        batches.append(("panel_proxy_", list(PROXIES), 3))
     start = 2022 if detail else (registry.app_config["history"]["target_start_year"]
                                 if start_year is None else start_year)
     if not 2010 <= start <= int(end[:4]):
@@ -99,7 +107,7 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
     months = [f"{y}-{m:02d}" for y in range(start,int(end[:4])+1)
               for m in range(1,13) if f"{y}-{m:02d}" <= end]
     manifest = dict(vintage=vintage, data_label="REAL_PARTIAL", is_synthetic=False, sources=[], rows=0,
-                    reporters=REPORTERS, products=products, start=months[0], end=end, files={}, missing=[])
+                    reporters=REPORTERS, products=[hs for _, codes, _ in batches for hs in codes], start=months[0], end=end, files={}, missing=[])
     print("vintage",vintage,flush=True)
     with httpx.Client(timeout=70, headers={"Connection": "close"}, http2=False, trust_env=False) as client:
         def fetch(source, key, url, params, ext="json"):
@@ -135,16 +143,20 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
             return content
 
         raw = fetch("fx_ecb","eurusd",ECB,dict(startPeriod=months[0],endPeriod=end,format="csvdata"),"csv")
-        fx = {r["TIME_PERIOD"]:float(r["OBS_VALUE"]) for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))}
+        fx = {}
+        for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))):
+            if r["TIME_PERIOD"] in fx:
+                raise ValueError("Duplicate monthly ECB rate")
+            fx[r["TIME_PERIOD"]] = float(r["OBS_VALUE"])
         if set(months)-set(fx):
             raise ValueError("Missing monthly ECB rate")
         indicators = ["VALUE_IN_EUROS","QUANTITY_IN_100KG"]
         if detail:
             indicators.append("SUPPLEMENTARY_QUANTITY")
-        size = 1 if detail else 4
-        for offset in range(0,len(months),size):
-            window = months[offset:offset+size]
-            key = "panel_" + window[0]
+        windows = ((prefix, codes, months[offset:offset+size])
+                   for prefix, codes, size in batches for offset in range(0, len(months), size))
+        for prefix, products, window in windows:
+            key = prefix + window[0]
             raw = fetch(COMEXT, key, adapter.base_url, dict(product=products, reporter=REPORTERS, freq="M",
                 time=window, indicators=indicators, lang="en"))
             body = json.loads(raw)
@@ -155,6 +167,8 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
             found = {(x["month"],x["reporter"],x["hs6"]) for x in rows}
             if found-expected or {x[0] for x in found} != set(window) or {x[1] for x in found} != set(REPORTERS):
                 raise ValueError(f"Invalid coverage for {window}")
+            if include_proxies and {(m, h) for m, _, h in found} != {(m, h) for m in window for h in products}:
+                raise ValueError(f"Entire Comext product month missing for {key}")
             manifest["missing"].extend(sorted(expected-found))
             out = output/f"{key}.parquet"
             table = pa.Table.from_pylist(rows)

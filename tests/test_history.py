@@ -224,3 +224,49 @@ def test_australia_primary_code_wins_over_territorial_aliases(tmp_path: Path) ->
             for code in codes
         ]}), encoding="utf-8")
         assert _load_geojson_iso2_to_adm0(path)["AU"]["iso3"] == "AUS"
+
+
+@pytest.mark.parametrize("failure", [None, "missing_product", "duplicate_fx"])
+def test_comext_proxy_batches_are_separate_and_atomic(tmp_path, monkeypatch, failure):
+    import httpx
+    from memory_intel.orchestration import history
+    from memory_intel.orchestration.asia import PROXIES
+
+    registry = history.build_default_registry()
+    adapter = registry.create_adapter(history.COMEXT)
+    monkeypatch.setattr(type(adapter), "parse", lambda self, raw: json.loads(raw)["cells"])
+    monkeypatch.setattr(history.time, "sleep", lambda delay: None)
+    monkeypatch.setattr(history, "REPORTERS", ["FR"])
+    requests = []
+
+    def get(client, url, params):
+        if url == history.ECB:
+            csv = "TIME_PERIOD,OBS_VALUE\n" + "".join(f"2025-0{i},1.2\n" for i in range(1, 5))
+            return httpx.Response(200, text=csv + ("2025-01,1.3\n" if failure == "duplicate_fx" else ""))
+        products = params["product"]
+        requests.append((len(params["time"]), len(products)))
+        cells = [_cell(m, "FR", "JP", hs, "2", "VALUE_IN_EUROS", 10)
+                 for m in params["time"] for hs in products
+                 if not (failure == "missing_product" and hs == "848620" and m == "2025-04")]
+        return httpx.Response(200, json={"dimension": {"product": {"category": {}}}, "cells": cells})
+
+    monkeypatch.setattr(history.httpx.Client, "get", get)
+    directory = tmp_path / "history"
+    directory.mkdir()
+    pointer = directory / "active.txt"
+    pointer.write_text("previous")
+    args = dict(allow_live=True, start_year=2025, end="2025-04", include_proxies=True)
+    if failure:
+        with pytest.raises(ValueError, match="product month|Duplicate monthly"):
+            history.build_history(tmp_path, **args)
+        assert pointer.read_text() == "previous"
+        return
+    folder = directory / history.build_history(tmp_path, **args)
+    assert pointer.read_text() == folder.name
+    assert requests == [(4, 3), (3, 4), (1, 4)]
+    manifest = json.loads((folder / "manifest.json").read_text())
+    assert manifest["rows"] == 28 and not manifest["missing"]
+    for name in manifest["files"]:
+        table = pq.read_table(folder / name)
+        assert set(table["hs6"].to_pylist()) == set(PROXIES if "proxy" in name else history.PRODUCTS)
+        assert set(table["usd"].to_pylist()) == {12.0}

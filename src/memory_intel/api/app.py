@@ -1179,7 +1179,11 @@ def create_app(
                 result.extend(dict(month=m,flow=f,source=s,label=detail_label(s,f,code,CN8_LABELS.get(k,k),m),usd=v)
                               for m,f,s,k,code,v in rows if v is not None)
             proxies = []
-            files = national_files + subscription_files
+            history = resolved_data / "history" / "active.txt"
+            version = history.read_text(encoding="ascii").strip() if history.is_file() else ""
+            equipment = (sorted(map(str, (history.parent / version).glob("panel_proxy_????-??.parquet")))
+                         if re.fullmatch(r"v[0-9]{8}_[0-9]{6}", version) else [])
+            files = national_files + subscription_files + equipment
             if files:
                 # Keep each reporter and source separate. Never total overlapping proxies.
                 proxies = [dict(reporter=r, source=s, code=c, month=m, usd=u)
@@ -1190,6 +1194,7 @@ def create_app(
                     GROUP BY ALL ORDER BY month
                 """, [files]).fetchall()]
         return {"rows": result, "proxies": proxies, "provisional_jp_imports": jp_provisional,
+                "proxy_history_vintage": version if equipment else None,
                 "cn8_vintage": vintage if any(r["source"]=="trade_eurostat_comext" for r in result) else None,
                 "national_vintage": national.name if national else None}
 

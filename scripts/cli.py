@@ -487,13 +487,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     history.add_argument("--start-year", type=int)
     history.add_argument("--end", default="2026-10")
-    history.add_argument("--cn8", action="store_true")
+    mode = history.add_mutually_exclusive_group()
+    mode.add_argument("--cn8", action="store_true")
+    mode.add_argument("--include-proxies", action="store_true",
+                      help="Also collect four separate equipment and computing series")
     history.add_argument("--resume", help="Continue an interrupted, verified vintage")
 
     def run_history(args):
         from memory_intel.orchestration.history import build_history
         print(build_history(REPO_ROOT / "data", allow_live=args.allow_live, end=args.end,
-                            detail=args.cn8, resume=args.resume, start_year=args.start_year))
+                            detail=args.cn8, resume=args.resume, start_year=args.start_year,
+                            include_proxies=args.include_proxies))
         return 0
 
     history.set_defaults(func=run_history)

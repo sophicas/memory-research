@@ -1,0 +1,68 @@
+name: Prepare EU history candidate
+on:
+  workflow_dispatch:
+    inputs:
+      start_year:
+        type: string
+        default: '2010'
+        required: true
+      end:
+        type: string
+        default: '2026-10'
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: comext-history
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main' && github.repository == 'sophicas/memory-research'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Pull Comext and ECB into isolated candidate
+        env:
+          START: ${{ inputs.start_year }}
+          END: ${{ inputs.end }}
+        run: |
+          set -euo pipefail
+          test ! -e data/history
+          python scripts/cli.py refresh-history --allow-live --include-proxies --start-year "$START" --end "$END"
+      - name: Verify all directed pairs and product coverage
+        run: |
+          set -euo pipefail
+          python -m scripts.audit_pairs
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          folder = Path('data/history')
+          version = (folder / 'active.txt').read_text().strip()
+          meta = json.loads((folder / version / 'manifest.json').read_text())
+          audit = json.loads(Path('data/audit/coverage.json').read_text())
+          print('Missing reporter-product months', len(meta['missing']))
+          assert audit['reported'] == audit['mapped_declarations'] == meta['rows']
+          assert audit['first'] == meta['start'] and audit['last'] == meta['end']
+          assert audit['reported'] + audit['partner_absent'] + audit['reporter_absent'] == audit['declaration_slots']
+          PY
+      - name: Encrypt verified history only
+        env:
+          KEY: ${{ secrets.MEMORY_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          test "${#KEY}" -eq 64
+          tar -C data -czf - history | gpg --batch --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 --symmetric --output history.tar.gz.gpg 3<<< "$KEY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comext-history
+          path: history.tar.gz.gpg
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

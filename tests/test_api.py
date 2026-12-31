@@ -540,3 +540,26 @@ def test_context_exposes_qualitative_sources_without_numeric_merge(api_client):
     assert {row['source_id'] for row in sources} == {'qual_sia', 'qual_wsts'}
     assert all(row['tag'] == 'INTERPRETATION' for row in sources)
     assert all(row['access'] == 'manual citation only' for row in sources)
+
+
+def test_eu_equipment_separate_from_memory_and_imports(api_client, tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    folder = tmp_path / "data/history/v20261201_123456"
+    folder.mkdir(parents=True)
+    (folder.parent / "active.txt").write_text(folder.name)
+    base = dict(reporter="FR", month="2025-01", source_id="trade_eurostat_comext",
+                flow="export", hs6="848620", usd=5., partner="JP", revision="HS2022", euros=4., kg=1.)
+    pq.write_table(pa.Table.from_pylist([base, dict(base, partner="KR", usd=2.),
+                                        dict(base, flow="import", usd=100.)]),
+                   folder / "panel_proxy_2025-01.parquet")
+    pq.write_table(pa.Table.from_pylist([dict(base, hs6="854232", usd=10.)]),
+                   folder / "panel_2025-01.parquet")
+    mix = api_client.get("/api/industry/mix").json()
+    assert mix["proxy_history_vintage"] == folder.name
+    assert mix["proxies"] == [dict(reporter="FR", month="2025-01", source="trade_eurostat_comext",
+                                   code="848620", usd=7.)]
+    for code, expected in [("core", 10.), ("848620", 5.)]:
+        result = api_client.get("/api/overview/history?corridor=FRA-JPN&hs6=" + code).json()
+        assert sum(r["exporter_usd"] or 0 for r in result["rows"]) == expected
