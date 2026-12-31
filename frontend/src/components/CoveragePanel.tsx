@@ -78,7 +78,7 @@ function Inventory({summary:s}:{summary:Summary}){
   const [origin,setOrigin]=useState("");
   const [destination,setDestination]=useState("");
   const [offset,setOffset]=useState(0);
-  const [selected,setSelected]=useState<Route|null>(null);
+  const [selected,setSelected]=useState<Pick<Route,"origin"|"destination">|null>(null);
   const [limit,setLimit]=useState(25);
   const [retry,setRetry]=useState(0);
   const names=new Intl.DisplayNames([chinese?"zh-CN":"en"],{type:"region"});
@@ -133,6 +133,13 @@ function Inventory({summary:s}:{summary:Summary}){
       </tr></thead><tbody>{spans.map((r,i)=><tr key={i}><td>{economy(r.reporter)}</td><td>{r.flow==="export"?t("Export","出口"):t("Import","进口")}</td>
         <td>{r.source_id}</td><td>{r.revision??"—"}</td><td>{range(r)}</td><td>{r.observed_months}</td><td>{r.partners}</td></tr>)}</tbody></table></div>}
     </details>
+    {Boolean(origin)!==Boolean(destination) ?
+      <ReporterGaps key={origin+"-"+destination} reporter={origin||destination} exporting={!!origin}
+        summary={s} restricted={restricted} name={name}
+        inspect={partner=>setSelected({origin:origin||partner,destination:destination||partner})}/> :
+      !origin && <p className="text-xs text-slate-600">{t(
+        "Choose just an origin or destination to check missing months against partner reports.",
+        "仅选始发地或目的地，即可用伙伴方申报核对缺失月份。")}</p>}
     {selected && (months.data ? <PairMonths key={selected.origin+selected.destination} rows={months.data.rows} route={selected}
       restricted={restricted} summary={s} close={()=>setSelected(null)}/> : <p role="status">{t("Loading months…","正在载入月份…")}</p>)}
     <div className="flex items-center flex-wrap justify-between gap-2 text-xs">
@@ -147,7 +154,7 @@ function Inventory({summary:s}:{summary:Summary}){
       <div className="max-h-[480px] overflow-auto rounded-sm border border-slate-200 bg-white">
         <table className={table}><thead className="sticky top-0"><tr>
           {[t("Origin → Destination","始发地 → 目的地"),t("First – last","起止月份"),t("Direct","直接申报"),t("Mirror","镜像申报"),t("Observed","有记录"),t("Missing","缺失")].map(x=><th key={x}>{x}</th>)}
-        </tr></thead><tbody>{page.rows.map(r=><tr key={r.origin+r.destination} className={selected===r?"bg-teal-50":"hover:bg-slate-50"}>
+        </tr></thead><tbody>{page.rows.map(r=><tr key={r.origin+r.destination} className={selected?.origin===r.origin&&selected.destination===r.destination?"bg-teal-50":"hover:bg-slate-50"}>
           <td><button className="inline-flex items-center gap-2 text-teal-900 hover:underline" onClick={()=>setSelected(r)}>
             {economy(r.origin)}<ArrowRight size={14} aria-hidden="true"/>{economy(r.destination)}</button></td>
           <td>{range(r)}</td><td className="text-emerald-800">{r.exports}</td><td className="text-blue-800">{r.imports}</td>
@@ -196,7 +203,7 @@ function EconomySearch({label,value,codes,name,onChange}:{
 }
 
 function PairMonths({route,rows,summary,restricted,close}:{
-  route:Route;rows:Month[];summary:Summary;restricted:boolean;close:()=>void;
+  route:Pick<Route,"origin"|"destination">;rows:Month[];summary:Summary;restricted:boolean;close:()=>void;
 }){
   const {chinese}=useI18n();
   const t=(en:string,zh:string)=>chinese?zh:en;
@@ -245,4 +252,63 @@ function PairMonths({route,rows,summary,restricted,close}:{
       {onlyIssues && !issues.length && <p className="p-2">{t("No months flagged.","无待核查月份。")}</p>}
     </div>
   </section>;
+}
+
+type GapMonth = {month:string; partners:{
+  reporter:string; usd:number; source_id:string; revision:string|null; valuation:string|null;
+}[]};
+
+function ReporterGaps({reporter,exporting,summary,restricted,name,inspect}:{
+  reporter:string; exporting:boolean; summary:Summary; restricted:boolean;
+  name:(code:string)=>string; inspect:(partner:string)=>void;
+}){
+  const {chinese}=useI18n();
+  const t=(en:string,zh:string)=>chinese?zh:en;
+  const [open,setOpen]=useState(false);
+  const [period,setPeriod]=useState("");
+  const [retry,setRetry]=useState(0);
+  const flow=exporting?"export":"import";
+  const {data,error}=useReport<Page<GapMonth>>(open?
+    "reporter-gaps?hs6="+summary.hs6+"&reporter="+reporter+"&flow="+flow+"&retry="+retry:"");
+  const valid=data && data.history_vintage===summary.history_vintage &&
+    data.national_vintage===summary.national_vintage && data.hs6===summary.hs6;
+  const rows=valid ? data.rows : [];
+  const positive=rows.filter(r=>r.partners.some(p=>p.usd>0));
+  const current=rows.find(r=>r.month===period) ?? positive[0] ?? rows[0];
+  const fmt=new Intl.NumberFormat(chinese?"zh-CN":"en-US",{style:"currency",currency:"USD"});
+  return <details className="rounded-sm border border-slate-200 bg-white p-3 text-xs"
+    onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary className="cursor-pointer font-semibold">{name(reporter)} · {exporting?
+      t("Missing export months and partner imports","出口缺失月份与伙伴方进口申报"):
+      t("Missing import months and partner exports","进口缺失月份与伙伴方出口申报")}</summary>
+    {open && (error ? <button className="mt-2 underline" onClick={()=>setRetry(n=>n+1)}>{t("Retry","重试")}</button> :
+      !data ? <p role="status">{t("Loading months…","正在载入月份…")}</p> :
+      !valid ? <p role="alert">{t("Data changed. Reload to compare one vintage.","数据版本已更改，请刷新后比较同一版本。")}</p> :
+      !current ? <p className="mt-3">{t("A declaration is present in every loaded month.","已载入的每个月均有申报。")}</p> :
+      <div className="mt-3 space-y-3">
+        <p className="text-slate-700">{t(
+          `Across the loaded calendar, ${rows.length} months lack a declaration from ${reporter}. Partners reported positive trade in ${positive.length} of them. Missing records do not establish zero trade.`,
+          `已载入时段中，${reporter} 有 ${rows.length} 个月缺少申报，其中 ${positive.length} 个月有伙伴方申报正值。无记录不代表贸易额为零。`)}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <label>{t("Missing month","缺失月份")} <select className={control} value={current.month}
+            onChange={e=>setPeriod(e.target.value)}>
+            {rows.map(r=><option key={r.month} value={r.month}>{r.month} · {r.partners.length} {t("reports","条申报")}</option>)}
+          </select></label>
+          {!restricted && !data.restricted && <button className="text-teal-800 underline"
+            onClick={()=>save("gaps-"+reporter+"-"+flow+"-"+summary.hs6,data)}>
+            {t("Download gaps · JSON","下载缺失月份 · JSON")}</button>}
+        </div>
+        {!current.partners.length ? <p>{t("No partner report in the loaded sources.","已载入来源中无伙伴方申报。")}</p> :
+          <div className="max-h-64 overflow-auto"><table className={table}>
+            <thead><tr>{[t("Partner","伙伴方"),exporting?t("Imports from","进口自"):t("Exports to","出口至"),
+              "USD",t("Source","来源"),t("Valuation","估值口径"),t("HS revision","HS 版本")].map(h=><th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{current.partners.map(p=><tr key={p.reporter}>
+              <td><button className="text-teal-800 underline" onClick={()=>inspect(p.reporter)}>
+                {name(p.reporter)} · {p.reporter}</button></td><td>{reporter}</td>
+              <td>{fmt.format(p.usd)}{p.usd===0 && t(" (reported zero)","（申报零值）")}</td>
+              <td>{p.source_id}</td><td>{p.valuation==="unspecified"?t("Unspecified","未注明"):p.valuation||"—"}</td>
+              <td>{p.revision||"—"}</td></tr>)}</tbody>
+          </table></div>}
+      </div>)}
+  </details>;
 }

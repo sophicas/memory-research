@@ -86,6 +86,33 @@ def register_coverage(app, root, data, panel, national, national_files, extra):
                 FROM product GROUP BY ALL ORDER BY reporter, source_id, flow, first_seen, revision"""))
             return dict(meta, rows=rows)
 
+    @app.get("/api/coverage/reporter-gaps")
+    def reporter_gaps(reporter: str, flow: str, hs6: str = "854232"):
+        with inventory(hs6) as (db, codes, meta):
+            if reporter not in codes or flow not in ("export", "import"):
+                raise HTTPException(422, "Invalid reporter or flow")
+            opposite = "import" if flow == "export" else "export"
+            rows = records(db.execute("""
+                WITH bounds AS (
+                    SELECT strptime(min(month),'%Y-%m') AS lo, strptime(max(month),'%Y-%m') AS hi
+                    FROM keyed
+                ), calendar AS (
+                    SELECT strftime(dt,'%Y-%m') AS month FROM bounds,
+                        generate_series(lo,hi,INTERVAL 1 MONTH) AS dates(dt)
+                ), direct AS (
+                    SELECT DISTINCT month FROM product WHERE r=? AND flow=?
+                ), mirrors AS (
+                    SELECT month, list(struct_pack(reporter:=r, usd:=usd, source_id:=source_id,
+                        revision:=revision, valuation:=valuation) ORDER BY usd DESC,r) AS partners
+                    FROM product WHERE p=? AND flow=? AND list_contains(?,r) AND r<>?
+                    GROUP BY month
+                )
+                SELECT month, coalesce(partners, []) AS partners
+                FROM calendar ANTI JOIN direct USING(month) LEFT JOIN mirrors USING(month)
+                ORDER BY month DESC
+            """, [reporter, flow, reporter, opposite, codes, reporter]))
+            return dict(meta, reporter=reporter, flow=flow, partner_flow=opposite, rows=rows, total=len(rows))
+
     @app.get("/api/coverage/matrix")
     def matrix(hs6: str = "854232", origin: str = "", destination: str = "",
                limit: int = Query(50, ge=1, le=500),

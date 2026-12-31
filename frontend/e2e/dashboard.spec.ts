@@ -405,6 +405,11 @@ for (const zh of [false,true]) {
         summary:{...span,review_threshold_pct:10,codes:["JP","US","DE"],reporters:2,observed_pairs:1,possible_pairs:6,
           calendar:{start_month:"2026-08",end_month:"2026-10",months:3}},
         matrix:{rows:[route],total:1},
+        "reporter-gaps":{total:2,rows:[
+          {month:"2026-09",partners:[
+            {reporter:"US",usd:12,source_id:"trade_us_census",revision:"HS2022",valuation:"CUSTOMS"},
+            {reporter:"DE",usd:0,source_id:"trade_eurostat_comext",revision:"HS2022",valuation:"CIF"}]},
+          {month:"2026-08",partners:[]}]},
         countries:{rows:[{...span,reporter:"JP",flow:"export",source_id:"trade_jp_estat",revision:"HS2022",partners:2}]},
         pair:{rows:[
           {month:"2026-08",exporter_usd:null,importer_usd:null,comparison:"unpaired",symmetric_pct:null},
@@ -422,6 +427,22 @@ for (const zh of [false,true]) {
     await expect(origin).toHaveValue(/JP/);
     await page.getByText(zh?/按来源与 HS 版本/:/Reporter history by source/).click();
     await expect(page.getByText("trade_jp_estat")).toBeVisible();
+    await page.getByText(zh?/出口缺失月份与伙伴方/:/Missing export months/).click();
+    const gapMonth=page.getByRole("combobox",{name:zh?"缺失月份":"Missing month",exact:true});
+    await expect(gapMonth).toHaveValue("2026-09");
+    await expect(page.getByText(zh?/申报零值/:/reported zero/)).toBeVisible();
+    await expect(page.getByRole("button",{name:zh?/下载缺失月份/:/Download gaps/})).toHaveCount(zh?0:1);
+    await gapMonth.selectOption("2026-08");
+    await expect(page.getByText(zh?/已载入来源中无伙伴方/:/No partner report/)).toBeVisible();
+    await gapMonth.selectOption("2026-09");
+    if(!zh){
+      const pending=page.waitForEvent("download");
+      await page.getByRole("button",{name:/Download gaps/}).click();
+      expect((await pending).suggestedFilename()).toBe("gaps-JP-export-854232.json");
+    }
+    await page.getByRole("button",{name:/· US$/}).click();
+    await expect(page.getByText("200.0%")).toBeVisible();
+    await page.getByRole("button",{name:zh?"关闭明细":"Close detail"}).click();
     await page.getByRole("button",{name:/JP.*US/}).click();
     await expect(page.getByText("200.0%")).toBeVisible();
     await expect(page.getByText(zh?"仅有其他伙伴记录":"Other partners only")).toBeVisible();

@@ -185,3 +185,33 @@ def test_review_context_matches_legacy_cn8_aliases(tmp_path):
     current, = [s for s in slots if s["usd"] is not None]
     assert (current["reporter"], current["partner"]) == ("GR", "GB")
     assert current["leading_code"] == "85423231" and current["leading_share_pct"] == 80
+
+
+def test_reporter_gaps_keep_partner_evidence_separate(tmp_path):
+    from fastapi.testclient import TestClient
+    from memory_intel.api.app import create_app
+
+    folder = tmp_path / "history/v20261231_010203"
+    folder.mkdir(parents=True)
+    (folder.parent / "active.txt").write_text(folder.name)
+    row = dict(month="2026-01", reporter="CY", partner="DE", flow="export", revision="HS2022",
+               hs6="854232", usd=0., euros=0., kg=None)
+    partner = dict(row, reporter="DE", partner="CY", flow="import", month="2026-03", usd=20.)
+    pq.write_table(pa.Table.from_pylist([
+        row, partner, dict(partner, reporter="FR", usd=0.), dict(partner, reporter="NL", flow="export"),
+        dict(row, month="2026-03", hs6="848620"), dict(partner, month="2026-01"),
+    ]), folder / "panel_test.parquet")
+    client = TestClient(create_app(data_dir=tmp_path))
+    path = "/api/coverage/reporter-gaps?reporter=CY&flow="
+    response = client.get(path + "export").json()
+    assert response["partner_flow"] == "import" and response["total"] == 2
+    march, feb = response["rows"]
+    assert feb == {"month": "2026-02", "partners": []}
+    assert march["month"] == "2026-03"
+    assert [(p["reporter"], p["usd"]) for p in march["partners"]] == [("DE", 20), ("FR", 0)]
+    assert march["partners"][0]["source_id"] == "trade_eurostat_comext"
+    reverse = client.get(path + "import").json()
+    assert reverse["total"] == 3 and reverse["rows"][0]["partners"][0]["reporter"] == "NL"
+    assert client.get(path + "export&hs6=848620").json()["rows"][0]["month"] == "2026-02"
+    for query in ("export&hs6=bad", "both", "export&reporter=ZZ"):
+        assert client.get(path + query).status_code == 422
