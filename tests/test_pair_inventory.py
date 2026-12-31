@@ -135,3 +135,53 @@ def test_review_threshold_and_one_sided_activity(tmp_path):
     assert all(row["symmetric_pct"] is None and row["gap_usd"] is None for row in queue)
     assert all(row["different_valuation"] is None for row in queue)
     assert all(row["review_usd"] in (0,31,900) for row in queue)
+
+
+def test_review_context_preserves_gaps_and_code_scope(tmp_path):
+    folder = tmp_path / "national/v20261231_010203"
+    folder.mkdir(parents=True)
+    (folder.parent / "active.txt").write_text(folder.name)
+    (folder / "manifest.json").write_text("{}")
+    row = dict(month="2022-01", hs6="854232", reporter="US", partner="JP", flow="import",
+               revision="HS2022", usd=100., euros=None, kg=None,
+               source_id="trade_us_census", valuation="CUSTOMS")
+    pq.write_table(pa.Table.from_pylist([
+        row, dict(row, month="2021-12", revision="HS2017", usd=0.),
+        dict(row, reporter="JP", partner="US", flow="export", usd=20.,
+             source_id="trade_jp_estat", valuation="FOB"),
+    ]), folder / "panel_test.parquet")
+    pq.write_table(pa.Table.from_pylist([
+        dict(row, native_code="8542320051", usd=90.),
+        dict(row, native_code="8542320036", usd=10.),
+        dict(row, native_code="8542320051", source_id="other", usd=999.),
+        dict(row, native_code="8471500000", usd=999.),
+    ]), folder / "detail_test.parquet")
+    audit(tmp_path)
+    slots = pq.read_table(tmp_path / "audit/review_context.parquet").to_pylist()
+    case = [s for s in slots if s["case_month"] == "2022-01"]
+    assert len(case) == 6
+    prior, current, following = [s for s in case if s["flow"] == "import"]
+    assert prior["revision"] == "HS2017" and prior["usd"] == 0
+    assert prior["leading_share_pct"] is None
+    assert current["detail_usd"] == 100 and current["leading_code"] == "8542320051"
+    assert current["leading_share_pct"] == 90 and current["valuation"] == "CUSTOMS"
+    assert following["month"] == "2022-02" and following["usd"] is None
+    assert all(s["leading_code"] is None for s in case if s["flow"] == "export")
+
+
+def test_review_context_matches_legacy_cn8_aliases(tmp_path):
+    folder = tmp_path / "history/v20261231_010203"
+    detail = tmp_path / "cn8/v20261231_010203_cn"
+    for path in (folder, detail):
+        path.mkdir(parents=True)
+        (path.parent / "active.txt").write_text(path.name)
+    row = dict(month="2022-01", reporter="EL", partner="UK", flow="export",
+               revision="HS2022", usd=100., euros=90., kg=None)
+    pq.write_table(pa.Table.from_pylist([dict(row, hs6="854232")]), folder / "panel_2022-01.parquet")
+    pq.write_table(pa.Table.from_pylist([dict(row, cn8="85423231", usd=80.)]),
+                   detail / "panel_2022-01.parquet")
+    assert audit(tmp_path)["cn8_vintage"] == detail.name
+    slots = pq.read_table(tmp_path / "audit/review_context.parquet").to_pylist()
+    current, = [s for s in slots if s["usd"] is not None]
+    assert (current["reporter"], current["partner"]) == ("GR", "GB")
+    assert current["leading_code"] == "85423231" and current["leading_share_pct"] == 80

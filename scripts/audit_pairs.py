@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from memory_intel.orchestration.asia import PRODUCTS, PROXIES
 from memory_intel.orchestration.history_panel import HistoryPanel
 from memory_intel.orchestration.national import active_national
-from memory_intel.orchestration.pair_audit import reconciliation
+from memory_intel.orchestration.pair_audit import reconciliation, review_context
 
 
 def inventory(con, output, economies, products):
@@ -140,6 +140,17 @@ def audit(root):
     with tempfile.TemporaryDirectory(dir=base) as tmp, HistoryPanel().cursor(files, "declarations") as con:
         output = Path(tmp)
         summary = inventory(con, output, iso, PRODUCTS + PROXIES)
+        cn8 = root / "cn8" / "active.txt"
+        detail = []
+        if "history" in vintages and cn8.is_file():
+            version = cn8.read_text(encoding="ascii").strip()
+            if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}_cn", version):
+                raise ValueError("Invalid CN8 vintage")
+            detail = sorted(str(p) for p in (cn8.parent / version).glob("panel_????-??.parquet"))
+            if not detail:
+                raise ValueError("Missing active CN8 shards")
+            summary["cn8_vintage"] = version
+        review_context(con, output, active_national(root), detail)
         summary["vintages"] = vintages
         (output / "coverage.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
         for path in sorted(output.iterdir(), key=lambda p: p.suffix == ".json"):

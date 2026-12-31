@@ -314,6 +314,12 @@ Under the private audit folder, use the following files together.
   Same-revision cases rank by absolute dollar gap. Other cases rank by the
   larger available amount, which is an exposure measure. Never sum these
   amounts as missing trade.
+* `review_context.parquet` lists both declarations for the preceding, flagged
+  and following calendar months. Each row keeps its own source, HS revision
+  and valuation. A null amount means no observation in this audit. Where
+  active CN8 or national detail exists, the leading native code and its share refer only
+  to that declaration. Overlapping windows repeat observations. Do not add
+  them together or infer timing effects from adjacent values alone.
 
 National workflow builds check every staged panel against the expected
 month set and compare the number of declarations surviving normalization

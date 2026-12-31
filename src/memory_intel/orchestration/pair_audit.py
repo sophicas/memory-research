@@ -105,3 +105,76 @@ def reconciliation(con, output: Path, start: str, end: str, size: int) -> dict:
     return dict(declaration_slots=slots * size * (size-1), reported=reported, reported_zero=zeros,
                 partner_absent=partner, reporter_absent=reporter,
                 mirror_review_threshold_pct=threshold, review_counts=counts)
+
+
+def review_context(con, output: Path, national: Path | None, cn8_files: list[str]):
+    """Six declaration slots per queued case. Never impute or pool adjacent months."""
+    con.execute("""
+        CREATE TEMP TABLE review_slots AS
+        WITH windows AS (
+            SELECT origin, destination, hs6, month AS case_month, comparison, priority,
+                   delta AS month_offset,
+                   strftime(strptime(month,'%Y-%m') + delta * INTERVAL '1 month','%Y-%m') AS month
+            FROM read_parquet(?) CROSS JOIN range(-1,2) AS offsets(delta)
+        )
+        SELECT w.*, flow,
+               IF(flow='export',origin,destination) AS reporter,
+               IF(flow='export',destination,origin) AS partner,
+               IF(flow='export',export_source,import_source) AS source_id,
+               IF(flow='export',export_revision,import_revision) AS revision,
+               IF(flow='export',export_valuation,import_valuation) AS valuation,
+               IF(flow='export',exporter_usd,importer_usd) AS usd
+        FROM windows w CROSS JOIN (VALUES ('export'), ('import')) AS sides(flow)
+        LEFT JOIN pair_observations USING(origin,destination,hs6,month)
+    """, [str(output / "review_queue.parquet")])
+    files = sorted(str(p) for p in national.glob("detail_*.parquet")) if national else []
+    if files:
+        con.read_parquet(files, union_by_name=True).create_view("native_details")
+    else:
+        con.execute("""
+            CREATE TEMP VIEW native_details AS
+            SELECT month, reporter, partner, flow, source_id, hs6 AS native_code, usd
+            FROM review_slots WHERE false
+        """)
+    if cn8_files:
+        con.read_parquet(cn8_files, union_by_name=True).create_view("cn8_rows")
+        con.execute("""
+            CREATE TEMP VIEW cn8_details AS
+            SELECT * FROM cn8_rows
+            UNION ALL BY NAME SELECT NULL::VARCHAR AS source_id WHERE false
+        """)
+        con.execute("""
+            CREATE TEMP VIEW all_details AS
+            SELECT month, reporter, partner, flow, source_id, native_code, usd FROM native_details
+            UNION ALL
+            SELECT month,
+                   CASE reporter WHEN 'EL' THEN 'GR' WHEN 'UK' THEN 'GB'
+                        WHEN 'XS' THEN 'RS' ELSE reporter END,
+                   CASE partner WHEN 'EL' THEN 'GR' WHEN 'UK' THEN 'GB'
+                        WHEN 'XS' THEN 'RS' ELSE partner END,
+                   flow, 'trade_eurostat_comext', cn8, usd FROM cn8_details
+            WHERE source_id IS NULL OR source_id='trade_eurostat_comext'
+        """)
+    else:
+        con.execute("CREATE TEMP VIEW all_details AS SELECT * FROM native_details")
+    con.execute("""
+        COPY (
+          WITH codes AS (
+            SELECT month, reporter, partner, flow, source_id, left(native_code,6) AS hs6,
+                   native_code, usd
+            FROM all_details
+            WHERE length(native_code) > 6 AND usd IS NOT NULL
+          ), evidence AS (
+            SELECT month, reporter, partner, flow, source_id, hs6,
+                   sum(usd) AS detail_usd,
+                   first(native_code ORDER BY usd DESC, native_code) AS leading_code,
+                   max(usd) AS leading_usd
+            FROM codes SEMI JOIN review_slots USING(month,reporter,partner,flow,source_id,hs6)
+            GROUP BY ALL
+          )
+          SELECT s.*, detail_usd, leading_code, leading_usd,
+                 100 * leading_usd / nullif(s.usd,0) AS leading_share_pct
+          FROM review_slots s LEFT JOIN evidence USING(month,reporter,partner,flow,source_id,hs6)
+          ORDER BY hs6,comparison,priority,month_offset,flow
+        ) TO ? (FORMAT PARQUET, COMPRESSION ZSTD)
+    """, [str(output / "review_context.parquet")])
