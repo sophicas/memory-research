@@ -24,7 +24,7 @@ src/memory_intel/ingestion/   →   src/memory_intel/normalization/   →   src/
 ```
 
 - **Backend:** Python 3.12+ / FastAPI / DuckDB over local Parquet history & JSON snapshots (`uvicorn memory_intel.api.app:app --app-dir src`).
-- **Frontend:** React 18, TypeScript, Tailwind CSS, Vite, `echarts/core` (tree-shaken), Canvas2D orthographic `Globe3D`, Natural Earth 1:50m GeoJSON maps, and `flag-icons` SVGs.
+- **Frontend:** React 18, TypeScript, Tailwind CSS, Vite, `echarts/core` (tree-shaken), Canvas2D orthographic `Globe3D` (Natural Earth 1:50m GeoJSON), and `flag-icons` SVGs.
 - **Data Isolation:** Runtime datasets (`data/`, `backups/`), credentials (`.env`), and restricted UN Comtrade preview files (`data/asia/`) are **gitignored** and never committed to GitHub.
 
 ---
@@ -60,7 +60,7 @@ src/memory_intel/ingestion/   →   src/memory_intel/normalization/   →   src/
 ### Active Routes (`frontend/src/App.tsx`)
 | Route | Page File | Purpose |
 | :--- | :--- | :--- |
-| `/` | `OverviewPage.tsx` | Executive overview, 3D Globe / 2D Map, monthly trend, HS6 unit values (`USD/kg`), product breakdown, reporter rankings, and **`CountryPairExplorer`** |
+| `/` | `OverviewPage.tsx` | Executive overview, 3D Globe (with Table view), monthly trend, HS6 unit values (`USD/kg`), product breakdown, reporter rankings, and **`CountryPairExplorer`** |
 | `/trade` | `TradePage.tsx` | Filterable trade table (configurable rows per page `25–500`), **Comparison** overlay (`Line`/`Area`/`Stacked Bar`/`Index=100`), **Corridor Matrix Heatmap** with searchable country dropdowns, Composition & HHI |
 | `/industry` | `IndustryPage.tsx` | Currently cleared to an empty placeholder awaiting redesign |
 | `/mirror` | `MirrorPage.tsx` | **`Trade Data Verification`** — clickable discrepancy cards (`Large Gap ≥10%`, `FOB/CIF Band 2–10%`, `Close Match <2%`, `Missing Counterpart`), rows-per-page selector, CSV/JSON download |
@@ -70,8 +70,8 @@ src/memory_intel/ingestion/   →   src/memory_intel/normalization/   →   src/
 | `/history`, `/briefing` | Redirect → `/` | Consolidated into Overview / removed from primary nav |
 
 ### Key Shared Components (`frontend/src/components/`)
-- **`Globe3D.tsx`** — Dark-navy Canvas2D orthographic globe with smooth zoom/focus and flat continuous directional arrows.
-- **`WorldMap.tsx`** — ECharts 2D world map pinned top/bottom at `1x` minimum zoom with 6-tier stepped USD legend.
+- **`Globe3D.tsx`** — Dark-navy Canvas2D orthographic globe with smooth zoom/focus, flat continuous directional arrows, and 6-tier stepped USD `TradeLegend`.
+- **`WorldMap.tsx`** — Wrapper managing GeoJSON loading, filters, route lenses, and switching between **`Globe3D`** and **`Table`** views (the old ECharts 2D map view was removed in `670c5b4`).
 - **`CorridorHistory.tsx`** — Corridor breakdown card on map selection (click chart or pick month to pin; `Full period` unlocks hover).
 - **`CountryPairExplorer.tsx`** — Full-name + flag + ISO code country-pair explorer (`2017–2026`), **`In / Out / Both (Gap)`** flow toggle, **`Line / Area / Bar`** switcher, and dual **Export & Import Top Partner Share** breakdowns.
 - **`SearchableCountrySelect.tsx`** — Reusable searchable multi-select country dropdown with flag emojis and EN/ZH names.

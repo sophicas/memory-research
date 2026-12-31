@@ -8,7 +8,7 @@ An interactive dashboard for tracking global memory semiconductor trade (`HS 854
 
 ## Features
 
-- **Overview (`/`)** — Interactive 3D globe and 2D world map of bilateral flows, monthly trends (`1M`–`All`), HS6 unit values (`USD/kg`), product breakdowns, reporter rankings, and a **Country Pair Explorer** (`In / Out / Both`, trade gap, `Line / Area / Bar`, and top partner `%` share).
+- **Overview (`/`)** — Interactive 3D globe (with table view) of bilateral flows, monthly trends (`1M`–`All`), HS6 unit values (`USD/kg`), product breakdowns, reporter rankings, and a **Country Pair Explorer** (`In / Out / Both`, trade gap, `Line / Area / Bar`, and top partner `%` share).
 - **Trade Explorer (`/trade`)** — Filterable trade table (`25–500` rows/page), overlaid **Comparison** chart (`Line / Area / Stacked Bar / Index = 100`), **Corridor Matrix Heatmap** with searchable country dropdowns, and HHI concentration.
 - **Trade Data Verification (`/mirror`)** — Cross-checks exporter (FOB) vs importer (CIF) reports with discrepancy cards (`≥10%`, `2–10%`, `<2%`, missing counterpart) and CSV/JSON export.
 - **Data Sources & Downloads (`/evidence`)** — Active dataset summary, processing steps, and CSV/JSON downloads.
