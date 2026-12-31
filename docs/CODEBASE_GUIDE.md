@@ -490,3 +490,21 @@ Set `remap_partners=true` when rebuilding an earlier national checkpoint.
 The release runner recollects months with an older or absent partner mapping
 version. Months already rebuilt with the current version can resume after
 an interruption. Use the accepted ready artifact as the comparison baseline.
+
+### Independent Japan commodity comparison
+
+For a complete national release run
+`gh workflow run japan-totals.yml --ref main -f release=52924306112 -f year=all`.
+Use a single year for diagnosis. This reads only the Japanese bilateral
+panels from a successful encrypted release and checks them against the
+[Japan Customs Values by Commodity series](https://www.customs.go.jp/toukei/info/tsdl_e.htm).
+The source IDs in `jp_world.py` refer to fixed files for 2017–2025 and the
+November 2026 [export](https://www.e-stat.go.jp/en/stat-search/files?stat_infid=000040552095)
+and [import](https://www.e-stat.go.jp/en/stat-search/files?stat_infid=000040552096)
+editions. November imports are provisional. Match source editions before
+interpreting revisions.
+
+The job checks cumulative values and direction before comparing HS6 sums
+in yen. It publishes source digests, exact-match flags and signed percentage
+differences only. A missing control or a difference exceeding 1% fails
+the comparison. It cannot promote a vintage or deploy a service.

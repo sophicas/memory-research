@@ -1,0 +1,55 @@
+name: Compare Japan commodity totals
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Successful national release run
+        type: string
+        required: true
+      year:
+        description: Reviewed year or all
+        type: string
+        default: '2026'
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: japan-commodity-review
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/main' && github.repository == 'sophicas/memory-research'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Restore only Japanese panels
+        env:
+          RUN: ${{ inputs.release }}
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.MEMORY_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '[.head_branch,.path,.event,.conclusion]|join(" ")')" = "main .github/workflows/data.yml workflow_dispatch success"
+          gh run download "$RUN" --name dashboard-data --dir "$RUNNER_TEMP/archive"
+          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --decrypt "$RUNNER_TEMP/archive/ready.tar.gz.gpg" <<< "$KEY" |
+            tar -xzf - --wildcards 'national/v*/panel_JP_*.parquet'
+      - name: Verify native monthly totals
+        env:
+          YEAR: ${{ inputs.year }}
+        run: python -m scripts.review_japan "$YEAR"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: japan-comparisons
+          path: comparison-*.json
+          if-no-files-found: error
+          retention-days: 14
