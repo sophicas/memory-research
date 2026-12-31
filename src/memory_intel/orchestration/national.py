@@ -149,6 +149,8 @@ def countries():
             "アメリカ合衆国": "US",
             "香港": "HK",
             "台湾": "TW",
+            "タイ": "TH",
+            "フランス": "FR",
         }
     )
     return names
@@ -158,7 +160,7 @@ def normalize(records, rates):
     groups = defaultdict(dict)
     excluded = []
     for r in records:
-        name = re.sub(r"^[0-9]+[ .-]*", "", str(r["partner_name"]).strip()).upper()
+        name = re.sub(r"^[0-9]+[ ._-]*", "", str(r["partner_name"]).strip()).upper()
         partner = countries().get(name) if name and not name.isdigit() else None
         if not partner and r["reporter"] == "HK":
             partner = countries().get(str(r["partner_native"]).upper())

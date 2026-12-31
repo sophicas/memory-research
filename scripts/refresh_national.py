@@ -89,7 +89,8 @@ def main():
     check_global_gate(registry.app_config)
     cache = ROOT / "data/raw/national" / datetime.now(UTC).strftime("%Y%m%d")
     cache.mkdir(parents=True, exist_ok=True)
-    with httpx.Client(timeout=90) as client:
+    with httpx.Client(timeout=90, follow_redirects=True) as client:
+        primed_hosts: set[str] = set()
 
         def get(url, params, headers):
             public = {k: v for k, v in params.items() if k.lower() not in ("key", "appid")}
@@ -101,6 +102,9 @@ def main():
                 if digest.read_text() != hashlib.sha256(raw).hexdigest():
                     raise ValueError("Cache integrity failure")
                 return raw
+            if "tradeidds.censtatd.gov.hk" in url and "tradeidds.censtatd.gov.hk" not in primed_hosts:
+                client.get("https://tradeidds.censtatd.gov.hk/")
+                primed_hosts.add("tradeidds.censtatd.gov.hk")
             time.sleep(1)
             try:
                 response = client.get(url, params=params, headers=headers)

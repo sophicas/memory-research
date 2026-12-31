@@ -273,11 +273,30 @@ def build_asia(
             if calls and sleep_s:
                 time.sleep(sleep_s)
             calls += 1
-            response = session.get(
-                url, params=params, headers=headers, timeout=90, allow_redirects=False
-            )
-            if response.status_code != 200:
-                raise RuntimeError(f"Comtrade HTTP {response.status_code} for {key}")
+            response = None
+            for attempt in range(2):
+                try:
+                    req_headers = {**headers, "Connection": "close"}
+                    response = session.get(
+                        url, params=params, headers=req_headers, timeout=120, allow_redirects=False
+                    )
+                    if response.status_code in {429, 500, 502, 503, 504} and attempt == 0:
+                        time.sleep(3.0)
+                        continue
+                    break
+                except (requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError):
+                    if attempt == 0:
+                        time.sleep(2.0)
+                        continue
+                    if len(window) > 1:
+                        size = 4 if len(window) > 4 else 1
+                        for idx in range(0, len(window), size):
+                            pull(reporter, window[idx : idx + size], codes)
+                        return
+                    raise
+            if response is None or response.status_code != 200:
+                code = response.status_code if response is not None else "TIMEOUT"
+                raise RuntimeError(f"Comtrade HTTP {code} for {key}")
             payload = response.content
             if headers["Ocp-Apim-Subscription-Key"].encode() in payload:
                 raise ValueError("Rejected credential echo")
