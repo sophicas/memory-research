@@ -165,7 +165,10 @@ def test_bundle_includes_only_promoted_cn8(tmp_path):
     version.mkdir(parents=True)
     (cn / "active.txt").write_text(version.name)
     (version / "manifest.json").write_text("{}")
-    (version / "panel_2022-01.parquet").touch()
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    panel = version / "panel_2022-01.parquet"
+    pq.write_table(pa.table({"cn8": ["85423231"]}), panel)
     (cn / "draft").mkdir()
     (version / "private.txt").touch()
     dest = tmp_path / "bundle"
@@ -177,3 +180,11 @@ def test_bundle_includes_only_promoted_cn8(tmp_path):
     (source / "data/history/panel_comtrade_any.parquet").touch()
     with pytest.raises(ValueError, match="Comtrade"):
         prepare_bundle(source, tmp_path / "blocked")
+
+    (source / "data/history/panel_comtrade_any.parquet").unlink()
+    for path in (source / "data/snapshots/trade.parquet", panel):
+        pq.write_table(pa.table({"source_id": ["trade_eurostat_comext", "trade_un_comtrade"]}), path)
+        with pytest.raises(ValueError, match="Comtrade rows"):
+            prepare_bundle(source, tmp_path / "mixed")
+        assert not (tmp_path / "mixed").exists()
+        path.unlink()

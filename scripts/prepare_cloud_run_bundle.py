@@ -64,14 +64,17 @@ def prepare_bundle(source: Path, output: Path) -> Path:
     if any((data / "history").rglob("panel_comtrade*.parquet")):
         raise ValueError("Local Comtrade panels cannot enter a public bundle")
     pointer = data / "cn8" / "active.txt"
+    cn8_files = []
     if pointer.is_file():
         version = pointer.read_text(encoding="ascii").strip()
         if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}_cn", version):
             raise ValueError("Invalid CN8 vintage")
         src = pointer.parent / version
-        if not (src / "manifest.json").is_file() or not any(src.glob("panel_????-??.parquet")):
+        cn8_files = list(src.glob("panel_????-??.parquet"))
+        if not (src / "manifest.json").is_file() or not cn8_files:
             raise ValueError("Incomplete CN8 vintage")
-    public_panels = list((data / "history").rglob("*.parquet"))
+    public_panels = [path for name in ALLOWED_DATA for path in (data / name).rglob("*.parquet")]
+    public_panels.extend(cn8_files)
     national_files = []
     national = data / "national" / "active.txt"
     if national.is_file():
@@ -88,6 +91,8 @@ def prepare_bundle(source: Path, output: Path) -> Path:
     if public_panels:
         import pyarrow.parquet as pq
         for path in public_panels:
+            if "comtrade" in path.name.lower():
+                raise ValueError("Local Comtrade files cannot enter a public bundle")
             if "source_id" in pq.read_schema(path).names:
                 for batch in pq.ParquetFile(path).iter_batches(columns=["source_id"]):
                     if "trade_un_comtrade" in batch.column(0).unique().to_pylist():
@@ -112,7 +117,7 @@ def prepare_bundle(source: Path, output: Path) -> Path:
         dest.mkdir(parents=True)
         shutil.copy2(pointer, dest.parent)
         src = pointer.parent / version
-        for path in [src / "manifest.json", *src.glob("panel_????-??.parquet")]:
+        for path in [src / "manifest.json", *cn8_files]:
             shutil.copy2(path, dest)
     if national_files:
         dest = bundle_data / "national" / nv
