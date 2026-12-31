@@ -382,3 +382,19 @@ comparison baseline. In that case compare with the last accepted release
 separately before deployment. The workflow logs aggregate counts only and
 does not put private change files in the public bundle. Use the offline
 command for persistent, row-level review.
+
+### Phison monthly disclosures
+
+The issuer identifier is `8299` on the TPEx market. The disclosure refresh
+uses [TPEx OpenAPI](https://www.tpex.org.tw/openapi/) first, followed by
+the original CSV published in [Taiwan dataset 56510](https://data.gov.tw/dataset/56510)
+when JSON is unavailable or lacks a usable issuer record. A duplicate
+issuer stops the lookup. A mainboard row cannot supply the OTC observation.
+A reported zero is valid. The monthly figure is scaled from thousands of
+Taiwan dollars to TWD and remains separate from cumulative and quarterly
+accounts. The selected record retains its own source URL. Coverage stores
+the outcome of each attempted format, even when neither yields a record.
+
+Run `gh workflow run tpex.yml --ref main` for a keyless check from GitHub
+Actions. The check records issuer, period, format status and unit only. It
+does not promote a vintage or publish the source payload.
