@@ -404,3 +404,24 @@ the outcome of each attempted format, even when neither yields a record.
 Run `gh workflow run tpex.yml --ref main` for a keyless check from GitHub
 Actions. The check records issuer, period, format status and unit only. It
 does not promote a vintage or publish the source payload.
+
+### Monitoring publication changes
+
+`publications.yml` checks HS 854232 daily at 01:15 UTC for the last four
+completed months and Sundays at 03:30 UTC for twelve. Run manually with
+`gh workflow run publications.yml --ref main` or add `-f weekly=true`.
+The read-only check uses Eurostat Comext for all 27 reporters and Census
+HTS10 and Schedule B for the US. It compares monthly partner and product
+values in source currencies separately by reporter and direction. Counts
+include source aggregates and serve only as publication evidence.
+
+The `publication-watch` artifact contains counts and SHA-256 digests in
+`state.json` and an issue list in `report.json`. First observations establish
+a baseline. A new observation replaces a previously empty slot. A revised
+digest requires investigation, including any change in partners. Missing
+observations do not imply zero. A lost slot or unavailable source fails the
+check and the next run uses the last successful baseline. An initial empty
+response for a single month can reflect publication lag. The latest observed
+month may cover only some reporters. Review new and revised slots before
+running the corresponding backfill. This check does not promote vintages,
+replace the full pair audit or deploy.
