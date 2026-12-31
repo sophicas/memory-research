@@ -107,9 +107,7 @@ export function CountryPairExplorer() {
   const latestExp = latestIdx >= 0 ? expVals[latestIdx] : null;
   const latestGap = latestIdx >= 0 ? gapVals[latestIdx] : null;
 
-  const partnerShares = useMemo(() => {
-    if (partner) return [];
-    const src = flow === "export" ? exportData?.partners : importData?.partners ?? exportData?.partners;
+  const computeShares = (src: [string, number | null, number | null][] | undefined) => {
     const rows = (src ?? [])
       .filter((p) => p[0] && p[0].length === 2 && (p[1] ?? 0) > 0)
       .map((p) => ({ code: p[0], usd: p[1] as number }));
@@ -119,7 +117,16 @@ export function CountryPairExplorer() {
       .sort((a, b) => b.usd - a.usd)
       .slice(0, 10)
       .map((r) => ({ ...r, pct: (r.usd / total) * 100 }));
-  }, [partner, flow, importData, exportData]);
+  };
+
+  const importPartnerShares = useMemo(
+    () => (partner || flow === "export" ? [] : computeShares(importData?.partners)),
+    [partner, flow, importData]
+  );
+  const exportPartnerShares = useMemo(
+    () => (partner || flow === "import" ? [] : computeShares(exportData?.partners)),
+    [partner, flow, exportData]
+  );
 
   const rangeLabel =
     periods.length > 0
@@ -357,45 +364,56 @@ export function CountryPairExplorer() {
       )}
 
       {/* Partner % Share Breakdown when All Partners is selected */}
-      {!partner && partnerShares.length > 0 && (
-        <div className="pt-3 border-t border-[#edf0f4] space-y-2.5">
+      {!partner && (exportPartnerShares.length > 0 || importPartnerShares.length > 0) && (
+        <div className="pt-3 border-t border-[#edf0f4] space-y-3">
           <div className="flex items-baseline justify-between gap-2">
             <h3 className="text-xs font-semibold text-[#051c2c]">
-              {tr(
-                `Top Partner Share (${flow === "export" ? "Exports" : "Imports"})`,
-                `主要伙伴占比（${flow === "export" ? "出口" : "进口"}）`
-              )}
+              {tr("Top Partner Share", "主要贸易伙伴占比")}
             </h3>
             <span className="text-[10px] text-[#64748b]">
               {tr("Click any partner to inspect its timeline", "点击任意伙伴查看历史走势")}
             </span>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 text-xs">
-            {partnerShares.map((row) => (
-              <button
-                key={row.code}
-                type="button"
-                onClick={() => setPartner(row.code)}
-                className="text-left group"
-              >
-                <div className="flex items-center justify-between gap-2 mb-0.5">
-                  <span className="font-medium text-[#051c2c] group-hover:text-[#2251ff] truncate">
-                    {iso2ToFlag(row.code)} {iso2ToName(row.code, chinese)}{" "}
-                    <span className="code-mono text-[10px] text-[#64748b]">({row.code})</span>
-                  </span>
-                  <span className="tabular-nums shrink-0 text-[#334e68]">
-                    <strong className="text-[#051c2c]">{row.pct.toFixed(1)}%</strong>{" "}
-                    <span className="text-[10px] text-[#64748b]">· {fmtCompactUsd(row.usd)}</span>
-                  </span>
+          <div className={`grid grid-cols-1 ${flow === "both" ? "lg:grid-cols-2" : ""} gap-6`}>
+            {([
+              { key: "export", rows: exportPartnerShares, title: tr("Exports", "出口"), bar: "bg-[#0f766e]", text: "text-[#0f766e]" },
+              { key: "import", rows: importPartnerShares, title: tr("Imports", "进口"), bar: "bg-[#2251ff]", text: "text-[#2251ff]" },
+            ] as const)
+              .filter((panel) => panel.rows.length > 0)
+              .map((panel) => (
+                <div key={panel.key} className="space-y-2">
+                  <div className={`text-[11px] font-semibold uppercase tracking-wider ${panel.text}`}>
+                    {panel.title}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-x-5 gap-y-2 text-xs">
+                    {panel.rows.map((row) => (
+                      <button
+                        key={`${panel.key}-${row.code}`}
+                        type="button"
+                        onClick={() => setPartner(row.code)}
+                        className="text-left group"
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <span className="font-medium text-[#051c2c] group-hover:text-[#2251ff] truncate">
+                            {iso2ToFlag(row.code)} {iso2ToName(row.code, chinese)}{" "}
+                            <span className="code-mono text-[10px] text-[#64748b]">({row.code})</span>
+                          </span>
+                          <span className="tabular-nums shrink-0 text-[#334e68]">
+                            <strong className="text-[#051c2c]">{row.pct.toFixed(1)}%</strong>{" "}
+                            <span className="text-[10px] text-[#64748b]">· {fmtCompactUsd(row.usd)}</span>
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full bg-[#edf0f4] rounded-xs overflow-hidden">
+                          <div
+                            className={`h-full ${panel.bar}`}
+                            style={{ width: `${Math.max(2, row.pct)}%` }}
+                          />
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="h-1.5 w-full bg-[#edf0f4] rounded-xs overflow-hidden">
-                  <div
-                    className={`h-full ${flow === "export" ? "bg-[#0f766e]" : "bg-[#2251ff]"}`}
-                    style={{ width: `${Math.max(2, row.pct)}%` }}
-                  />
-                </div>
-              </button>
-            ))}
+              ))}
           </div>
         </div>
       )}
