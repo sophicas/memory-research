@@ -270,3 +270,26 @@ def test_comext_proxy_batches_are_separate_and_atomic(tmp_path, monkeypatch, fai
         table = pq.read_table(folder / name)
         assert set(table["hs6"].to_pylist()) == set(PROXIES if "proxy" in name else history.PRODUCTS)
         assert set(table["usd"].to_pylist()) == {12.0}
+
+
+def test_historical_antilles_preserved_outside_modern_pair_files(tmp_path):
+    from memory_intel.orchestration.history import separate_historical_groups
+    import hashlib
+
+    records = list(parse_panel([
+        _cell("2012-12", "FR", "AN", "848620", "2", "VALUE_IN_EUROS", 0),
+        _cell("2012-12", "FR", "AN", "847150", "1", "VALUE_IN_EUROS", 10),
+        _cell("2012-12", "FR", "JP", "847150", "1", "VALUE_IN_EUROS", 20),
+    ], {"2012-12": 1.2}))
+    manifest = {"historical_groups": []}
+    current = separate_historical_groups(records, tmp_path, "panel_proxy_2012-10", manifest)
+    assert [r["partner"] for r in current] == ["JP"]
+    entry, = manifest["historical_groups"]
+    path = tmp_path / entry["path"]
+    assert not list(tmp_path.glob("panel_*.parquet"))
+    assert entry["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert entry["rows"] == 2 and entry["code"] == "AN"
+    assert pq.read_table(path)["usd"].to_pylist() == [0, 12]
+    for invalid in (dict(records[0], month="2013-01"), dict(records[0], source_id="other")):
+        with pytest.raises(ValueError, match="unexpected AN"):
+            separate_historical_groups([invalid], tmp_path, "panel_2013-01", manifest)

@@ -73,6 +73,28 @@ def parse_panel(cells, fx):
                    supplementary=fields.get("SUPPLEMENTARY_QUANTITY"))
 
 
+def separate_historical_groups(rows, output, key, manifest):
+    """Keep former customs territories outside current ISO corridors.
+
+    EU 1833/2006 lists AN as the Netherlands Antilles. EU 1106/2012 replaces
+    this classification from January 2013. Never split AN across successors.
+    """
+    grouped = [r for r in rows if r["partner"] == "AN"]
+    if not grouped:
+        return rows
+    if any(r["month"] >= "2013-01" or r["source_id"] != COMEXT for r in grouped):
+        raise ValueError("Review unexpected AN declaration outside the Comext classification period")
+    bucket = output / "historical_groups"
+    bucket.mkdir(exist_ok=True)
+    path = bucket / f"AN_{key}.parquet"
+    pq.write_table(pa.Table.from_pylist(grouped), path, compression="zstd")
+    manifest["historical_groups"].append(dict(
+        code="AN", label="Netherlands Antilles", classification="EU 1833/2006",
+        path=path.relative_to(output).as_posix(), sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        rows=len(grouped), first=min(r["month"] for r in grouped), last=max(r["month"] for r in grouped)))
+    return [r for r in rows if r["partner"] != "AN"]
+
+
 def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, resume=None, start_year=None,
                   include_proxies=False):
     """Download a bounded monthly panel. CN8 is separate and never added to HS6."""
@@ -106,7 +128,7 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
         raise ValueError("Invalid history start year")
     months = [f"{y}-{m:02d}" for y in range(start,int(end[:4])+1)
               for m in range(1,13) if f"{y}-{m:02d}" <= end]
-    manifest = dict(vintage=vintage, data_label="REAL_PARTIAL", is_synthetic=False, sources=[], rows=0,
+    manifest = dict(vintage=vintage, data_label="REAL_PARTIAL", is_synthetic=False, sources=[], rows=0, historical_groups=[], parsed_rows=0,
                     reporters=REPORTERS, products=[hs for _, codes, _ in batches for hs in codes], start=months[0], end=end, files={}, missing=[])
     print("vintage",vintage,flush=True)
     with httpx.Client(timeout=70, headers={"Connection": "close"}, http2=False, trust_env=False) as client:
@@ -163,6 +185,8 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
             manifest["sources"][-1]["updated"] = body.get("updated")
             manifest["sources"][-1]["products"] = body["dimension"]["product"]["category"].get("label",{})
             rows = list(parse_panel(adapter.parse(raw),fx))
+            manifest["parsed_rows"] += len(rows)
+            rows = separate_historical_groups(rows, output, key, manifest)
             expected = {(m,r,h) for m in window for r in REPORTERS for h in products}
             found = {(x["month"],x["reporter"],x["hs6"]) for x in rows}
             if found-expected or {x[0] for x in found} != set(window) or {x[1] for x in found} != set(REPORTERS):
@@ -180,6 +204,8 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
             manifest["files"][out.name] = hashlib.sha256(out.read_bytes()).hexdigest()
             manifest["rows"] += len(rows)
             print(window[0],len(rows),flush=True)
+    if manifest["rows"] + sum(g["rows"] for g in manifest["historical_groups"]) != manifest["parsed_rows"]:
+        raise ValueError("Unaccounted Comext declarations")
     (output/"manifest.json").write_text(json.dumps(manifest),encoding="utf8")
     pointer = output.parent/"active.txt"
     (output/"ready").write_text(vintage, encoding="ascii")

@@ -48,6 +48,9 @@ jobs:
           meta = json.loads((folder / version / 'manifest.json').read_text())
           audit = json.loads(Path('data/audit/coverage.json').read_text())
           print('Missing reporter-product months', len(meta['missing']))
+          grouped = sum(g['rows'] for g in meta['historical_groups'])
+          print('Historical AN declarations held separately', grouped)
+          assert meta['parsed_rows'] == audit['reported'] + grouped
           assert audit['reported'] == audit['mapped_declarations'] == meta['rows']
           assert audit['first'] == meta['start'] and audit['last'] == meta['end']
           assert audit['reported'] + audit['partner_absent'] + audit['reporter_absent'] == audit['declaration_slots']
