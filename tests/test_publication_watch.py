@@ -173,3 +173,19 @@ def test_seven_products_do_not_share_revisions_or_lose_legacy_state(registry, mo
         rejected, report = monitor.watch(client, registry, NOW, newer, False)
         assert report["sources"]["trade_us_census"]["failed_products"] == ["847180"]
         assert rejected == newer
+
+
+def test_summary_counts_changes_without_exposing_private_data():
+    report = {"months": ["2026-10", "2026-11"], "sources": {
+        monitor.JP: {"release_notes": {"2026-11": monitor.release_status("2026-11")},
+                     "unverified_table_months": ["2027-01"],
+                     "products": {"848620": {
+                         "latest_by_flow": {"export": "2026-11", "import": None},
+                         "changes": {"revised": ["private-slot"], "unobserved": ["a", "b"]},
+                     }}},
+        monitor.COMEXT: {"error": "private-exception"},
+    }}
+    text = monitor.summary(report)
+    assert "| 848620 | 2026-11 | — | 0 | 0 | 1 | 0 | 2 | 0 |" in text
+    assert "private" not in text and "failed" in text
+    assert "2027-01" in text and "provisional_9_digit" in text

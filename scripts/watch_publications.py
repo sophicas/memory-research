@@ -194,6 +194,36 @@ def watch(client, registry, now, previous, weekly):
     return state, report
 
 
+def summary(report):
+    """Only configured identifiers, dates and grouped counts belong in CI output."""
+    lines = [
+        "## Customs publication checks",
+        "",
+        f"{report['months'][0]} through {report['months'][-1]}. "
+        "Counts refer to reporter, direction and month combinations for each product.",
+        "Latest dates may cover only some reporters. An unobserved combination is not a zero.",
+        "",
+        "| Source | HS6 | Latest export | Latest import | Baseline | New | Revised | Unchanged | Unobserved | Lost |",
+        "|---|---|---|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    notes = []
+    for source, result in report["sources"].items():
+        if "error" in result:
+            notes.append(f"- {source} failed. The last successful baseline remains in use.")
+        if result.get("unverified_table_months"):
+            notes.append(f"- {source} has unverified tables for " + ", ".join(result["unverified_table_months"]))
+        for month, release in result.get("release_notes", {}).items():
+            notes.append(f"- {source} {month} at publication on {release['published']} "
+                         f"had {release['export']} exports and {release['import']} imports.")
+        for code, product in result.get("products", {}).items():
+            dates = product["latest_by_flow"]
+            counts = [str(len(product["changes"].get(k, [])))
+                      for k in ("baseline", "new", "revised", "unchanged", "unobserved", "lost")]
+            cells = [source, code, dates["export"] or "—", dates["import"] or "—", *counts]
+            lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join([*lines, "", *notes, "", "Review publication-watch/report.json before staging changes.", ""])
+
+
 def main():
     previous = Path("previous/state.json")
     before = json.loads(previous.read_text()) if previous.exists() else {}
@@ -204,6 +234,9 @@ def main():
     out.mkdir(exist_ok=True)
     for name, payload in (("state", state), ("report", report)):
         (out / f"{name}.json").write_text(json.dumps(payload, indent=2))
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf8") as stream:
+            stream.write(summary(report))
     for source, result in report["sources"].items():
         print(source, result.get("error", "ok"), result.get("failed_products", []))
         for code, product in result.get("products", {}).items():

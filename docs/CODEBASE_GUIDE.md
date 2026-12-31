@@ -407,17 +407,26 @@ does not promote a vintage or publish the source payload.
 
 ### Monitoring publication changes
 
-`publications.yml` checks HS 854232 daily at 01:15 UTC for the last four
+`publications.yml` checks seven separate HS6 series daily at 01:15 UTC for the last four
 completed months and Sundays at 03:30 UTC for twelve. Run manually with
 `gh workflow run publications.yml --ref main` or add `-f weekly=true`.
-The read-only check uses Eurostat Comext for all 27 reporters and Census
-HTS10 and Schedule B for the US. It compares monthly partner and product
-values in source currencies separately by reporter and direction. Counts
-include source aggregates and serve only as publication evidence.
+The check uses Eurostat Comext for all 27 EU reporters, US Census HTS10
+and Schedule B, and Japanese e-Stat nine-digit declarations. It tracks
+854232, 852351, 847330, 848620, 848690, 847150 and 847180 independently.
+Equipment and server proxies never contribute to IC totals. Each comparison
+uses native currency and groups by reporter, flow, product and month.
+Counts include source aggregates and serve only as publication evidence.
+
+The Actions summary shows the latest observed imports and exports for each
+source and product, change counts and any Japanese table gaps. Japanese
+release notes describe the status at the cited publication date. A revised
+value alone cannot establish finality. Years without a verified table
+are excluded from comparison and retain their prior state until expiry.
 
 The `publication-watch` artifact contains counts and SHA-256 digests in
 `state.json` and an issue list in `report.json`. First observations establish
-a baseline. A new observation replaces a previously empty slot. A revised
+a baseline. The original `reporter/flow/month` keys identify 854232.
+Other products use `hs6/reporter/flow/month`. A new observation replaces a previously empty slot. A revised
 digest requires investigation, including any change in partners. Missing
 observations do not imply zero. A lost slot or unavailable source fails the
 check and the next run uses the last successful baseline. An initial empty
@@ -425,6 +434,24 @@ response for a single month can reflect publication lag. The latest observed
 month may cover only some reporters. Review new and revised slots before
 running the corresponding backfill. This check does not promote vintages,
 replace the full pair audit or deploy.
+
+### Financial revisions and context candidates
+
+`financials.yml` runs daily at 01:15 UTC. Its `financial-watch` artifact
+compares SEC values and filing accessions independently. A changed accession
+with the same value is a refiling. Older records leaving the five annual or
+sixteen quarterly periods are distinct from missing records. Review stale
+revenue dates and unexplained losses before staging.
+
+After reviewing a successful run on main, use
+`gh workflow run context-candidate.yml --ref main -f watch_run=RUN_ID`.
+This workflow checks fresh SEC facts against the selected comparison and
+the pinned accepted context in run 52886202677. It retains non-SEC data and
+older fiscal periods with their original provenance. A changed candidate
+produces an encrypted `verified-context` artifact. No candidate is generated
+for an unchanged comparison against the accepted snapshot. Update the pinned
+archive, digest and member path together when the accepted baseline changes.
+Only Antigravity deploys candidates.
 
 ### Policy history during source outages
 
