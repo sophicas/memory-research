@@ -188,3 +188,47 @@ def test_bundle_includes_only_promoted_cn8(tmp_path):
             prepare_bundle(source, tmp_path / "mixed")
         assert not (tmp_path / "mixed").exists()
         path.unlink()
+
+
+def test_prepared_history_matches_aliases_mirrors_zeros_and_rejects_stale_cache(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from memory_intel.orchestration.history_panel import HistoryPanel
+
+    source = tmp_path / "repo"
+    _make_minimal_source(source)
+    history = source / "data/history"
+    folder = history / "v20261231_123456"
+    folder.mkdir()
+    (history / "active.txt").write_text(folder.name)
+    (history / "prepared").mkdir()
+    (history / "prepared/untrusted.txt").write_text("obsolete")
+    base = dict(month="2024-01", reporter="EL", partner="FR", hs6="854232",
+                flow="export", revision="HS2022", usd=0., euros=0., kg=1.)
+    rows = [base, dict(base, reporter="FR", partner="GR", flow="import", usd=8.),
+            dict(base, reporter="DE", partner="FR", flow="import", usd=7.)]
+    pq.write_table(pa.Table.from_pylist(rows), folder / "panel_2024-01.parquet")
+    bundle = prepare_bundle(source, tmp_path / "bundle", precompute=True)
+    target = bundle / "data/history"
+    prepared = target / "prepared"
+    assert not (prepared / "untrusted.txt").exists()
+    files = [str(target / folder.name / "panel_2024-01.parquet")]
+    fast = HistoryPanel(prepared=prepared)
+    reference = HistoryPanel()
+    for mode in ("routes", "declarations"):
+        with reference.cursor(files, mode) as a, fast.cursor(files, mode) as b:
+            assert b.execute("SELECT count(*) FROM resolved").fetchone() == (3,)
+            assert a.execute("SELECT * FROM panel ORDER BY ALL").fetchall() == b.execute(
+                "SELECT * FROM panel ORDER BY ALL").fetchall()
+            assert b.execute("SELECT sum(usd) FROM panel").fetchone()[0] == (7 if mode == "routes" else 15)
+    fast._db.close()
+    reference._db.close()
+    archive = prepared / "resolved.parquet"
+    original = archive.read_bytes()
+    archive.write_bytes(b"bad")
+    with HistoryPanel(prepared=prepared).cursor(files, "routes") as c:
+        assert c.execute("SELECT sum(usd) FROM panel").fetchone()[0] == 7
+    archive.write_bytes(original)
+    pq.write_table(pa.Table.from_pylist([dict(base, usd=12.)]), files[0])
+    with HistoryPanel(prepared=prepared).cursor(files, "routes") as c:
+        assert c.execute("SELECT sum(usd) FROM panel").fetchone()[0] == 12

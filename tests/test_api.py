@@ -378,7 +378,7 @@ def test_real_partial_banner_meta_health_and_briefing(tmp_path: Path) -> None:
 
 
 
-def test_history_counts_each_direction_once_before_filters(api_client, tmp_path):
+def test_history_counts_each_direction_once_before_filters(api_client, tmp_path, monkeypatch):
     import pyarrow as pa
     import pyarrow.parquet as pq
 
@@ -424,7 +424,20 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path)
     assert all(r["source"] == "trade_eurostat_comext" for r in mix)
     for proxy in ("848620", "848690", "847150", "847180"):
         assert api_client.get(path+"&hs6="+proxy).json()["rows"] == []
+    from memory_intel.api import route_metrics
+    original = route_metrics.corridor_detail
+    calls = []
+
+    def tracked(*args, **kwargs):
+        calls.append(args[-2:])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(route_metrics, "corridor_detail", tracked)
     detail = api_client.get(path).json()
+    assert api_client.get(path).json() == detail
+    assert calls == [("DEU", "FRA")]
+    assert api_client.get("/api/overview/history?corridor=FRA-JPN").json() != detail
+    assert calls[-1] == ("FRA", "JPN")
     assert sum(r["value_usd"] for r in detail["rows"]) == 208
     assert [(r["origin"], r["label"], r["usd"]) for r in detail["memory_detail"]] == [
         ("DEU", "DRAM", 70), ("FRA", "Flash", 90)]

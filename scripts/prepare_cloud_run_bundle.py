@@ -46,7 +46,7 @@ def _normalize_permissions(root: Path) -> None:
             os.chmod(base / filename, file_mode)
 
 
-def prepare_bundle(source: Path, output: Path) -> Path:
+def prepare_bundle(source: Path, output: Path, *, precompute=False) -> Path:
     source = source.resolve()
     output = output.resolve()
     if output == source or source in output.parents:
@@ -111,7 +111,9 @@ def prepare_bundle(source: Path, output: Path) -> Path:
     for name in sorted(ALLOWED_DATA):
         src = data / name
         if src.is_dir():
-            shutil.copytree(src, bundle_data / name)
+            # Rebuild only from this bundle's validated source files.
+            ignore = shutil.ignore_patterns("prepared") if name == "history" else None
+            shutil.copytree(src, bundle_data / name, ignore=ignore)
     if pointer.is_file():
         dest = bundle_data / "cn8" / version
         dest.mkdir(parents=True)
@@ -125,6 +127,9 @@ def prepare_bundle(source: Path, output: Path) -> Path:
         shutil.copy2(national, dest.parent)
         for path in [nsrc / "manifest.json", *national_files]:
             shutil.copy2(path, dest)
+    if precompute:
+        from memory_intel.orchestration.history_panel import prepare_history
+        prepare_history(bundle_data)
     _normalize_permissions(bundle_data)
     (output / "Procfile").write_text(PROCFILE, encoding="utf-8")
     (output / ".gcloudignore").write_text(GCLOUDIGNORE, encoding="utf-8")
@@ -147,8 +152,13 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, default=Path.cwd())
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--prepare-history", action="store_true",
+                        help="Precompute public trade history and route selection for cold starts")
     args = parser.parse_args()
-    bundle = prepare_bundle(args.source, args.output)
+    if args.prepare_history:
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    bundle = prepare_bundle(args.source, args.output, precompute=args.prepare_history)
     print(bundle)
     return 0
 

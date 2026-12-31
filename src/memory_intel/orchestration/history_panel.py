@@ -1,15 +1,75 @@
 """One immutable DuckDB database per active monthly history vintage."""
+import hashlib
+import json
+from pathlib import Path
 from threading import Lock
+
+
+def _digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _inputs(files):
+    # Stable across staging and Cloud Run mount locations.
+    return [[Path(*Path(f).parts[-3:]).as_posix(), _digest(Path(f))] for f in files]
+
+
+def prepare_history(data):
+    """Materialize the exact public counting modes once, in a disposable bundle."""
+    files = []
+    for name in ("history", "national"):
+        pointer = data / name / "active.txt"
+        if pointer.is_file():
+            folder = pointer.parent / pointer.read_text(encoding="ascii").strip()
+            if folder.resolve().parent != pointer.parent.resolve():
+                raise ValueError("Invalid panel directory")
+            files.extend(sorted(map(str, folder.glob("panel_*.parquet"))))
+    if not files:
+        raise ValueError("No public history to prepare")
+    folder = data / "history" / "prepared"
+    folder.mkdir()
+    output = folder / "resolved.parquet"
+    with HistoryPanel()._build(files) as db:
+        if db.execute("SELECT 1 FROM keyed WHERE source_id='trade_un_comtrade' LIMIT 1").fetchone():
+            raise ValueError("Restricted declarations cannot be prepared for Cloud Run")
+        # Both tables are already unique on this key. Reuse the exact route decision.
+        db.execute("""
+            COPY (SELECT k.*, selected.flow IS NOT NULL AS in_routes
+                  FROM keyed k LEFT JOIN routes selected USING (month, hs6, r, p, flow))
+            TO ? (FORMAT PARQUET, COMPRESSION ZSTD)
+        """, [str(output)])
+    metadata = dict(inputs=_inputs(files), sha256=_digest(output), builder=_digest(Path(__file__)))
+    (folder / "manifest.json").write_text(json.dumps(metadata), encoding="utf8")
+
 
 
 class HistoryPanel:
     """Serve independent cursors so concurrent API calls never share query state."""
 
-    def __init__(self, preview_rows=None):
+    def __init__(self, preview_rows=None, *, prepared=None):
+        self.prepared = prepared
         self.preview_rows = preview_rows
         self._lock = Lock()
         self._key = None
         self._db = None
+
+    def _load_prepared(self, db, files):
+        if self.prepared is None or self.preview_rows:
+            return False
+        output = self.prepared / "resolved.parquet"
+        try:
+            meta = json.loads((self.prepared / "manifest.json").read_text(encoding="utf8"))
+            if (meta["builder"] != _digest(Path(__file__)) or meta["inputs"] != _inputs(files)
+                    or meta["sha256"] != _digest(output)):
+                return False
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        db.read_parquet(str(output)).create_view("resolved")
+        db.execute("CREATE VIEW keyed AS SELECT * EXCLUDE(in_routes) FROM resolved")
+        db.execute("CREATE VIEW routes AS SELECT * EXCLUDE(in_routes) FROM resolved WHERE in_routes")
+        db.execute("CREATE VIEW declarations AS SELECT * EXCLUDE(r,p) FROM keyed")
+        return True
 
     def _build(self, files):
         import os
@@ -20,6 +80,8 @@ class HistoryPanel:
         memory_limit = os.getenv("MEMORY_INTEL_DUCKDB_MEMORY_LIMIT", "512MB")
         db = duckdb.connect(config={"threads": threads, "memory_limit": memory_limit})
         try:
+            if self._load_prepared(db, files):
+                return db
             # Restrict the panel to individual, directed HS6 declarations.
             # Nulls cannot displace a mirror. A reported zero remains a value.
             db.execute("""

@@ -1390,7 +1390,7 @@ def create_app(
             subscription_files.append(str(panel_file))
         else:
             preview_rows, preview_months = read_preview(resolved_data, local_preview)
-    history_panel = HistoryPanel(preview_rows)
+    history_panel = HistoryPanel(preview_rows, prepared=None if local_preview else resolved_data / "history/prepared")
     _overview_history_cache = _BoundedLRUCache(maxsize=16)
 
     from memory_intel.api.coverage import register_coverage
@@ -1430,8 +1430,8 @@ def create_app(
 
         cn8_pointer = resolved_data / "cn8" / "active.txt"
         cn8_vintage = cn8_pointer.read_text(encoding="ascii").strip() if hs6 in ("", "core", "854232") and cn8_pointer.is_file() else ""
-        cache_key = (vintage, counting, cn8_vintage, hs6, date_from, date_to, str(compact), str(leaders_only))
-        cached = None if corridor else _overview_history_cache.get(cache_key)
+        cache_key = (vintage, counting, cn8_vintage, hs6, date_from, date_to, compact, leaders_only, corridor)
+        cached = _overview_history_cache.get(cache_key)
         if cached is not None:
             return cached
 
@@ -1539,7 +1539,7 @@ def create_app(
                     date_from or available_periods[0], date_to or available_periods[-1],
                     available_periods[0], rows,
                 ) if available_periods else None
-                return {
+                result = {
                     "vintage": vintage, "preview": local_preview, "periods": calendar,
                     "products": (["854232", "852351"] if hs6 == "core" else
                                  [hs6] if hs6 else ["854232", "852351", "847330"]),
@@ -1551,6 +1551,8 @@ def create_app(
                         con, resolved_data, cn8_vintage, rows, a, b, origin, destination),
                     "cn8_vintage": cn8_vintage or None,
                 }
+                _overview_history_cache[cache_key] = result
+                return result
 
             # Materialize the filtered slice once per cache miss so all
             # downstream aggregations avoid re-evaluating where_sql on panel.
