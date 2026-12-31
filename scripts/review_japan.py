@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import sys
-import time
 
 import httpx
 import pyarrow.parquet as pq
@@ -87,6 +86,14 @@ def fetch_cells(registry, client, months, products):
         raise RuntimeError("Partner verification failed: " + type(exc).__name__) from None
 
 
+def commodity_file(client, file_id):
+    raw = fetch(client, "https://www.e-stat.go.jp/en/stat-search/file-download",
+                {"fileKind": "1", "statInfId": file_id})
+    if not raw:
+        raise ValueError("No Japanese commodity file returned")
+    return raw
+
+
 def review(folder, year, client, registry):
     export, imports, last = FILES[year]
     report = {"year": year, "files": [], "comparisons": []}
@@ -110,12 +117,8 @@ def review(folder, year, client, registry):
                 raise ValueError("Unexpected product or duplicate archived partner")
             partners[row["partner"]] = int(row["native_value"])
     for flow, file_id in [("export", export), ("import", imports)]:
-        time.sleep(1)
-        response = client.get("https://www.e-stat.go.jp/en/stat-search/file-download",
-                              params={"fileKind": "1", "statInfId": file_id})
-        response.raise_for_status()
-        raw = response.content
-        print(year, flow, file_id, response.status_code, len(raw), flush=True)
+        raw = commodity_file(client, file_id)
+        print(year, flow, file_id, len(raw), flush=True)
         try:
             values = parse_values(raw, year, flow, products, last)
         except ValueError:

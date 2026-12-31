@@ -89,3 +89,27 @@ def test_batched_japan_measures_use_metadata_and_preserve_months(monkeypatch, tm
     assert [(r["month"], r["amount"]) for r in rows] == [("2025-02", 1000), ("2025-01", 2000)] * 2
     with pytest.raises(ValueError):
         fetch(["2025-01", "2026-02"])
+
+
+@pytest.mark.parametrize("status, expected", [(200, 2), (429, 1), (204, 1), (503, 3)])
+def test_commodity_download_retries_disconnect_without_retrying_quota(monkeypatch, status, expected):
+    import httpx
+    from scripts.review_japan import commodity_file
+    from scripts import watch_publications
+
+    attempts = []
+    monkeypatch.setattr(watch_publications.time, "sleep", lambda _: None)
+
+    def serve(request):
+        attempts.append(request.url.params["statInfId"])
+        if status == 200 and len(attempts) == 1:
+            raise httpx.RemoteProtocolError("closed")
+        return httpx.Response(status, content=b"commodity" if status == 200 else b"")
+
+    with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+        if status == 200:
+            assert commodity_file(client, "001") == b"commodity"
+        else:
+            with pytest.raises((RuntimeError, ValueError)):
+                commodity_file(client, "001")
+    assert attempts == ["001"] * expected
