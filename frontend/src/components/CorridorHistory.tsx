@@ -14,6 +14,8 @@ interface Observation {
   source_id?: string;
   valuation?: string;
   revision?: string;
+  exporter_evidence?: {revision:string};
+  importer_evidence?: {revision:string};
   value_usd: number;
 }
 interface History {
@@ -21,6 +23,7 @@ interface History {
   previous?: {start:string; end:string; totals:Record<string,number>} | null;
   preview?: string;
   periods: string[];
+  products?: string[];
   coverage?: {reporter:string; flow:string; hs6:string; source_id:string; revision:string;
     reporter_first:string; reporter_last:string; pair_first:string|null; pair_last:string|null;
     pair_months:number}[];
@@ -34,22 +37,40 @@ const products: Record<string, [string,string]> = {
   "847330": ["Computer parts","计算机零部件"],
 };
 
-export function CorridorHistory({route, query, chinese, selected}: {
+interface CorridorProps {
   selected: string[]; route: LeadingRoute; query: string; chinese: boolean;
-}) {
+}
+
+export function CorridorHistory(props: CorridorProps) {
+  const [fullRange, setRange] = useState("");
+  return <CorridorWindow key={fullRange} {...props} fullRange={fullRange} setRange={setRange} />;
+}
+
+function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
+  CorridorProps & {fullRange:string; setRange:(value:string)=>void}) {
   const tr = (en:string, zh:string) => chinese ? zh : en;
   const [data,setData] = useState<History | null>(null);
   const [failed,setFailed] = useState(false);
   const [focus,setFocus] = useState("");
   const [whole,setWhole] = useState(false);
+  const [detailRevision,setDetailRevision] = useState("");
   const [locked,setLocked] = useState(false);
   const endpoints = [route.origin,route.destination].sort();
   const origin = selected.find(code=>endpoints.includes(code)) ?? endpoints[0];
   const destination = endpoints.find(code=>code!==origin)!;
   const pair = route.origin + "-" + route.destination;
+  const params = new URLSearchParams(query);
+  if (fullRange) {
+    const [first,last] = fullRange.split("/");
+    params.set("date_from",first);
+    params.set("date_to",last);
+  }
+  const requestQuery = params.toString();
+  const restore = fullRange && <button type="button" className="text-teal-200 underline"
+    onClick={()=>setRange("")}>{tr("Return to selected dates","返回所选时段")}</button>;
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/overview/history?" + query + "&corridor=" + pair, {signal:controller.signal})
+    fetch("/api/overview/history?" + requestQuery + "&corridor=" + pair, {signal:controller.signal})
       .then(async res => {
         if (!res.ok) throw Error();
         const result: History = await res.json();
@@ -58,13 +79,23 @@ export function CorridorHistory({route, query, chinese, selected}: {
       })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [pair,query]);
+  }, [pair,requestQuery]);
 
-  if (failed) return <p>{tr("Monthly detail unavailable","暂无月度明细")}</p>;
+  if (failed) return <>{restore}<p>{tr("Monthly detail unavailable","暂无月度明细")}</p></>;
   if (!data) return <p>{tr("Loading monthly detail…","正在加载月度明细…")}</p>;
   const spans = data.coverage ?? [];
   const pairDates = spans.flatMap(r=>r.pair_first && r.pair_last ? [r.pair_first,r.pair_last] : []).sort();
-  const availability = spans.length > 0 && <details className="text-[11px] text-slate-200">
+  const first = pairDates[0], last = pairDates.at(-1);
+  const outside = first && last && (data.periods[0] < first || data.periods.at(-1)! > last);
+  const availability = <div className="space-y-1">
+    {restore || (first && last && (first !== data.periods[0] || last !== data.periods.at(-1)) &&
+      <button type="button" className="text-teal-200 underline" onClick={()=>setRange(first+"/"+last)}>
+        {tr("Longest available history","最长可用历史")} · {first} – {last}
+      </button>)}
+    {outside && <p className="text-amber-200">{tr(
+      "Part of this window falls outside the loaded pair history. Earlier or later trade is unknown.",
+      "所选时段部分超出已载入的双边历史，区间外的贸易额未知。")}</p>}
+    {spans.length > 0 && <details className="text-[11px] text-slate-200">
     <summary className="cursor-pointer text-teal-200">{tr("Observed history","已观测历史")} · {pairDates.length
       ? pairDates[0]+" – "+pairDates.at(-1) : tr("No pair records","无双边记录")}</summary>
     <p>{tr("Reporter ranges cover all partners. Gaps do not imply zero trade.",
@@ -77,15 +108,20 @@ export function CorridorHistory({route, query, chinese, selected}: {
         <td>{r.pair_months}{r.pair_first && <><br/>{r.pair_first} – {r.pair_last}</>}</td>
       </tr>)}</tbody>
     </table>
-  </details>;
+  </details>}
+  </div>;
   if (!data.rows.length) return <>{availability}<p>{tr("No records in this window. Trade is unknown.","当前时段无记录，贸易额未知。")}</p></>;
   type Pair = [number|null,number|null];
   const months = new Map<string,Pair>();
   const coverage = new Map<string,Set<string>>();
   const totals = new Map<string,[number|null,number|null]>();
-  let exports = 0, imports = 0, matched = 0;
+  const revisions = new Map<string, Set<string>>();
+  let exports = 0, imports = 0, matched = 0, excluded = 0;
   for (const row of data.rows) {
 
+    const versions = revisions.get(row.month) ?? new Set<string>();
+    versions.add(row.revision || "?");
+    revisions.set(row.month, versions);
     const amounts = totals.get(row.hs6) ?? [null,null];
     const side = row.origin === origin ? 0 : 1;
     const values: Pair = months.get(row.month) ?? [null,null];
@@ -97,34 +133,45 @@ export function CorridorHistory({route, query, chinese, selected}: {
     amounts[side] = (amounts[side] ?? 0) + row.value_usd;
     totals.set(row.hs6, amounts);
     if (row.exporter_usd !== null && row.importer_usd !== null) {
+      if (!row.exporter_evidence?.revision || row.exporter_evidence.revision !== row.importer_evidence?.revision) {
+        excluded++;
+        continue;
+      }
       exports += row.exporter_usd;
       imports += row.importer_usd;
       matched++;
     }
   }
+  const expectedProducts = data.products?.length ?? new Set([...totals.keys(),...spans.map(r=>r.hs6)]).size;
   const evidence = (code:string, period:string) => {
     const rows = data.rows.filter(r=>r.origin===code && r.month===period);
     if (!rows.length) return "—";
     const mirrors = rows.filter(r=>r.exporter_usd==null).length;
-    return !mirrors ? tr("Direct","直接申报") : mirrors===rows.length ?
+    const source = !mirrors ? tr("Direct","直接申报") : mirrors===rows.length ?
       tr("Mirror","镜像申报") : tr("Mixed","混合申报");
+    return rows.length < expectedProducts ? source+" · "+tr("Partial","部分覆盖") : source;
   };
   const peak = Math.max(1,...Array.from(months.values(), ([a,b])=>Math.max(a??0,b??0)));
   const step = 300/data.periods.length;
-  const expectedProducts = new Set([...totals.keys(),...spans.map(r=>r.hs6)]).size;
   const series = data.periods.map((period,i)=>{
     const [a,b] = months.get(period) ?? [null,null];
-    const comparable = a !== null && b !== null && coverage.get(period)?.size === expectedProducts*2;
+    const versions = revisions.get(period);
+    const revision = versions?.size === 1 && !versions.has("?") ? [...versions][0] : null;
+    const comparable = revision && a !== null && b !== null && coverage.get(period)?.size === expectedProducts*2;
     const net = comparable ? a-b : null;
     const gross = comparable ? a+b : null;
-    return {period,a,b,net,gross,x:(i+.5)*step};
+    return {period,a,b,net,gross,revision,x:(i+.5)*step};
   });
   const month = focus || Array.from(months.keys()).at(-1)!;
   const money = (v?:number|null) => v == null ? "—" : dollars.format(v);
   const current = series.find(p=>p.period===month)!;
   const signed = (v:number|null) => v===null ? "—" : (v>0 ? "+" : "")+money(v);
-  const periodNet = series.every(p=>p.net!==null) ? series.reduce((sum,p)=>sum+p.net!,0) : null;
-  const gap = exports ? ((imports / exports - 1)*100).toFixed(1)+"%" : tr("Unavailable","暂无");
+  const comparableCount = series.filter(p=>p.net!==null).length;
+  const versions = [...new Set(data.rows.map(r=>r.revision || "?"))].sort();
+  const crossesBreak = versions.length > 1;
+  const detailVersion = detailRevision || versions.at(-1)!;
+  const periodNet = !crossesBreak && series.every(p=>p.net!==null) ? series.reduce((sum,p)=>sum+p.net!,0) : null;
+  const gap = exports && !crossesBreak ? ((imports / exports - 1)*100).toFixed(1)+"%" : tr("Unavailable","暂无");
   const prior = data.previous;
   const displayed = new Map<string,Pair>();
   const chips = new Map<string,Pair>();
@@ -135,9 +182,14 @@ export function CorridorHistory({route, query, chinese, selected}: {
     pair[side] = (pair[side] ?? 0)+value;
     map.set(code,pair);
   };
-  for (const r of data.rows) if (whole || r.month===month) add(displayed,r.hs6,r.origin,r.value_usd);
+  const detailKeys = new Set<string>();
+  for (const r of data.rows) {
+    if (whole ? (r.revision || "?") !== detailVersion : r.month!==month) continue;
+    add(displayed,r.hs6,r.origin,r.value_usd);
+    if (r.hs6==="854232") detailKeys.add(r.month+r.origin);
+  }
   for (const r of data.memory_detail ?? []) {
-    if (!whole && r.month!==month) continue;
+    if (!detailKeys.has(r.month+r.origin)) continue;
     add(chips,r.code,r.origin,r.usd);
     titles.set(r.code,r.label);
   }
@@ -204,11 +256,11 @@ export function CorridorHistory({route, query, chinese, selected}: {
             {b!==null && <rect x={x-width/2} width={width} y={46} height={h(b)} fill="#6099ee"/>}
           </g>;
         })}
-        {series.map(({period,x,net},i)=>{
+        {series.map(({period,x,net,revision},i)=>{
           if (net===null) return null;
           const prev = series[i-1], y = 46-42*net/peak;
           return <g key={period}>
-            {prev?.net!=null && <line x1={prev.x} y1={46-42*prev.net/peak} x2={x} y2={y} stroke="white" strokeWidth="1.6"/>}
+            {prev?.net!=null && prev.revision===revision && <line x1={prev.x} y1={46-42*prev.net/peak} x2={x} y2={y} stroke="white" strokeWidth="1.6"/>}
             {(period===month || step>8 || (prev?.net==null && series[i+1]?.net==null)) &&
               <circle cx={x} cy={y} r={period===month?3.4:2} fill="white" stroke="#0b2034"/>}
           </g>;
@@ -220,8 +272,13 @@ export function CorridorHistory({route, query, chinese, selected}: {
       <span>{data.periods.at(-1)}</span>
     </div>
     <div>{month} · {tr("Two-way total","双向总额")} {money(current.gross)}</div>
-    {pairDates.length>0 && (month<pairDates[0] || month>pairDates[pairDates.length-1]) &&
-      <p className="text-amber-200">{tr("Outside observed pair history","超出该双边组合的已观测时段")}</p>}
+    <div className="flex justify-between gap-2 text-slate-200">
+      <span>{tr("Comparable months","可比月份")} {comparableCount} / {series.length}</span>
+      <span>{current.revision ?? (revisions.has(month) ? tr("Mixed or unknown HS revision","HS 版本不一致或未知") : "—")}</span>
+    </div>
+    {crossesBreak && <p className="text-amber-200">{tr(
+      "HS revisions change in this window. Net exports are shown separately by revision.",
+      "此时段跨越 HS 版本，净出口按版本分别显示。")}</p>}
     {availability}
     <div className="flex flex-wrap items-center gap-1 border-t border-white/15 pt-1">
       <b>{tr("Products","产品")}</b>
@@ -237,9 +294,17 @@ export function CorridorHistory({route, query, chinese, selected}: {
         {data.periods.map(m=><option key={m}>{m}</option>)}
       </select>
     </div>
+    {whole && crossesBreak && <div className="flex flex-wrap items-center gap-1">
+      <span>{tr("Totals by HS revision","按 HS 版本合计")}</span>
+      {versions.map(version=><button type="button" key={version}
+        className="rounded border border-white/30 px-1 aria-pressed:bg-teal-800"
+        aria-pressed={version===detailVersion} onClick={()=>setDetailRevision(version)}>
+        {version==="?" ? tr("Unknown","未知") : version}
+      </button>)}
+    </div>}
     <table aria-label={tr("Trade by product","按产品贸易额")} className="w-full text-right text-[10px]">
       <thead><tr><th className="text-left">HS6</th><th className="text-[#5ce3cf]">{forward}</th><th className="text-[#91baff]">{reverse}</th></tr></thead>
-      <tbody>{Array.from(totals.keys(),code=><tr key={code}>
+      <tbody>{Array.from(data.products ?? totals.keys(),code=><tr key={code}>
         <td className="text-left">{products[code]?.[chinese ? 1 : 0] ?? code}<br/>{code}</td>
         <td>{money(displayed.get(code)?.[0])}</td><td>{money(displayed.get(code)?.[1])}</td>
       </tr>)}</tbody>
@@ -262,8 +327,8 @@ export function CorridorHistory({route, query, chinese, selected}: {
     </p>}
     {(current.net === null || Array.from(totals.keys()).some(code => displayed.get(code)?.[0] == null || displayed.get(code)?.[1] == null)) && (
       <div className="text-[10px] text-slate-300/75 pt-0.5">
-        {tr("“—” means no report in one direction; net requires both directions for each product.",
-            "“—” 表示单边无申报；计算净额需各产品双向数据齐全。")}
+        {tr("Net requires both directions for every selected product in the same HS revision. Missing reports are unknown.",
+            "净额需所选各产品在同一 HS 版本下的双向数据齐全。缺失申报的金额未知。")}
       </div>
     )}
     <details>
@@ -284,6 +349,8 @@ export function CorridorHistory({route, query, chinese, selected}: {
         "两个等长时段内需相同产品、方向和申报来源连续覆盖。")}
     </details>
     <details><summary className="cursor-pointer text-teal-200">{tr("Matched mirror gap","匹配申报差异")} · {gap}</summary>
+      {crossesBreak && <p>{tr("No combined gap across HS revisions.","跨 HS 版本不计算合并差异。")}</p>}
+      {excluded > 0 && <p>{excluded} {tr("pairs excluded for different or unknown HS revisions.","组申报因 HS 版本不一致或未知而排除。")}</p>}
       {matched} {tr("matched month, product and direction pairs. Import reports divided by export reports, minus one. Each direction counts once in the trend.","组月份、产品和方向匹配记录。进口申报额除以出口申报额再减一。趋势中每个方向仅计一次。")}
     </details>
     {!data.preview && <button type="button" className="text-teal-200 underline" onClick={()=>{

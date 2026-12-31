@@ -431,6 +431,12 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path)
     assert api_client.get(path + "&hs6=852351").json()["memory_detail"] == []
     assert api_client.get(path + "&date_from=2026-02").json()["memory_detail"] == []
     assert detail["periods"] == ["2026-01", "2026-02"]
+    assert detail["products"] == ["854232", "852351", "847330"]
+    extended = api_client.get(path + "&date_from=2025-11&hs6=core").json()
+    assert extended["periods"] == ["2025-11", "2025-12", "2026-01", "2026-02"]
+    assert extended["products"] == ["854232", "852351"]
+    assert all(row["month"] >= "2026-01" for row in extended["rows"])
+    assert api_client.get(path + "&date_from=2025-13").status_code == 422
     scoped = api_client.get(path + "&hs6=854232&date_to=2026-01").json()["rows"]
     assert [(r["origin"], r["value_usd"], r["importer_usd"]) for r in scoped] == [
         ("DEU", 100, 110), ("FRA", 90, 90)]

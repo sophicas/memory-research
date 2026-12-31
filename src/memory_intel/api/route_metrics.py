@@ -105,6 +105,17 @@ def corridor_coverage(con, product_sql, params, a, b, origin, destination):
     ]
 
 
+def corridor_calendar(first, last):
+    """Retain gaps in the selected calendar even if every reporter is absent."""
+    def index(month):
+        year, number = map(int, month.split("-"))
+        if year < 1 or not 1 <= number <= 12:
+            raise ValueError("Invalid calendar month")
+        return year * 12 + number - 1
+
+    return [f"{i // 12:04d}-{i % 12 + 1:02d}" for i in range(index(first), index(last)+1)]
+
+
 def corridor_detail(con, where_sql, params, a, b, origin, destination):
     """Keep both reports for comparison. Count the exporter first, including zero."""
     rows = con.execute(f"""

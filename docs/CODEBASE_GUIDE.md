@@ -241,3 +241,20 @@ that panel and say nothing about the earliest possible official publication.
 * `revisions` groups observations by HS revision and source. Vintage
   identifiers distinguish releases. These counts do not track restatements
   between vintages.
+
+### Corridor calendar and comparability
+
+The corridor response includes the requested HS6 codes in `products`. Its
+`periods` array enumerates the inclusive calendar, even for months without
+declarations. The sparse `rows` array retains reported zeros. A month counts
+as comparable when the selected evidence covers every product in both
+directions with one known HS revision. Evidence can include mirror fills.
+A partial bar represents only the products with observations.
+
+The corridor's longest-history control uses the earliest and latest pair
+observations across selected products. It leaves the globe's dates unchanged.
+Full-period product detail separates HS revisions. A revision break interrupts
+the net line and suppresses a combined net and mirror percentage. For a
+single revision, the mirror comparison uses only exporter and importer
+declarations with matching known revisions. These checks do not harmonize
+valuation bases.

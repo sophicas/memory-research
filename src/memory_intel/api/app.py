@@ -1503,7 +1503,7 @@ def create_app(
             where_sql = " AND ".join(clauses)
 
             if corridor:
-                from memory_intel.api.route_metrics import (corridor_coverage, corridor_detail,
+                from memory_intel.api.route_metrics import (corridor_calendar, corridor_coverage, corridor_detail,
                                                             previous_corridor_window, corridor_memory_detail)
 
                 origin, destination = corridor.split("-")
@@ -1513,6 +1513,12 @@ def create_app(
                 a, b = aliases(origin), aliases(destination)
                 if not a or not b or origin == destination:
                     raise HTTPException(status_code=404, detail="Unknown corridor")
+                try:
+                    calendar = corridor_calendar(
+                        date_from or available_periods[0], date_to or available_periods[-1]
+                    ) if available_periods else []
+                except ValueError as exc:
+                    raise HTTPException(422, "Invalid calendar month") from exc
                 rows = corridor_detail(con, where_sql, params, a, b, origin, destination)
                 previous = previous_corridor_window(
                     con, product_sql, product_params, a, b, origin, destination,
@@ -1520,8 +1526,9 @@ def create_app(
                     available_periods[0], rows,
                 ) if available_periods else None
                 return {
-                    "vintage": vintage, "preview": local_preview, "periods": [m for m in available_periods
-                        if (not date_from or m >= date_from) and (not date_to or m <= date_to)],
+                    "vintage": vintage, "preview": local_preview, "periods": calendar,
+                    "products": (["854232", "852351"] if hs6 == "core" else
+                                 [hs6] if hs6 else ["854232", "852351", "847330"]),
                     "rows": rows, "previous": previous,
                     "coverage": corridor_coverage(
                         con, product_sql, product_params, a, b, origin, destination),

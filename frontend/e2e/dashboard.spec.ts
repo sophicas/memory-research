@@ -96,11 +96,17 @@ test('globe shows the leading route once and exposes its coverage on hover', asy
   await expect(tip).toContainText('Top export destination');
   // The snapshot fixture has no history parquet. Supply a separate bilateral fixture.
   await page.route("**/api/overview/history?*corridor=KOR-CHN", request => request.fulfill({
-    json: {vintage:"v20261201_000000", previous:null,
+    json: {vintage:"v20261201_000000", previous:null, products:["854232"],
+      coverage:[{reporter:"KOR",flow:"export",hs6:"854232",source_id:"trade_test",
+        revision:"HS2022",reporter_first:"2025-10",reporter_last:"2025-11",
+        pair_first:"2025-11",pair_last:"2025-11",pair_months:1}],
       memory_detail:[{month:"2025-11",origin:"KOR",code:"85423231",label:"DRAM",usd:7}],
-      periods:["2025-10","2025-11"], rows:[
-      {month:"2025-11",origin:"KOR",destination:"CHN",hs6:"854232",value_usd:10,exporter_usd:10,importer_usd:11},
-      {month:"2025-11",origin:"CHN",destination:"KOR",hs6:"854232",value_usd:4,exporter_usd:null,importer_usd:4},
+      periods:new URL(request.request().url()).searchParams.get("date_from")==="2025-11"
+        ? ["2025-11"] : ["2025-10","2025-11"], rows:[
+      {month:"2025-11",origin:"KOR",destination:"CHN",hs6:"854232",revision:"HS2022",
+        exporter_evidence:{revision:"HS2022"},importer_evidence:{revision:"HS2022"},
+        value_usd:10,exporter_usd:10,importer_usd:11},
+      {month:"2025-11",origin:"CHN",destination:"KOR",hs6:"854232",revision:"HS2022",value_usd:4,exporter_usd:null,importer_usd:4},
     ]},
   }));
   await globe.click({ position });
@@ -125,6 +131,13 @@ test('globe shows the leading route once and exposes its coverage on hover', asy
   await card.getByText("Download corridor CSV").click();
   expect((await download).suggestedFilename()).toBe("KOR-CHN-v20261201_000000.csv");
   await expect(card.getByText("Matched mirror gap · 10.0%")).toBeVisible();
+  await expect(card.getByText("Comparable months 1 / 2")).toBeVisible();
+  await card.getByRole("button",{name:/Longest available history/}).click();
+  await expect(card.getByText("Comparable months 1 / 1")).toBeVisible();
+  await expect(month).toHaveAttribute("aria-valuemax","0");
+  await card.getByRole("button",{name:"Return to selected dates"}).click();
+  await expect(month).toHaveAttribute("aria-valuemax","1");
+  await expect(globe).toHaveAttribute("data-selected-pair","CHN-KOR");
   await expect(page.getByText('Corridor breakdown', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Close corridor details' })).toBeVisible();
   await page.getByRole('button', { name: 'Close corridor details' }).click();
@@ -342,4 +355,37 @@ test("landscape fullscreen leaves room for the globe",async({page})=>{
   await card.getByRole("button",{name:"Close filters"}).click();
   await card.getByRole("button",{name:"Exit fullscreen"}).click();
   await expect(card.getByLabel("Route filter")).toHaveValue("mirror");
+});
+
+test('Chinese corridor keeps HS revisions separate and marks absent products', async ({page}) => {
+  const errors:string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.setViewportSize({width:1440,height:900});
+  await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+  await page.route("**/api/overview/history?*corridor=KOR-CHN", request => request.fulfill({
+    json:{vintage:"v20261201_000000", periods:["2021-12","2022-01"],products:["854232","852351"],
+      rows:["2021-12","2022-01"].flatMap((month,i)=>["KOR","CHN"].map((origin,j)=>({
+        month,origin,destination:j?"KOR":"CHN",hs6:"854232",revision:i?"HS2022":"HS2017",
+        exporter_usd:10+i,importer_usd:15,value_usd:10+i,
+        exporter_evidence:{revision:i?"HS2022":"HS2017"},importer_evidence:{revision:"HS2022"}
+      })))}
+  }));
+  await page.goto('/',{waitUntil:'networkidle'});
+  const globe=page.locator('canvas[aria-label*="可旋转"]');
+  await globe.evaluate(el=>el.scrollIntoView({block:'center'}));
+  const box=(await globe.boundingBox())!;
+  const radius=Math.min(box.height,box.width)*.43;
+  await globe.click({position:{x:box.width/2+.685*radius,y:box.height/2-.407*radius}});
+  await expect(page.getByText("可比月份 0 / 2")).toBeVisible();
+  await expect(page.getByText(/此时段跨越 HS 版本/)).toBeVisible();
+  await page.getByLabel("产品月份").selectOption("all");
+  const table=page.getByRole("table",{name:"按产品贸易额"});
+  await expect(table).toContainText("$11");
+  await expect(table).toContainText("852351");
+  await page.getByRole("button",{name:"HS2017",exact:true}).click();
+  await expect(table).toContainText("$10");
+  await expect(table).not.toContainText("$21");
+  await page.getByText("匹配申报差异 · 暂无").click();
+  await expect(page.getByText(/2 组申报因 HS 版本/)).toBeVisible();
+  expect(errors).toEqual([]);
 });
