@@ -1154,6 +1154,41 @@ def create_app(
         from memory_intel.orchestration.history import query_history
         return query_history(resolved_data, reporter, hs6, flow, partner)
 
+    @app.get("/api/industry/mix")
+    def industry_mix():
+        import duckdb
+        from memory_intel.orchestration.history import CN8_LABELS
+        pointer = resolved_data / "cn8" / "active.txt"
+        vintage = pointer.read_text(encoding="ascii").strip() if pointer.is_file() else ""
+        result = []
+        with duckdb.connect(config={"threads":2,"memory_limit":"512MB"}) as db:
+            for folder, glob, col, source in (
+                (pointer.parent / vintage if re.fullmatch(r"v[0-9]{8}_[0-9]{6}_cn", vintage) else None,
+                 "panel_????-??.parquet", "cn8", "'trade_eurostat_comext'"),
+                (national, "detail_*.parquet", "label", "source_id")):
+                files = [str(f) for f in folder.glob(glob)] if folder else []
+                if not files:
+                    continue
+                where = "WHERE starts_with(native_code, '854232')" if folder == national else ""
+                rows = db.execute(f"""
+                    SELECT month, flow, {source}, {col}, sum(usd)
+                    FROM read_parquet(?, union_by_name=true) {where} GROUP BY ALL ORDER BY month
+                """, [files]).fetchall()
+                result.extend(dict(month=m,flow=f,source=s,label=CN8_LABELS.get(k,k),usd=v)
+                              for m,f,s,k,v in rows if v is not None)
+            proxies = []
+            files = national_files + subscription_files
+            if files:
+                # Keep each reporter and source separate. Never total overlapping proxies.
+                proxies = [dict(reporter=r, source=s, code=c, month=m, usd=u)
+                           for r,s,c,m,u in db.execute("""
+                    SELECT reporter, source_id, hs6, month, sum(usd)
+                    FROM read_parquet(?, union_by_name=true)
+                    WHERE hs6 IN ('848620','848690','847150','847180') AND flow='export'
+                    GROUP BY ALL ORDER BY month
+                """, [files]).fetchall()]
+        return {"rows": result, "proxies": proxies}
+
     @app.get("/api/context")
     def context_data() -> dict[str, Any]:
         import json
@@ -1172,11 +1207,13 @@ def create_app(
             from memory_intel.orchestration.disclosures import load_disclosures
             disclosures = load_disclosures(resolved_data)
             merged_fin: list[dict[str, Any]] = []
-            seen_fin: set[tuple[str, str, str, str]] = set()
+            seen_fin: set[tuple[str, ...]] = set()
             for row in context_financials + list(disclosures.get("records") or []):
                 key_fin = (
                     str(row.get("company") or ""),
                     str(row.get("metric") or ""),
+                    str(row.get("basis") or ""),
+                    str(row.get("start") or ""),
                     str(row.get("period") or ""),
                     str(row.get("source") or ""),
                 )
@@ -1273,7 +1310,7 @@ def create_app(
 
     @app.get("/api/overview")
     def api_overview(
-        hs6: str = Query(default="", pattern="^(854232|852351|847330|core)?$"),
+        hs6: str = Query(default="", pattern="^(854232|852351|847330|848620|848690|847150|847180|core)?$"),
         period: str = Query(default="", pattern=r"^(\d{4}-\d{2})?$"),
     ) -> dict[str, Any]:
         from dataclasses import replace
@@ -1323,6 +1360,10 @@ def create_app(
 
     from memory_intel.orchestration.history_panel import HistoryPanel
 
+    from memory_intel.orchestration.national import active_national
+    national = active_national(resolved_data)
+    national_files = sorted(str(p) for p in national.glob("panel_*.parquet")) if national else []
+    subscription_files = []
     preview_rows = None
     preview_months = {}
     if local_preview:
@@ -1331,7 +1372,13 @@ def create_app(
 
         if os.getenv("K_SERVICE"):
             raise ValueError("Research previews are unavailable on Cloud Run")
-        preview_rows, preview_months = read_preview(resolved_data, local_preview)
+        from memory_intel.orchestration.local_preview import subscription_panel
+        subscription = subscription_panel(resolved_data, local_preview)
+        if subscription:
+            panel_file, preview_months = subscription
+            subscription_files.append(str(panel_file))
+        else:
+            preview_rows, preview_months = read_preview(resolved_data, local_preview)
     history_panel = HistoryPanel(preview_rows)
     _overview_history_cache = _BoundedLRUCache(maxsize=16)
 
@@ -1341,7 +1388,7 @@ def create_app(
         compact: bool = False,
         leaders_only: bool = False,
         counting: str = Query("routes", pattern="^(routes|declarations)$"),
-        hs6: str = Query(default="", pattern="^(854232|852351|847330|core)?$"),
+        hs6: str = Query(default="", pattern="^(854232|852351|847330|848620|848690|847150|847180|core)?$"),
         date_from: str = Query(default="", pattern=r"^(\d{4}-\d{2})?$"),
         date_to: str = Query(default="", pattern=r"^(\d{4}-\d{2})?$"),
     ) -> dict[str, Any]:
@@ -1363,7 +1410,7 @@ def create_app(
         if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", vintage):
             raise HTTPException(status_code=404, detail="Invalid active history pointer.")
         panel_dir = hist_dir / vintage
-        files = sorted(str(p) for p in panel_dir.glob("panel_*.parquet"))
+        files = sorted(str(p) for p in panel_dir.glob("panel_*.parquet")) + national_files + subscription_files
         if not files:
             raise HTTPException(status_code=404, detail="No history parquet files found.")
 
@@ -1404,8 +1451,13 @@ def create_app(
             iso2_map["GR"] = iso2_map["EL"]
         if "GB" not in iso2_map and "UK" in iso2_map:
             iso2_map["GB"] = iso2_map["UK"]
+        for alias, canonical in (("EL", "GR"), ("UK", "GB"), ("XS", "RS")):
+            if canonical in iso2_map:
+                iso2_map[alias] = iso2_map[canonical]
+        iso2_map.setdefault("XK", ("XKX", "XKX", "Kosovo", True))
+        iso2_map.setdefault("QA", ("QAT", "QAT", "Qatar", True))
         # Explicitly exclude special aggregate codes
-        for bad in ("EU", "EA", "QR", "QV", "QU", "QQ", "XC", "XL", "XS", "XW", "ZZ", "WW"):
+        for bad in ("EU", "EA", "QR", "QV", "QU", "QQ", "XC", "XL", "XW", "ZZ", "WW"):
             iso2_map.pop(bad, None)
 
         def _resolve_iso2(code: str) -> tuple[str, str, str, bool]:
@@ -1432,6 +1484,8 @@ def create_app(
             elif hs6:
                 clauses.append("hs6 = ?")
                 params.append(hs6)
+            else:
+                clauses.append("hs6 IN ('854232','852351','847330')")
             product_sql, product_params = " AND ".join(clauses), params.copy()
             if date_from:
                 clauses.append("month >= ?")
@@ -1685,7 +1739,7 @@ def create_app(
         try:
             from memory_intel.orchestration.history import query_cn8_report
             cn8_breakdown, cn8_checks = query_cn8_report(
-                resolved_data, date_from=date_from, date_to=date_to, vintage=cn8_vintage, parent_files=files,
+                resolved_data, date_from=date_from, date_to=date_to, vintage=cn8_vintage, parent_files=[p for p in files if p not in subscription_files and p not in national_files],
             )
         except (OSError, ValueError):
             cn8_breakdown, cn8_checks = [], {}
@@ -1842,7 +1896,7 @@ def create_app(
         if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", vintage):
             raise HTTPException(status_code=404, detail="Invalid active history pointer.")
         panel_dir = hist_dir / vintage
-        files = sorted(str(p) for p in panel_dir.glob("panel_*.parquet"))
+        files = sorted(str(p) for p in panel_dir.glob("panel_*.parquet")) + national_files + subscription_files
         if not files:
             raise HTTPException(status_code=404, detail="No history parquet files found.")
 
@@ -1919,12 +1973,19 @@ def create_app(
             if date_to and date_to.strip():
                 clauses.append("month <= ?")
                 params.append(date_to.strip())
+            def country_filter(code):
+                aliases = {"EL": "GR", "UK": "GB", "XS": "RS"}
+                canonical = aliases.get(code, code)
+                return [canonical] + [k for k,v in aliases.items() if v == canonical]
+
             if reporter and reporter.strip():
-                clauses.append("UPPER(reporter) = ?")
-                params.append(reporter.strip().upper())
+                key = reporter.strip().upper()
+                clauses.append("UPPER(reporter) IN ?")
+                params.append(country_filter(key))
             if partner and partner.strip():
-                clauses.append("UPPER(partner) = ?")
-                params.append(partner.strip().upper())
+                key = partner.strip().upper()
+                clauses.append("UPPER(partner) IN ?")
+                params.append(country_filter(key))
             if flow and flow.strip():
                 clauses.append("LOWER(flow) = ?")
                 params.append(flow.strip().lower())
@@ -1969,7 +2030,8 @@ def create_app(
             )
             page_rows = con.execute(
                 f"""
-                SELECT month, reporter, partner, hs6, flow, revision, euros, usd, kg, source_id, valuation
+                SELECT month, reporter, partner, hs6, flow, revision, euros, usd, kg, source_id, valuation,
+                       qty, qty_unit, kg_estimated, re_export_flag, native_currency, native_value
                 FROM panel
                 WHERE {where_sql}
                 ORDER BY {order_col} {order_dir}, usd DESC, month, reporter, partner, hs6, flow
@@ -2066,7 +2128,7 @@ def create_app(
             {
                 "observation_id": f"hist_{m}_{rep}_{part}_{hs6}_{fl}",
                 "source_id": source,
-                "dataset_id": "UN Comtrade preview" if source == "trade_un_comtrade" else "DS-045409",
+                "dataset_id": ("UN Comtrade subscription" if subscription_files else "UN Comtrade preview") if source == "trade_un_comtrade" else ("DS-045409" if source == "trade_eurostat_comext" else source),
                 "reporter_code_native": str(rep),
                 "reporter_name_native": str(rep),
                 "partner_code_native": str(part),
@@ -2079,23 +2141,28 @@ def create_app(
                 "classification_system": "HS",
                 "classification_revision": str(rev or "HS2022"),
                 "customs_regime": "total" if source == "trade_un_comtrade" else "direct",
-                "native_value": float(eur) if eur is not None else float(usd) if source == "trade_un_comtrade" else None,
-                "native_currency": "USD" if source == "trade_un_comtrade" else "EUR",
-                "source_usd_value": float(usd) if source == "trade_un_comtrade" else None,
-                "derived_usd_value": None if source == "trade_un_comtrade" else round(float(usd), 2),
+                "native_value": float(native) if native is not None else None,
+                "native_currency": currency,
+                "source_usd_value": float(usd) if currency == "USD" else None,
+                "derived_usd_value": None if currency == "USD" else round(float(usd), 2),
                 "canonical_usd_value": round(float(usd), 2) if usd is not None else None,
                 "quantity_1": round(float(kg), 2) if kg is not None else None,
                 "quantity_1_unit": "kg",
                 "implied_unit_value_usd": round(float(usd) / float(kg), 2) if (usd is not None and kg and float(kg) > 0) else None,
                 "unit_value_valid": bool(usd is not None and kg and float(kg) > 0),
                 "valuation_basis": basis,
-                "re_export_indicator": None if source == "trade_un_comtrade" else False,
+                "re_export_indicator": {"direct_only": False, "re_export_only": True}.get(flag),
+                "re_export_flag": flag,
+                "kg_estimated": estimated,
+                "quantity_2": qty,
+                "quantity_2_unit": unit,
                 "quality_status": "observed",
                 "licence_status": "local_only" if source == "trade_un_comtrade" else "permitted",
-                "vintage_id": local_preview if source == "trade_un_comtrade" else vintage,
+                "vintage_id": local_preview if source == "trade_un_comtrade" else (
+                    national.name if national and source != "trade_eurostat_comext" else vintage),
                 "is_synthetic": False,
             }
-            for m, rep, part, hs6, fl, rev, eur, usd, kg, source, basis in page_rows
+            for m, rep, part, hs6, fl, rev, eur, usd, kg, source, basis, qty, unit, estimated, flag, currency, native in page_rows
         ]
 
         hhi_total = sum(float(v or 0.0) for _, v in all_rep_sums if v and float(v) > 0)
@@ -2897,6 +2964,7 @@ def create_app(
 
     @app.get("/api/operator/sources")
     def api_operator_sources() -> dict[str, Any]:
+        import os
         app_cfg = catalog.load_app_config()
         gate = app_cfg.get("gate_status") or {}
         sources = catalog.load_sources()
@@ -2921,6 +2989,7 @@ def create_app(
         return {
             "gate_1_approved": bool(gate.get("gate_1_approved", False)),
             "live_ingestion_enabled": bool(gate.get("live_ingestion_enabled", False)),
+            "refresh_available": not bool(os.getenv("K_SERVICE")),
             "total_count": len(enriched),
             "blocked_count": sum(1 for s in enriched if s.get("status") == "blocked"),
             "active_snapshot": {
@@ -2943,6 +3012,10 @@ def create_app(
 
     @app.post("/api/operator/refresh", status_code=202)
     def api_operator_refresh(payload: RefreshRequest) -> dict[str, Any]:
+        import os
+
+        if os.getenv("K_SERVICE"):
+            raise HTTPException(403, "Refresh disabled on public endpoint")
         app_cfg = catalog.load_app_config()
         gate = app_cfg.get("gate_status") or {}
         gate_1_approved = bool(gate.get("gate_1_approved", False))

@@ -154,3 +154,26 @@ def test_prepare_bundle_preserves_package_backups_and_skips_node_modules_and_cac
     assert not (bundle / "data" / "asia").exists()
     assert not (bundle / ".env").exists()
     assert not (bundle / ".env.local").exists()
+
+
+def test_bundle_includes_only_promoted_cn8(tmp_path):
+    import pytest
+    source = tmp_path / "src"
+    _make_minimal_source(source)
+    cn = source / "data" / "cn8"
+    version = cn / "v20261231_010203_cn"
+    version.mkdir(parents=True)
+    (cn / "active.txt").write_text(version.name)
+    (version / "manifest.json").write_text("{}")
+    (version / "panel_2022-01.parquet").touch()
+    (cn / "draft").mkdir()
+    (version / "private.txt").touch()
+    dest = tmp_path / "bundle"
+    prepare_bundle(source, dest)
+    copied = dest / "data" / "cn8"
+    assert (copied / version.name / "panel_2022-01.parquet").exists()
+    assert not (copied / "draft").exists()
+    assert not (copied / version.name / "private.txt").exists()
+    (source / "data/history/panel_comtrade_any.parquet").touch()
+    with pytest.raises(ValueError, match="Comtrade"):
+        prepare_bundle(source, tmp_path / "blocked")

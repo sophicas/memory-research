@@ -23,17 +23,31 @@ class HistoryPanel:
             # Restrict the panel to individual, directed HS6 declarations.
             # Nulls cannot displace a mirror. A reported zero remains a value.
             db.execute("""
-                CREATE TABLE declarations AS
-                SELECT month, reporter, partner, hs6, flow, revision, euros, usd, kg,
-                       'trade_eurostat_comext' AS source_id,
-                       CASE WHEN flow = 'export' THEN 'FOB' ELSE 'CIF' END AS valuation
-                FROM read_parquet(?)
+                CREATE TABLE candidates AS
+                SELECT month, reporter, partner, hs6, flow, revision, euros, usd, IF(kg_estimated, NULL, kg) AS kg,
+                       coalesce(source_id, 'trade_eurostat_comext') AS source_id,
+                       coalesce(valuation, CASE
+                           WHEN coalesce(source_id,'trade_eurostat_comext') <> 'trade_eurostat_comext'
+                               THEN 'unspecified'
+                           WHEN flow='export' THEN 'FOB' ELSE 'CIF' END) AS valuation,
+                       coalesce(native_currency, IF(euros IS NOT NULL, 'EUR','USD')) AS native_currency,
+                       coalesce(native_value, euros, usd) AS native_value,
+                       qty, qty_unit, coalesce(kg_estimated, false) AS kg_estimated,
+                       coalesce(re_export_flag, 'unspecified') AS re_export_flag
+                FROM (
+                    SELECT * FROM read_parquet(?, union_by_name=true)
+                    UNION ALL BY NAME
+                    SELECT NULL::DOUBLE euros, NULL::DOUBLE kg, NULL::VARCHAR native_currency, NULL::DOUBLE native_value, NULL::VARCHAR source_id, NULL::VARCHAR valuation,
+                           NULL::DOUBLE qty, NULL::VARCHAR qty_unit,
+                           NULL::BOOLEAN kg_estimated, NULL::VARCHAR re_export_flag
+                    WHERE false
+                )
                 WHERE usd IS NOT NULL AND isfinite(usd) AND usd >= 0
                   AND flow IN ('export', 'import')
+                  AND coalesce(re_export_flag,'unspecified') <> 're_export_only'
                   AND regexp_full_match(hs6, '[0-9]{6}')
                   AND regexp_full_match(reporter, '[A-Z]{2}')
                   AND regexp_full_match(partner, '[A-Z]{2}')
-                  AND reporter <> partner
                   AND reporter NOT IN ('EU','EA','WW','XX','ZZ','XC','XL','XW')
                   AND partner NOT IN ('EU','EA','WW','XX','ZZ','XC','XL','XW')
                   AND (reporter NOT LIKE 'Q%' OR reporter = 'QA')
@@ -44,29 +58,45 @@ class HistoryPanel:
 
                 db.register("preview", pa.Table.from_pylist(self.preview_rows))
                 db.execute("""
-                    INSERT INTO declarations
+                    INSERT INTO candidates
                     SELECT month, reporter, partner, hs6, flow, revision,
-                           NULL, usd, kg, source, valuation
+                           NULL, usd, IF(kg_estimated, NULL, kg), source, valuation, 'USD', usd,
+                           NULL, NULL, kg_estimated, 'unspecified'
                     FROM preview
-                    WHERE reporter NOT IN (SELECT DISTINCT reporter FROM declarations)
+                    WHERE usd IS NOT NULL
                 """)
                 db.unregister("preview")
             # Retain native codes for the evidence table. Match aliases only
             # in the internal keys used to identify the two sides.
             db.execute("""
-                CREATE VIEW keyed AS SELECT *,
+                CREATE VIEW raw_keys AS SELECT *,
                   CASE reporter WHEN 'EL' THEN 'GR' WHEN 'UK' THEN 'GB'
                                 WHEN 'XS' THEN 'RS' ELSE reporter END AS r,
                   CASE partner WHEN 'EL' THEN 'GR' WHEN 'UK' THEN 'GB'
                                WHEN 'XS' THEN 'RS' ELSE partner END AS p
-                FROM declarations
+                FROM candidates
             """)
             conflict = db.execute("""
-                SELECT 1 FROM keyed GROUP BY month, hs6, r, p, flow
+                SELECT 1 FROM raw_keys GROUP BY month, hs6, r, p, flow, source_id
                 HAVING count(*) > 1 OR r=p LIMIT 1
             """).fetchone()
             if conflict:
                 raise ValueError("Duplicate or self-reported HS6 corridor in history panel")
+            # Resolve competing declarations before building either counting mode.
+            db.execute("""
+                CREATE TABLE keyed AS SELECT * FROM raw_keys
+                QUALIFY row_number() OVER (
+                    PARTITION BY month, hs6, r, p, flow
+                    ORDER BY CASE
+                      WHEN source_id IN ('trade_us_census','trade_jp_estat',
+                           'trade_sg_singstat','trade_hk_csd','trade_tw_customs',
+                           'trade_eurostat_comext') THEN 1
+                      WHEN source_id='trade_un_comtrade' THEN 6 ELSE 5 END, source_id
+                ) = 1
+            """)
+            db.execute("DROP VIEW raw_keys")
+            db.execute("DROP TABLE candidates")
+            db.execute("CREATE VIEW declarations AS SELECT * EXCLUDE(r,p) FROM keyed")
             # Suppress the import only when its exact reverse declaration is
             # present. Resolve this BEFORE applying user filters or pagination.
             db.execute("""

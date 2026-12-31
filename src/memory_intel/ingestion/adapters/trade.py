@@ -691,6 +691,7 @@ class JapanEStatAdapter(BaseSourceAdapter):
                     "source_id": self.config.source_id,
                     "stats_data_id": table_id,
                     "reporter": "JPN",
+                    "dimensions": {k[1:]: v for k, v in entry.items() if k.startswith("@")},
                     "cat01": entry.get("@cat01"),
                     "area": entry.get("@area"),
                     "period_code": entry.get("@time"),

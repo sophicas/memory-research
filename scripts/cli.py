@@ -443,6 +443,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     rich.set_defaults(func=run_rich)
     context = sub.add_parser("refresh-context")
+    context.add_argument("--start-year", type=int)
     context.add_argument("--allow-live", action="store_true")
     context.add_argument("--data-dir", type=Path, default=REPO_ROOT / "data")
 
@@ -451,7 +452,7 @@ def build_parser() -> argparse.ArgumentParser:
 
         from memory_intel.orchestration.context import refresh_context
         load_dotenv(REPO_ROOT / ".env", interpolate=False)
-        refresh_context(args.data_dir, allow_live=args.allow_live)
+        refresh_context(args.data_dir, allow_live=args.allow_live, start_year=args.start_year)
         return 0
 
     context.set_defaults(func=run_context)
@@ -484,6 +485,7 @@ def build_parser() -> argparse.ArgumentParser:
     history = sub.add_parser("refresh-history")
     history.add_argument("--allow-live", action="store_true")
 
+    history.add_argument("--start-year", type=int)
     history.add_argument("--end", default="2026-10")
     history.add_argument("--cn8", action="store_true")
     history.add_argument("--resume", help="Continue an interrupted, verified vintage")
@@ -491,7 +493,7 @@ def build_parser() -> argparse.ArgumentParser:
     def run_history(args):
         from memory_intel.orchestration.history import build_history
         print(build_history(REPO_ROOT / "data", allow_live=args.allow_live, end=args.end,
-                            detail=args.cn8, resume=args.resume))
+                            detail=args.cn8, resume=args.resume, start_year=args.start_year))
         return 0
 
     history.set_defaults(func=run_history)

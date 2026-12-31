@@ -3,13 +3,18 @@ import csv
 import io
 import os
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from zipfile import BadZipFile, ZipFile
 
 import httpx
 
 
 DART_STATEMENT_LABELS = {
+    ("BS", "ifrs-full_Inventories"): "Inventory",
+    ("BS", "ifrs-full_CashAndCashEquivalents"): "Cash",
+    ("BS", "ifrs-full_LongtermBorrowings"): "Noncurrent long-term debt",
+    ("IS", "ifrs-full_GrossProfit"): "Gross profit",
+    ("CIS", "ifrs-full_GrossProfit"): "Gross profit",
     ("IS", "ifrs-full_Revenue"): "Revenue",
     ("CIS", "ifrs-full_Revenue"): "Revenue",
     ("IS", "dart_OperatingIncomeLoss"): "Operating income",
@@ -65,7 +70,7 @@ def _parse_int_amount(raw):
         return None
 
 
-def parse_dart(payload, year, company):
+def parse_dart(payload, year, company, quarter=None):
     if payload.get("status") != "000":
         raise ValueError("DART returned no accounts")
     rows = payload.get("list")
@@ -79,6 +84,9 @@ def parse_dart(payload, year, company):
         sj_div = r.get("sj_div")
         account_id = r.get("account_id")
         metric = DART_STATEMENT_LABELS.get((sj_div, account_id))
+        # Interim cash flow statements can be cumulative. Never treat YTD as a quarter.
+        if quarter in (2, 3) and sj_div == "CF":
+            continue
         if not metric or not r.get("currency") or not r.get("rcept_no"):
             continue
         value = _parse_int_amount(r.get("thstrm_amount"))
@@ -91,16 +99,26 @@ def parse_dart(payload, year, company):
         entry = dict(
             company=company,
             metric=metric,
-            period=year,
+            period=f"{year} Q{quarter}" if quarter else year,
             unit=r["currency"],
             value=value,
             filing=r["rcept_no"],
-            basis="annual",
+            basis="quarterly" if quarter else "annual",
             statement=sj_div,
         )
         if metric == "Capex":
             entry["note"] = "Cash purchases of property, plant and equipment (investing activities)"
         result.append(entry)
+    by_metric = {row["metric"]:row for row in result}
+    for a,b,label in [("Gross profit","Revenue","Gross margin"), ("Operating cash flow","Capex","FCF")]:
+        if a in by_metric and b in by_metric:
+            x,y = by_metric[a],by_metric[b]
+            if x["filing"] != y["filing"] or x["unit"] != y["unit"]:
+                continue
+            if label == "Gross margin" and y["value"] > 0:
+                result.append(dict(x, metric=label, calculated=True, unit="%", value=100*x["value"]/y["value"]))
+            elif label == "FCF":
+                result.append(dict(x, metric=label, calculated=True, value=x["value"]-abs(y["value"])))
     return result
 
 
@@ -194,15 +212,45 @@ def find_latest_edinet_doc(
 
 
 def keyed_filings(client, writer, output):
-    year = str(datetime.now(UTC).year - 1)
+    current = datetime.now(UTC).year
     jobs = []
     if os.getenv("KR_DART_API_KEY"):
         for corp, company in [("00126380", "Samsung Electronics"), ("00164779", "SK hynix")]:
-            jobs.append(("filings_kr_dart", corp, "https://opendart.fss.or.kr/api/fnlttSinglAcntAll.json",
-                         dict(crtfc_key=os.environ["KR_DART_API_KEY"], corp_code=corp, bsns_year=year,
-                              reprt_code="11011", fs_div="CFS"), company))
+            for year in range(current-3, current+1):
+                if year >= current-1:
+                    for quarter, report in enumerate(("11013", "11012", "11014"), 1):
+                        if year == current and quarter*3 >= datetime.now(UTC).month:
+                            continue
+                        jobs.append(("filings_kr_dart", f"{corp}_{year}_q{quarter}",
+                                     "https://opendart.fss.or.kr/api/fnlttSinglAcntAll.json",
+                                     dict(crtfc_key=os.environ["KR_DART_API_KEY"], corp_code=corp,
+                                          bsns_year=str(year), reprt_code=report, fs_div="CFS"), company))
+                if year == current:
+                    continue
+                jobs.append(("filings_kr_dart", f"{corp}_{year}", "https://opendart.fss.or.kr/api/fnlttSinglAcntAll.json",
+                             dict(crtfc_key=os.environ["KR_DART_API_KEY"], corp_code=corp, bsns_year=str(year),
+                                  reprt_code="11011", fs_div="CFS"), company))
     doc = os.getenv("JP_EDINET_DOCUMENT_ID", "")
-    if os.getenv("JP_EDINET_API_KEY") and re.fullmatch(r"S[A-Z0-9]{7}", doc):
+    if os.getenv("JP_EDINET_API_KEY") and not doc:
+        # Search the annual filing window for the March year-end issuer.
+        now = datetime.now(UTC).date()
+        june = now.year if now.month >= 6 else now.year - 1
+        for offset in range(35):
+            day = now.replace(year=june, month=7, day=5) - timedelta(days=offset)
+            if day > now or day.weekday() >= 5:
+                continue
+            try:
+                response = client.get("https://api.edinet-fsa.go.jp/api/v2/documents.json",
+                    params={"date":day.isoformat(),"type":2,"Subscription-Key":os.environ["JP_EDINET_API_KEY"]})
+                response.raise_for_status()
+                doc = find_latest_edinet_doc(response.json())
+                if doc:
+                    break
+            except (ValueError, httpx.HTTPError):
+                break
+        if not doc:
+            output["unavailable"].append(["Kioxia", "No verified annual document"])
+    if os.getenv("JP_EDINET_API_KEY") and re.fullmatch(r"S[A-Z0-9]{7}", doc or ""):
         jobs.append(("filings_jp_edinet", doc, "https://api.edinet-fsa.go.jp/api/v2/documents/" + doc,
                      {"type": 5, "Subscription-Key": os.environ["JP_EDINET_API_KEY"]}, "Kioxia"))
     for source, key, url, params, company in jobs:
@@ -212,7 +260,8 @@ def keyed_filings(client, writer, output):
                 raise ValueError("Invalid HTTP status")
             stamp = datetime.now(UTC).isoformat()
             jp = source == "filings_jp_edinet"
-            rows = parse_edinet(response.content, key) if jp else parse_dart(response.json(), year, company)
+            rows = parse_edinet(response.content, key) if jp else parse_dart(response.json(), params["bsns_year"], company,
+                {"11013":1,"11012":2,"11014":3}.get(params["reprt_code"]))
             if not rows:
                 raise ValueError("No matching disclosure")
             writer.write(source_id=source, vintage=output["vintage"], artifact_id=key,

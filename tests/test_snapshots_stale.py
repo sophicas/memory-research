@@ -284,7 +284,12 @@ def test_13_step_async_orchestrator_stale_fallback_and_restore_roundtrip(tmp_pat
 
     first_last_good = job1.last_good_snapshot_id
 
-    # Gate 1 guard blocks live refresh when synthetic_fixtures=False.
+    # Exercise a closed gate independently of the deployed defaults.
+    import yaml
+    config = yaml.safe_load(orchestrator.config_path.read_text(encoding="utf8"))
+    config["gate_status"].update(gate_1_approved=False, live_ingestion_enabled=False)
+    orchestrator.config_path = tmp_path / "closed.yaml"
+    orchestrator.config_path.write_text(yaml.safe_dump(config), encoding="utf8")
     old_ts = (datetime.now(UTC) - timedelta(days=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
     job_blocked = orchestrator.run_refresh(
         synthetic_fixtures=False,

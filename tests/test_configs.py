@@ -67,12 +67,12 @@ def test_moneyrecipe_excluded_from_sources_and_logged_as_unverified_lead() -> No
     assert "PENDING GATE 1 MAINTAINER SIGN-OFF" in rights_log
 
 
-def test_app_yaml_locked_thresholds_and_gate1_stop() -> None:
+def test_app_yaml_locked_thresholds_and_gate1_defaults() -> None:
     cfg = _load_yaml(REPO_ROOT / "config" / "app.yaml")
     assert cfg["server"]["host"] == "127.0.0.1"
     assert cfg["server"]["port"] == 8000
-    assert cfg["gate_status"]["live_ingestion_enabled"] is False
-    assert cfg["gate_status"]["gate_1_approved"] is False
+    assert cfg["gate_status"]["live_ingestion_enabled"] is True
+    assert cfg["gate_status"]["gate_1_approved"] is True
 
     ret = cfg["retention"]
     assert ret["raw_months"] == 24

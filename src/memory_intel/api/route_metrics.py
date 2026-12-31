@@ -92,20 +92,24 @@ def corridor_detail(con, where_sql, params, a, b, origin, destination):
     rows = con.execute(f"""
         WITH bilateral AS (
             SELECT month, hs6, flow, usd, r, p,
+                   struct_pack(source_id := source_id, valuation := valuation,
+                               re_export_flag := re_export_flag, revision := revision) AS evidence,
                    IF(flow='export', r, p) AS src,
                    IF(flow='export', p, r) AS dst
             FROM keyed WHERE {where_sql}
               AND ((r IN ? AND p IN ?) OR (r IN ? AND p IN ?))
         )
         SELECT month, hs6, src, dst, max(usd) FILTER(flow='export'),
-               max(usd) FILTER(flow='import')
+               max(usd) FILTER(flow='import'),
+               first(evidence) FILTER(flow='export'), first(evidence) FILTER(flow='import')
         FROM bilateral GROUP BY month, hs6, src, dst ORDER BY month, hs6, src, dst
     """, [*params, a, b, b, a]).fetchall()
     return [
         dict(month=month, hs6=hs6, origin=origin if src in a else destination,
              destination=destination if src in a else origin, exporter_usd=ex,
-             importer_usd=im, value_usd=ex if ex is not None else im)
-        for month, hs6, src, dst, ex, im in rows
+             importer_usd=im, value_usd=ex if ex is not None else im,
+             exporter_evidence=exporter, importer_evidence=importer, **(exporter or importer))
+        for month, hs6, src, dst, ex, im, exporter, importer in rows
     ]
 
 
@@ -128,10 +132,12 @@ def previous_corridor_window(con, product_sql, product_params, a, b, origin, des
     previous = corridor_detail(con, product_sql + " AND month BETWEEN ? AND ?",
                                [*product_params, first, last], a, b, origin, destination)
 
+    comparable = [field for field in ("revision", "source_id") if all(field in r for r in rows)]
+
     def profile(records):
         grouped = {}
         for row in records:
-            key = (row["origin"], row["hs6"], row["exporter_usd"] is not None)
+            key = (row["origin"], row["hs6"], row["exporter_usd"] is not None, *(row.get(k) for k in comparable))
             grouped.setdefault(key, set()).add(row["month"])
         return grouped
 
@@ -145,29 +151,43 @@ def previous_corridor_window(con, product_sql, product_params, a, b, origin, des
 
 
 def corridor_memory_detail(con, root, vintage, rows, a, b, origin, destination):
-    """Match Comext children to the exact declaration retained in routes."""
+    """Match national children to the exact declaration retained in routes."""
     import re
     from memory_intel.orchestration.history import CN8_LABELS
 
-    if not vintage or not re.fullmatch(r"v[0-9]{8}_[0-9]{6}_cn", vintage):
-        return []
     months = {r["month"] for r in rows if r["hs6"] == "854232"}
-    files = sorted(str(path) for path in (root / "cn8" / vintage).glob("panel_????-??.parquet")
-                   if path.stem[6:] in months)
-    if not files:
+    if not months:
         return []
-    detail = con.execute("""
-        WITH chosen AS (
-          SELECT month, reporter, partner, flow, IF(flow='export', r, p) AS src
-          FROM routes
-          WHERE source_id='trade_eurostat_comext' AND hs6='854232'
-            AND ((r IN ? AND p IN ?) OR (r IN ? AND p IN ?))
-        )
-        SELECT month, src, cn8, round(sum(usd), 2)
-        FROM read_parquet(?) JOIN chosen USING (month, reporter, partner, flow)
-        WHERE regexp_full_match(cn8, '854232[0-9]{2}') AND isfinite(usd) AND usd>=0
-        GROUP BY month, src, cn8 ORDER BY month, src, cn8
-    """, [a, b, b, a, files]).fetchall()
-    return [dict(month=month, origin=origin if src in a else destination, code=code,
-                 label=CN8_LABELS.get(code, "Other memory"), usd=value)
-            for month, src, code, value in detail if month in months]
+    groups = []
+    if vintage and re.fullmatch(r"v[0-9]{8}_[0-9]{6}_cn", vintage):
+        groups.append((sorted(str(path) for path in (root / "cn8" / vintage).glob("panel_????-??.parquet")
+                              if path.stem[6:] in months),
+                       "cn8", "'trade_eurostat_comext'", "NULL::VARCHAR"))
+    from memory_intel.orchestration.national import active_national
+    folder = active_national(root)
+    if folder:
+        groups.append(([str(p) for p in folder.glob("detail_*.parquet") if p.stem[-7:] in months],
+                       "native_code", "source_id", "label"))
+    out = []
+    for files, code, source, label in groups:
+        if not files:
+            continue
+        detail = con.execute(f"""
+            WITH chosen AS (
+                SELECT month, reporter, partner, flow, source_id, IF(flow='export', r, p) AS src
+                FROM routes WHERE hs6='854232'
+                AND ((r IN ? AND p IN ?) OR (r IN ? AND p IN ?))
+            ), children AS (
+                SELECT month, reporter, partner, flow, {source} AS source_id, {code} AS native,
+                       {label} AS subtype, usd FROM read_parquet(?, union_by_name=true)
+            )
+            SELECT month, src, native, source_id, subtype, round(sum(usd), 2)
+            FROM children JOIN chosen USING (month, reporter, partner, flow, source_id)
+            WHERE regexp_full_match(native, '854232[0-9]{{2,4}}') AND isfinite(usd) AND usd>=0
+            GROUP BY ALL ORDER BY month, src, native
+        """, [a,b,b,a,files]).fetchall()
+        out.extend(dict(month=m, origin=origin if src in a else destination, code=native,
+                        native_code=native, source_id=source_id,
+                        label=subtype or CN8_LABELS.get(native, "Other memory"), usd=value)
+                   for m,src,native,source_id,subtype,value in detail if m in months)
+    return out

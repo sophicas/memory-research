@@ -103,6 +103,7 @@ export const api = {
     fetchJson<{
       gate_1_approved: boolean;
       live_ingestion_enabled: boolean;
+      refresh_available: boolean;
       total_count: number;
       blocked_count: number;
       active_snapshot?: {

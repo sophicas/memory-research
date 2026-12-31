@@ -29,6 +29,7 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
   } | null>(null);
   const [sources, setSources] = useState<{
     gate_1_approved: boolean;
+    refresh_available: boolean;
     live_ingestion_enabled: boolean;
     total_count: number;
     blocked_count: number;
@@ -181,17 +182,16 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
               {tr("13-Step Async Refresh Orchestrator", "13 步异步刷新编排器")}
             </h2>
             <p className="text-xs text-[#64748b] mt-0.5">
-              {tr(
-                "Safe offline demo refresh uses SYNTHETIC fixtures. Live API ingestion is gated by Gate 1.",
-                "安全离线演示刷新使用合成（SYNTHETIC）测试夹具。实时 API 采集受 Gate 1 门禁管控。"
-              )}
+              {sources?.refresh_available
+                ? tr("Demo refresh uses synthetic data. Use local scripts for official sources.", "演示刷新使用合成数据。官方数据请通过本地脚本更新。")
+                : tr("Refresh is unavailable on this endpoint.", "此端点不支持刷新。")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void startSyntheticRefresh()}
-              disabled={activeJob?.status === "running" || activeJob?.status === "queued"}
+              disabled={!sources?.refresh_available || activeJob?.status === "running" || activeJob?.status === "queued"}
               className="inline-flex items-center gap-1.5 rounded-sm bg-[#051c2c] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#132a42] disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" aria-hidden="true" />
@@ -200,14 +200,10 @@ export function OperatorPage({ onSnapshotUpdated }: { onSnapshotUpdated?: () => 
             <button
               type="button"
               disabled
-              title={tr(
-                "Blocked by Gate 1: set gate_1_approved=true and live_ingestion_enabled=true in config/app.yaml after maintainer sign-off.",
-                "受 Gate 1 拦截：需维护者签核后在 config/app.yaml 中设置 gate_1_approved=true 且 live_ingestion_enabled=true。"
-              )}
               className="inline-flex items-center gap-1.5 rounded-sm border border-[#dde2e8] bg-[#f4f6f8] px-3.5 py-2 text-xs font-medium text-[#64748b] cursor-not-allowed"
             >
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              {tr("Live Refresh (Gate 1 Closed)", "实时刷新（Gate 1 已关闭）")}
+              {tr("Live refresh via local scripts", "通过本地脚本实时刷新")}
             </button>
           </div>
         </div>

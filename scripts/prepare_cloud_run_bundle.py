@@ -58,9 +58,43 @@ def prepare_bundle(source: Path, output: Path) -> Path:
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
         raise ValueError("Missing required promoted data: " + ", ".join(missing))
+    import re
+
+    # Only include promoted CN8 files. Never package a local subscription panel.
+    if any((data / "history").rglob("panel_comtrade*.parquet")):
+        raise ValueError("Local Comtrade panels cannot enter a public bundle")
+    pointer = data / "cn8" / "active.txt"
+    if pointer.is_file():
+        version = pointer.read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}_cn", version):
+            raise ValueError("Invalid CN8 vintage")
+        src = pointer.parent / version
+        if not (src / "manifest.json").is_file() or not any(src.glob("panel_????-??.parquet")):
+            raise ValueError("Incomplete CN8 vintage")
+    public_panels = list((data / "history").rglob("*.parquet"))
+    national_files = []
+    national = data / "national" / "active.txt"
+    if national.is_file():
+        nv = national.read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", nv):
+            raise ValueError("Invalid national vintage")
+        nsrc = national.parent / nv
+        national_files = [p for p in nsrc.glob("*.parquet")
+                          if re.fullmatch(r"(panel|detail)_(US|JP|SG|HK)_[0-9]{4}-[0-9]{2}\.parquet", p.name)]
+        if not national_files or not (nsrc / "manifest.json").is_file():
+            raise ValueError("Incomplete national vintage")
+        public_panels.extend(national_files)
+    # Filenames alone cannot establish whether mixed history contains local data.
+    if public_panels:
+        import pyarrow.parquet as pq
+        for path in public_panels:
+            if "source_id" in pq.read_schema(path).names:
+                for batch in pq.ParquetFile(path).iter_batches(columns=["source_id"]):
+                    if "trade_un_comtrade" in batch.column(0).unique().to_pylist():
+                        raise ValueError("Comtrade rows cannot enter a public bundle")
     output.mkdir(parents=True)
     for child in source.iterdir():
-        if child.name in EXCLUDED_ROOTS or child.name.startswith(".env"):
+        if child.name in EXCLUDED_ROOTS or child.name.startswith(".env") or "handoff" in child.name.lower():
             continue
         target = output / child.name
         if child.is_dir():
@@ -73,6 +107,19 @@ def prepare_bundle(source: Path, output: Path) -> Path:
         src = data / name
         if src.is_dir():
             shutil.copytree(src, bundle_data / name)
+    if pointer.is_file():
+        dest = bundle_data / "cn8" / version
+        dest.mkdir(parents=True)
+        shutil.copy2(pointer, dest.parent)
+        src = pointer.parent / version
+        for path in [src / "manifest.json", *src.glob("panel_????-??.parquet")]:
+            shutil.copy2(path, dest)
+    if national_files:
+        dest = bundle_data / "national" / nv
+        dest.mkdir(parents=True)
+        shutil.copy2(national, dest.parent)
+        for path in [nsrc / "manifest.json", *national_files]:
+            shutil.copy2(path, dest)
     _normalize_permissions(bundle_data)
     (output / "Procfile").write_text(PROCFILE, encoding="utf-8")
     (output / ".gcloudignore").write_text(GCLOUDIGNORE, encoding="utf-8")

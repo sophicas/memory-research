@@ -2,11 +2,11 @@ app_version: "0.1.0"
 environment: "local"
 
 gate_status:
-  live_ingestion_enabled: false
-  gate_1_approved: false
-  approved_by: null
-  approval_date: null
-  note: "Hard stop at Gate 1: zero live trade, X, or RSS API calls until maintainer sign-off."
+  live_ingestion_enabled: true
+  gate_1_approved: true
+  approved_by: "project_owner"
+  approval_date: "2026-12-30"
+  note: "Official APIs only. Source-specific restrictions still apply."
 
 server:
   host: "127.0.0.1"

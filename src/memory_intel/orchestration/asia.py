@@ -1,19 +1,13 @@
-"""Local-only UN Comtrade preview ingestion for bilateral Asian memory trade.
-
-The public Comtrade preview is intentionally used without a subscription key.  It
-is limited to one month and one HS6 code per request, so this module keeps a
-small, resumable cache of the official HTTP 200 responses and never fills a
-missing month with a zero.  The resulting parquet is a separate ``data/asia``
-artifact and is not part of the active snapshot.
-"""
+"""Subscription-based monthly Comtrade ingestion for local research only."""
 
 from __future__ import annotations
 
 import hashlib
+import math
+import os
 import json
 import re
 import time
-from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -24,7 +18,8 @@ import requests
 from memory_intel.ingestion.raw_writer import RawArtifactWriter
 
 PREVIEW_URL = "https://comtradeapi.un.org/public/v1/preview/C/M/HS"
-AVAILABILITY_URL = "https://comtradeapi.un.org/public/v1/getDA/C/M/HS"
+DEFAULT_REPORTERS = ("JP", "MY", "US", "HK", "SG", "TH", "MX", "KR", "VN")
+PROXIES = ("848620", "848690", "847150", "847180")
 SOURCE_ID = "trade_un_comtrade"
 ASIA_REPORTERS: dict[str, int] = {
     "HK": 344,
@@ -34,11 +29,10 @@ ASIA_REPORTERS: dict[str, int] = {
     "SG": 702,
     "TH": 764,
 }
-# Additional reporters for global bilateral comparisons. China is omitted
-# because this project keeps GACC/blocked China sources out of the ingestion
-# path until a separate source review is approved.
+# UN reporter 156 is separate from the GACC portal.
 GLOBAL_REPORTERS: dict[str, int] = {
     **ASIA_REPORTERS,
+    "CN": 156,
     "AU": 36,
     "CA": 124,
     "IN": 356,
@@ -86,80 +80,50 @@ def _number(value: Any) -> float | None:
         result = float(value)
     except (TypeError, ValueError):
         return None
-    return result if result == result else None
+    return result if math.isfinite(result) else None
 
 
-def _http_json(session: requests.Session, url: str, params: dict[str, Any], *, attempts: int = 3) -> tuple[dict[str, Any], requests.Response]:
-    last: Exception | None = None
-    for attempt in range(attempts):
-        try:
-            # The public gateway occasionally closes keep-alive sockets with an
-            # SSL EOF.  A short-lived HTTP connection is slower but repeatable.
-            response = session.get(url, params=params, timeout=60, headers={"Accept": "application/json", "Connection": "close"})
-            if response.status_code == 200:
-                body = response.json()
-                if not isinstance(body, dict) or body.get("error"):
-                    raise RuntimeError(f"Comtrade returned error: {body.get('error') if isinstance(body, dict) else body}")
-                return body, response
-            if response.status_code not in {429, 500, 502, 503, 504}:
-                response.raise_for_status()
-            last = RuntimeError(f"Comtrade HTTP {response.status_code}")
-        except (requests.RequestException, ValueError, RuntimeError) as exc:
-            last = exc
-        if attempt + 1 < attempts:
-            time.sleep(2.0 * (attempt + 1))
-    raise RuntimeError(f"Comtrade request failed after {attempts} attempts: {last}")
-
-
-def _availability(session: requests.Session, reporters: Iterable[str], periods: Iterable[str], writer: RawArtifactWriter, vintage: str) -> tuple[set[tuple[str, str]], list[dict[str, Any]]]:
-    codes = ",".join(str(GLOBAL_REPORTERS[r]) for r in reporters)
-    params = {"reporterCode": codes, "period": ",".join(periods)}
-    raw_path = writer.base_dir / SOURCE_ID / vintage / "availability.json"
-    meta_path = raw_path.with_name(raw_path.name + ".meta.json")
-    if raw_path.exists() and meta_path.exists():
-        payload = raw_path.read_bytes()
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        if hashlib.sha256(payload).hexdigest() != meta.get("sha256"):
-            raise RuntimeError(f"Existing Comtrade availability artifact failed checksum: {raw_path}")
-        body = json.loads(payload.decode("utf-8"))
-    else:
-        body, response = _http_json(session, AVAILABILITY_URL, params)
-        writer.write(source_id=SOURCE_ID, vintage=vintage, artifact_id="availability", ext="json", payload=response.content, url=AVAILABILITY_URL, params=params, http_status=200, content_type=response.headers.get("content-type"), retrieved_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    available: set[tuple[str, str]] = set()
-    by_code = {v: k for k, v in GLOBAL_REPORTERS.items()}
-    rows: list[dict[str, Any]] = []
-    for item in body.get("data", []):
-        reporter = by_code.get(int(item.get("reporterCode", -1)))
-        period = str(item.get("period", ""))
-        if reporter and period:
-            available.add((reporter, period))
-            rows.append({k: item.get(k) for k in ("datasetCode", "reporterISO", "period", "classificationCode", "totalRecords", "firstReleased", "lastReleased", "datasetChecksum")})
-    return available, [{"path": str(raw_path), "metadata": str(meta_path), "rows": rows}]
-
-
-def _normalise(item: dict[str, Any], *, reporter: str, hs6: str, period: str, iso3_to_2: dict[str, str]) -> dict[str, Any] | None:
+def _normalise(
+    item: dict[str, Any], *, reporter: str, hs6: str, period: str, iso3_to_2: dict[str, str]
+) -> dict[str, Any] | None:
     flow_code = str(item.get("flowCode", ""))
     partner_iso = str(item.get("partnerISO") or "").upper()
     partner = iso3_to_2.get(partner_iso)
-    partner_code = int(item.get("partnerCode", -1)) if str(item.get("partnerCode", "")).lstrip("-").isdigit() else -1
+    partner_code = (
+        int(item.get("partnerCode", -1))
+        if str(item.get("partnerCode", "")).lstrip("-").isdigit()
+        else -1
+    )
+    if partner_code == 490 or partner_iso == "S19":
+        partner = "S19"
+    elif partner_code == 899 or partner_iso == "_X":
+        partner = "_X"
     # W00 is World, S19/QZ are UN aggregate areas.  They are useful diagnostics
     # but cannot be used as bilateral country links or denominators here.
-    if flow_code not in FLOW_TO_NAME or not partner or partner_code in {0, 999}:
+    if flow_code not in FLOW_TO_NAME or not partner or partner_code in {-1, 0, 999}:
         return None
     value = _number(item.get("primaryValue"))
     if value is None:
         return None
     kg = _number(item.get("netWgt"))
+    basis = "fobvalue" if flow_code == "X" else "cifvalue"
     return {
+        "source_id": SOURCE_ID,
+        "euros": None,
+        "re_export_flag": "unspecified",
+        "valuation": basis[:3].upper() if _number(item.get(basis)) == value else "unspecified",
+        "partner_bucket": {"S19": "other_asia_nes", "_X": "confidential"}.get(partner, "bilateral"),
         "month": f"{period[:4]}-{period[4:6]}",
         "reporter": reporter,
         "partner": partner,
         "partner_code": partner_code,
         "hs6": hs6,
         "flow": FLOW_TO_NAME[flow_code],
-        "revision": REVISION.get(str(item.get("classificationCode", "")), str(item.get("classificationCode", "")) or "UNKNOWN"),
+        "revision": REVISION.get(
+            str(item.get("classificationCode", "")), str(item.get("classificationCode", "")) or "UNKNOWN"
+        ),
         "usd": value,
-        "kg": kg if kg is not None and kg > 0 else None,
+        "kg": kg if not item.get("isNetWgtEstimated") and kg is not None and kg > 0 else None,
         "kg_estimated": bool(item.get("isNetWgtEstimated", False)),
         "qty": _number(item.get("qty")),
         "qty_unit": item.get("qtyUnitAbbr"),
@@ -173,13 +137,95 @@ def _normalise(item: dict[str, Any], *, reporter: str, hs6: str, period: str, is
     }
 
 
-def build_asia(root: Path, *, start: str = "2017-01", end: str = "2026-10", reporters: Iterable[str] = ASIA_REPORTERS, products: Iterable[str] = ("854232",), vintage: str | None = None, sleep_s: float = 1.2, max_calls: int | None = None) -> dict[str, Any]:
-    """Fetch a bounded keyless Comtrade panel and return its manifest.
+def reconcile(items, reporter, periods, products, url, audit=None):
+    """Compare each reported World cell with disjoint bilateral and flagged cells."""
+    _, iso = _iso_maps()
+    totals, world, rows, seen = {}, {}, [], set()
+    for item in items:
+        period, code = str(item["period"]), item["cmdCode"]
+        if (
+            item["reporterCode"] != GLOBAL_REPORTERS[reporter]
+            or period not in periods
+            or code not in products
+            or item["freqCode"] != "M"
+            or item["typeCode"] != "C"
+        ):
+            raise ValueError("Unexpected Comtrade response dimensions")
+        if (
+            item.get("partner2Code") != 0
+            or item.get("motCode") != 0
+            or item.get("customsCode") != "C00"
+            or item.get("aggrLevel") != 6
+            or item.get("flowCode") not in FLOW_TO_NAME
+            or item.get("isOriginalClassification") is not True
+        ):
+            continue
+        key = period, code, item["flowCode"]
+        value = _number(item.get("primaryValue"))
+        if item.get("partnerCode") == 0:
+            if key in world or value is None or value < 0:
+                raise ValueError(f"Invalid World row {key}")
+            world[key] = value
+            continue
+        if item.get("isAggregate") is not False or item.get("isReported") is not True:
+            continue
+        row = _normalise(item, reporter=reporter, hs6=code, period=period, iso3_to_2=iso)
+        if row is None or value < 0 or row["partner"] == reporter:
+            raise ValueError(f"Invalid or unmapped partner {item.get('partnerCode')} at {key}")
+        identity = (*key, row["partner"])
+        if identity in seen:
+            raise ValueError(f"Duplicate declaration {identity}")
+        seen.add(identity)
+        totals[key] = totals.get(key, 0) + value
+        row["source_url"] = url
+        rows.append(row)
+    for key in totals.keys() | world.keys():
+        if key not in totals or key not in world or abs(totals[key] - world[key]) > 0.01 * world[key]:
+            raise ValueError(f"World reconciliation failed for {reporter} {key}")
+    if audit is not None:
+        audit.extend(
+            dict(
+                reporter=reporter,
+                month=k[0][:4] + "-" + k[0][4:],
+                hs6=k[1],
+                flow=FLOW_TO_NAME[k[2]],
+                world=value,
+            )
+            for k, value in world.items()
+        )
+    return rows
 
-    Existing raw artifacts for ``vintage`` are reused after checksum validation,
-    making interrupted pulls resumable.  A fresh UTC vintage is generated by
-    default.  Only successful HTTP 200 responses are admitted.
-    """
+
+def build_asia(
+    root: Path,
+    *,
+    start="2017-01",
+    end="2026-10",
+    reporters=DEFAULT_REPORTERS,
+    products=PRODUCTS + PROXIES,
+    vintage=None,
+    sleep_s=1.2,
+    max_calls=500,
+):
+    """Stage reconciled data without promoting it. Resume only matching verified requests."""
+    from dotenv import load_dotenv
+    from memory_intel.ingestion.registry import build_default_registry
+    from memory_intel.ingestion.base import check_global_gate
+
+    if os.getenv("K_SERVICE"):
+        raise ValueError("Comtrade research is local only")
+    load_dotenv(Path(__file__).resolve().parents[3] / ".env", interpolate=False)
+    registry = build_default_registry()
+    check_global_gate(registry.app_config, source_id=SOURCE_ID)
+    adapter = registry.create_adapter(SOURCE_ID)
+    if adapter.config.is_blocked or any(
+        adapter.config.rights_items.get(k) != "permitted" for k in ("automated_access", "local_storage")
+    ):
+        raise ValueError("Local API access is restricted")
+    if not os.getenv("UN_COMTRADE_API_KEY", "").strip():
+        raise ValueError("UN_COMTRADE_API_KEY required")
+    if not all(re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", x) for x in (start, end)) or start > end:
+        raise ValueError("Invalid monthly window")
     root = Path(root)
     reporters = tuple(dict.fromkeys(str(r).upper() for r in reporters))
     products = tuple(dict.fromkeys(str(p) for p in products))
@@ -194,64 +240,121 @@ def build_asia(root: Path, *, start: str = "2017-01", end: str = "2026-10", repo
     folder.mkdir(parents=True, exist_ok=True)
     writer = RawArtifactWriter(root / "raw")
     periods = _periods(start, end)
-    session = requests.Session()
-    available, availability_refs = _availability(session, reporters, periods, writer, vintage)
-    _, iso3_to_2 = _iso_maps()
-    rows: list[dict[str, Any]] = []
-    requests_done = 0
-    skipped = 0
-    truncated: list[dict[str, Any]] = []
-    failures: list[dict[str, Any]] = []
-    artifact_refs = list(availability_refs)
-    for reporter in reporters:
-        for period in periods:
-            if (reporter, period) not in available:
-                skipped += len(products)
-                continue
-            for hs6 in products:
-                if max_calls is not None and requests_done >= max_calls:
-                    break
-                params = {"reporterCode": str(GLOBAL_REPORTERS[reporter]), "period": period, "cmdCode": hs6, "flowCode": "M,X", "includeDesc": "true", "maxRecords": "500"}
-                artifact_id = f"preview_{reporter}_{period}_{hs6}"
-                raw_path = root / "raw" / SOURCE_ID / vintage / f"{artifact_id}.json"
-                meta_path = raw_path.with_name(raw_path.name + ".meta.json")
-                if raw_path.exists() and meta_path.exists():
-                    payload = raw_path.read_bytes()
-                    body = json.loads(payload.decode("utf-8"))
-                    artifact_refs.append({"path": str(raw_path), "metadata": str(meta_path)})
-                else:
-                    try:
-                        body, response = _http_json(session, PREVIEW_URL, params)
-                    except RuntimeError as exc:
-                        # Keep the vintage usable for the successful requests.
-                        # The failed key is explicit so a later --vintage rerun
-                        # can fill it without implying a zero observation.
-                        failures.append({"reporter": reporter, "period": period, "hs6": hs6, "error": str(exc)})
-                        if sleep_s:
-                            time.sleep(max(sleep_s, 2.0))
-                        continue
-                    ref = writer.write(source_id=SOURCE_ID, vintage=vintage, artifact_id=artifact_id, ext="json", payload=response.content, url=PREVIEW_URL, params=params, http_status=200, content_type=response.headers.get("content-type"), retrieved_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
-                    artifact_refs.append({"path": str(ref.data_path), "metadata": str(ref.meta_path)})
-                    requests_done += 1
-                    if sleep_s:
-                        time.sleep(sleep_s)
-                if len(body.get("data", [])) >= 500 or int(body.get("count", 0) or 0) >= 500:
-                    truncated.append({"reporter": reporter, "period": period, "hs6": hs6, "count": body.get("count")})
-                for item in body.get("data", []):
-                    normal = _normalise(item, reporter=reporter, hs6=hs6, period=period, iso3_to_2=iso3_to_2)
-                    if normal:
-                        rows.append(normal)
-            if max_calls is not None and requests_done >= max_calls:
-                break
-        if max_calls is not None and requests_done >= max_calls:
-            break
+    if not reporters or not products or (folder / "manifest.json").exists():
+        raise ValueError("Empty request or finished vintage")
+    rows, refs, truncated, audit = [], [], [], []
+    calls = 0
+
+    def pull(reporter, window, codes):
+        nonlocal calls
+        url, params, headers = adapter.build_request(
+            reporter_code=str(GLOBAL_REPORTERS[reporter]),
+            period=",".join(window),
+            cmd_code=",".join(codes),
+            flow_code="M,X",
+        )
+        params["maxRecords"] = "100000"
+        key = f"sub_{reporter}_{window[0]}_{window[-1]}_{'_'.join(codes)}"
+        path = root / "raw" / SOURCE_ID / vintage / (key + ".json")
+        if path.exists():
+            payload = path.read_bytes()
+            meta = json.loads(Path(str(path) + ".meta.json").read_text(encoding="utf8"))
+            if (
+                meta["url"] != url
+                or meta["params"] != params
+                or meta["http_status"] != 200
+                or meta["is_synthetic"]
+                or hashlib.sha256(payload).hexdigest() != meta["sha256"]
+            ):
+                raise ValueError(f"Invalid cached response {key}")
+        else:
+            if calls >= min(500, max_calls if max_calls is not None else 500):
+                raise RuntimeError(f"Call limit reached. Resume with --vintage {vintage}")
+            if calls and sleep_s:
+                time.sleep(sleep_s)
+            calls += 1
+            response = session.get(
+                url, params=params, headers=headers, timeout=90, allow_redirects=False
+            )
+            if response.status_code != 200:
+                raise RuntimeError(f"Comtrade HTTP {response.status_code} for {key}")
+            payload = response.content
+            if headers["Ocp-Apim-Subscription-Key"].encode() in payload:
+                raise ValueError("Rejected credential echo")
+            json.loads(payload)
+            writer.write(
+                source_id=SOURCE_ID,
+                vintage=vintage,
+                artifact_id=key,
+                ext="json",
+                payload=payload,
+                url=url,
+                params=params,
+                http_status=200,
+                content_type="application/json",
+            )
+        body = json.loads(payload)
+        items = body["data"]
+        refs.append({"path": str(path), "metadata": str(path) + ".meta.json"})
+        if max(int(body["count"]), len(items)) >= 100000:
+            truncated.append(key)
+            if len(window) == 1:
+                raise ValueError(f"Truncated monthly response {key}")
+            size = 4 if len(window) > 4 else 1
+            for i in range(0, len(window), size):
+                pull(reporter, window[i : i + size], codes)
+        elif int(body["count"]) != len(items):
+            raise ValueError(f"Response count mismatch {key}")
+        else:
+            rows.extend(reconcile(items, reporter, window, codes, url, audit))
+
+    with requests.Session() as session:
+        for reporter in reporters:
+            for i in range(0, len(periods), 12):
+                for group in (
+                    tuple(c for c in products if c not in PROXIES),
+                    tuple(c for c in products if c in PROXIES),
+                ):
+                    for j in range(0, len(group), 5):
+                        pull(reporter, periods[i : i + 12], group[j : j + 5])
+    if not rows:
+        raise ValueError("No reported declarations")
     frame = pd.DataFrame(rows)
-    if not frame.empty:
-        frame = frame.drop_duplicates(["month", "reporter", "partner", "hs6", "flow", "revision"], keep="first")
-        frame = frame.sort_values(["month", "reporter", "hs6", "flow", "partner"]).reset_index(drop=True)
-    frame.to_parquet(folder / "trade.parquet", index=False)
-    manifest = {"vintage": vintage, "data_label": "REAL_PARTIAL", "is_synthetic": False, "source": SOURCE_ID, "source_url": PREVIEW_URL, "license_note": "UN Comtrade public preview. Local research artifact only; do not redistribute without UNSD permission.", "request": {"start": start, "end": end, "reporters": reporters, "products": products}, "rows": int(len(frame)), "requests": requests_done, "skipped_unavailable": skipped, "failed_requests": failures, "truncated_responses": truncated, "availability": availability_refs, "artifacts": artifact_refs, "columns": list(frame.columns), "coverage": [{"reporter": r, "hs6": p, "start": start, "end": end, "months_with_data": int(frame.loc[(frame.reporter == r) & (frame.hs6 == p), "month"].nunique())} for r in reporters for p in products]}
-    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    bilateral = frame[frame.partner_bucket == "bilateral"]
+    if bilateral.empty:
+        raise ValueError("No bilateral declarations")
+    panel = folder / "panel_comtrade_monthly.parquet"
+    bilateral.to_parquet(panel, index=False)
+    frame[frame.partner_bucket != "bilateral"].to_parquet(folder / "flagged.parquet", index=False)
+    pd.DataFrame(audit).to_parquet(folder / "world.parquet", index=False)
+    coverage = {}
+    for reporter in reporters:
+        part = bilateral[bilateral.reporter == reporter]
+        coverage[reporter] = dict(
+            rows=len(part),
+            months=int(part.month.nunique()),
+            missing=sorted(set(periods) - set(part.publication_period)),
+            kg_estimated_pct=float(part.kg_estimated.mean() * 100) if len(part) else None,
+        )
+    manifest = dict(
+        vintage=vintage,
+        data_label="REAL_PARTIAL",
+        is_synthetic=False,
+        source=SOURCE_ID,
+        source_url=adapter.base_url + "/M/HS",
+        local_only=True,
+        start=start,
+        end=end,
+        products=products,
+        coverage=coverage,
+        artifacts=refs,
+        rows=len(bilateral),
+        flagged=len(frame) - len(bilateral),
+        requests=calls,
+        truncated_responses=truncated,
+        panel_sha256=hashlib.sha256(panel.read_bytes()).hexdigest(),
+    )
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf8")
     return manifest
 
 
@@ -260,14 +363,32 @@ def load_asia(root: Path) -> dict[str, Any]:
     root = Path(root)
     pointer = root / "asia" / "active.txt"
     if not pointer.exists():
-        return {"vintage": None, "data_label": "REAL_PARTIAL", "is_synthetic": False, "rows": 0, "coverage": [], "sources": []}
+        return {
+            "vintage": None,
+            "data_label": "REAL_PARTIAL",
+            "is_synthetic": False,
+            "rows": 0,
+            "coverage": [],
+            "sources": [],
+        }
     vintage = pointer.read_text(encoding="ascii").strip()
     if not _VINTAGE_RE.fullmatch(vintage):
         raise ValueError("Invalid asia active pointer")
     folder = pointer.parent / vintage
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    frame = pd.read_parquet(folder / "trade.parquet")
-    return {**manifest, "vintage": vintage, "rows": int(len(frame)), "path": str(folder / "trade.parquet"), "sources": manifest.get("availability", []) + manifest.get("artifacts", []) + [{"url": PREVIEW_URL, "metadata": str(folder / "manifest.json")}]}
+    panel = folder / (
+        "panel_comtrade_monthly.parquet" if manifest.get("local_only") else "trade.parquet"
+    )
+    frame = pd.read_parquet(panel)
+    return {
+        **manifest,
+        "vintage": vintage,
+        "rows": int(len(frame)),
+        "path": str(panel),
+        "sources": manifest.get("availability", [])
+        + manifest.get("artifacts", [])
+        + [{"url": manifest.get("source_url", PREVIEW_URL), "metadata": str(folder / "manifest.json")}],
+    }
 
 
 def query_asia(root: Path, reporter: str, hs6: str, flow: str, partner: str = "") -> dict[str, Any]:
@@ -276,18 +397,62 @@ def query_asia(root: Path, reporter: str, hs6: str, flow: str, partner: str = ""
     if not loaded.get("vintage"):
         return {"series": [], "partners": [], "metadata": loaded}
     frame = pd.read_parquet(loaded["path"])
-    scoped = frame[(frame.reporter == reporter.upper()) & (frame.hs6 == hs6) & (frame.flow == flow.lower())].copy()
+    scoped = frame[
+        (frame.reporter == reporter.upper()) & (frame.hs6 == hs6) & (frame.flow == flow.lower())
+    ].copy()
     if scoped.empty:
         return {"series": [], "partners": [], "metadata": loaded}
-    total = scoped.groupby(["month", "revision"], as_index=False).usd.sum().rename(columns={"usd": "total"})
+    total = (
+        scoped.groupby(["month", "revision"], as_index=False).usd.sum().rename(columns={"usd": "total"})
+    )
     selected = scoped if not partner else scoped[scoped.partner == partner.upper()]
-    values = selected.groupby(["month", "revision"], as_index=False).usd.sum().rename(columns={"usd": "value_usd"})
-    kg = selected[selected.kg.notna() & ~selected.kg_estimated].groupby(["month", "revision"], as_index=False)[["usd", "kg"]].sum()
-    merged = values.merge(total, on=["month", "revision"], how="left").merge(kg, on=["month", "revision"], how="left", suffixes=("", "_kg"))
-    series = [(str(r.month), str(r.revision), round(float(r.value_usd), 2), round(float(r.value_usd) * 100 / float(r.total), 2) if r.total else 0.0, round(float(r.usd) / float(r.kg), 2) if pd.notna(r.kg) and r.kg else None) for r in merged.itertuples()]
+    values = (
+        selected.groupby(["month", "revision"], as_index=False)
+        .usd.sum()
+        .rename(columns={"usd": "value_usd"})
+    )
+    kg = (
+        selected[selected.kg.notna() & ~selected.kg_estimated]
+        .groupby(["month", "revision"], as_index=False)[["usd", "kg"]]
+        .sum()
+    )
+    merged = values.merge(total, on=["month", "revision"], how="left").merge(
+        kg, on=["month", "revision"], how="left", suffixes=("", "_kg")
+    )
+    series = [
+        (
+            str(r.month),
+            str(r.revision),
+            round(float(r.value_usd), 2),
+            round(float(r.value_usd) * 100 / float(r.total), 2) if r.total else 0.0,
+            round(float(r.usd) / float(r.kg), 2) if pd.notna(r.kg) and r.kg else None,
+        )
+        for r in merged.itertuples()
+    ]
     latest = str(max(scoped.month))
-    prior = f"{int(latest[:4])-1}{latest[4:]}"
-    latest_values = scoped[scoped.month == latest].groupby("partner", as_index=False).usd.sum().rename(columns={"usd": "latest"})
-    prior_values = scoped[scoped.month == prior].groupby("partner", as_index=False).usd.sum().rename(columns={"usd": "prior"})
-    rankings = latest_values.merge(prior_values, on="partner", how="outer").fillna(0).sort_values("latest", ascending=False)
-    return {"series": series, "partners": [(str(r.partner), round(float(r.latest), 2), round(float(r.prior), 2)) for r in rankings.itertuples()], "metadata": loaded}
+    prior = f"{int(latest[:4]) - 1}{latest[4:]}"
+    latest_values = (
+        scoped[scoped.month == latest]
+        .groupby("partner", as_index=False)
+        .usd.sum()
+        .rename(columns={"usd": "latest"})
+    )
+    prior_values = (
+        scoped[scoped.month == prior]
+        .groupby("partner", as_index=False)
+        .usd.sum()
+        .rename(columns={"usd": "prior"})
+    )
+    rankings = (
+        latest_values.merge(prior_values, on="partner", how="outer")
+        .fillna(0)
+        .sort_values("latest", ascending=False)
+    )
+    return {
+        "series": series,
+        "partners": [
+            (str(r.partner), round(float(r.latest), 2), round(float(r.prior), 2))
+            for r in rankings.itertuples()
+        ],
+        "metadata": loaded,
+    }

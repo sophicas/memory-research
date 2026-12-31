@@ -53,8 +53,8 @@ def test_health_endpoint_and_synthetic_metadata(api_client: TestClient) -> None:
     assert body["status"] == "ok"
     assert body["is_synthetic"] is True
     assert body["data_label"] == "SYNTHETIC"
-    assert body["gate_1_approved"] is False
-    assert body["live_ingestion_enabled"] is False
+    assert body["gate_1_approved"] is True
+    assert body["live_ingestion_enabled"] is True
     assert body["server_bind"] == "127.0.0.1:8000"
     assert body["frontend_built"] is True
     assert body["snapshot_id"].startswith("snap_")
@@ -233,10 +233,23 @@ def test_operator_endpoints_and_audit_chain(api_client: TestClient) -> None:
     sources = api_client.get("/api/operator/sources")
     assert sources.status_code == 200
     assert sources.json()["blocked_count"] >= 1
-    assert sources.json()["gate_1_approved"] is False
+    assert sources.json()["gate_1_approved"] is True
 
 
-def test_gate_1_blocks_live_refresh_and_allows_synthetic_refresh(api_client: TestClient) -> None:
+@pytest.mark.parametrize("synthetic", [True, False])
+def test_cloud_run_blocks_refresh(api_client, monkeypatch, synthetic):
+    monkeypatch.setenv("K_SERVICE", "public")
+    res = api_client.post("/api/operator/refresh", json={"synthetic_fixtures": synthetic})
+    assert res.status_code == 403
+    assert res.json()["detail"] == "Refresh disabled on public endpoint"
+
+
+def test_gate_1_blocks_live_refresh_and_allows_synthetic_refresh(api_client, monkeypatch):
+    from memory_intel.api.catalog_reader import CatalogReader
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    monkeypatch.setattr(CatalogReader, "load_app_config", lambda self: {
+        "gate_status": {"gate_1_approved": False, "live_ingestion_enabled": False}
+    })
     # Live refresh MUST be rejected with 403 while Gate 1 is closed
     live_res = api_client.post("/api/operator/refresh", json={"synthetic_fixtures": False})
     assert live_res.status_code == 403
@@ -404,6 +417,11 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path)
         ]
     ]), cn / "panel_2026-01.parquet")
     path = "/api/overview/history?corridor=DEU-FRA"
+    mix = api_client.get("/api/industry/mix").json()["rows"]
+    assert {r["label"] for r in mix} == {"DRAM", "Flash"}
+    assert all(r["source"] == "trade_eurostat_comext" for r in mix)
+    for proxy in ("848620", "848690", "847150", "847180"):
+        assert api_client.get(path+"&hs6="+proxy).json()["rows"] == []
     detail = api_client.get(path).json()
     assert sum(r["value_usd"] for r in detail["rows"]) == 208
     assert [(r["origin"], r["label"], r["usd"]) for r in detail["memory_detail"]] == [

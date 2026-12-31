@@ -30,7 +30,8 @@ TWSE_URLS = {
     "balance": "https://openapi.twse.com.tw/v1/opendata/t187ap07_L_ci",
     "monthly": "https://openapi.twse.com.tw/v1/opendata/t187ap05_L",
 }
-TWSE_COMPANIES = {"2408": ("Nanya Technology", "TW:2408"), "2344": ("Winbond Electronics", "TW:2344")}
+TWSE_COMPANIES = {"2408": ("Nanya Technology", "TW:2408"), "2344": ("Winbond Electronics", "TW:2344"),
+                  "2337": ("Macronix", "TW:2337"), "8299": ("Phison", "TW:8299")}
 SK_URL = "https://news.skhynix.com/en/wp-json/wp/v2/posts"
 
 
@@ -102,7 +103,13 @@ def fetch_twse(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[lis
                     value = _num(item.get("營業收入-當月營收"))
                     if value is not None:
                         rows.append({"company": company, "company_id": company_id, "period": month, "basis": "month", "metric": "Revenue", "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": "TWSE MOPS", "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": None, "scope": "monthly reported revenue"})
-    coverage = [{"company": name, "company_id": cid, "source": "TWSE MOPS", "status": "reported", "reason": "Official open-data endpoint returned HTTP 200", "record_count": sum(x["company_id"] == cid for x in rows)} for name, cid in TWSE_COMPANIES.values()]
+    coverage = []
+    for name, cid in TWSE_COMPANIES.values():
+        count = sum(x["company_id"] == cid for x in rows)
+        coverage.append({"company": name, "company_id": cid, "source": "TWSE MOPS",
+                         "status": "reported" if count else "unavailable",
+                         "reason": "Reported accounts" if count else "No matching issuer observations",
+                         "record_count": count})
     return rows, coverage
 
 

@@ -62,19 +62,23 @@ def parse_panel(cells, fx):
         if not math.isfinite(rate) or rate <= 0:
             raise ValueError("Invalid ECB rate")
         yield dict(month=month, reporter=reporter, partner=partner, hs6=product,
-                   flow="import" if flow=="1" else "export", revision="HS2017" if month<"2022" else "HS2022",
+                   flow="import" if flow=="1" else "export", revision=("HS2007" if month < "2012" else
+                   "HS2012" if month < "2017" else "HS2017" if month < "2022" else "HS2022"),
+                   source_id=COMEXT, valuation="CIF" if flow=="1" else "FOB",
+                   qty=fields.get("SUPPLEMENTARY_QUANTITY"), qty_unit=None,
+                   kg_estimated=False, re_export_flag="unspecified",
                    euros=fields["VALUE_IN_EUROS"], usd=fields["VALUE_IN_EUROS"]*rate,
                    kg=100*fields["QUANTITY_IN_100KG"] if fields.get("QUANTITY_IN_100KG") else None,
                    supplementary=fields.get("SUPPLEMENTARY_QUANTITY"))
 
 
-def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, resume=None):
+def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, resume=None, start_year=None):
     """Download a bounded monthly panel. CN8 is separate and never added to HS6."""
     if not allow_live:
         raise ValueError("Explicit --allow-live required for the Comext and ECB panel")
     stamp = datetime.now(UTC)
-    if not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])",end) or not ("2022-01" <= end < stamp.strftime("%Y-%m")):
-        raise ValueError("End must be a past calendar month since 2022-01")
+    if not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])",end) or not (("2022-01" if detail else "2010-01") <= end < stamp.strftime("%Y-%m")):
+        raise ValueError("Invalid end month for this history series")
     vintage = resume or stamp.strftime("v%Y%m%d_%H%M%S") + ("_cn" if detail else "")
     if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}(_cn)?",vintage):
         raise ValueError("Invalid vintage")
@@ -88,7 +92,10 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
     if adapter.config.is_blocked or registry.get_source_config("fx_ecb").is_blocked:
         raise ValueError("Blocked panel source")
     products = SUBCODES if detail else PRODUCTS
-    start = 2022 if detail else 2017
+    start = 2022 if detail else (registry.app_config["history"]["target_start_year"]
+                                if start_year is None else start_year)
+    if not 2010 <= start <= int(end[:4]):
+        raise ValueError("Invalid history start year")
     months = [f"{y}-{m:02d}" for y in range(start,int(end[:4])+1)
               for m in range(1,13) if f"{y}-{m:02d}" <= end]
     manifest = dict(vintage=vintage, data_label="REAL_PARTIAL", is_synthetic=False, sources=[], rows=0,
@@ -179,7 +186,7 @@ def query_history(root, reporter, hs6, flow, partner=""):
         raise ValueError("Invalid history pointer")
     folder = pointer.parent / vintage
     meta = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
-    with duckdb.connect(":memory:") as db:
+    with duckdb.connect(config={"threads": 2, "memory_limit": "512MB"}) as db:
         db.execute("SET threads=2")
         db.read_parquet(str(folder / "*.parquet")).create_view("panel")
         db.execute("""CREATE TEMP TABLE scoped AS SELECT * FROM panel
@@ -235,7 +242,7 @@ def query_cn8_report(root: Path, *, date_from="", date_to="", vintage=None, pare
     if date_to:
         clauses.append("month <= ?")
         params.append(date_to)
-    with duckdb.connect() as db:
+    with duckdb.connect(config={"threads": 2, "memory_limit": "512MB"}) as db:
         rows = db.execute(
             f"""SELECT cn8, SUM(usd) AS usd, MIN(month), MAX(month),
                    SUM(usd) FILTER (WHERE flow='import'),

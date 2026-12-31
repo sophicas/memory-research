@@ -45,7 +45,7 @@ def read_preview(root: Path, vintage: str):
             if item["isAggregate"] or not item["isReported"] or not item["isOriginalClassification"]:
                 continue
             row = _normalise(item, reporter=reporter, hs6="854232", period=period, iso3_to_2=iso3)
-            if row is None or row["partner"] == reporter:
+            if row is None or row["partner_bucket"] != "bilateral" or row["partner"] == reporter:
                 continue
             if row["usd"] < 0 or not math.isfinite(row["usd"]):
                 raise ValueError("Invalid preview value")
@@ -59,3 +59,21 @@ def read_preview(root: Path, vintage: str):
     if not records:
         raise ValueError("No verified local preview rows")
     return records, coverage
+
+
+def subscription_panel(root: Path, vintage: str):
+    """Use the same loopback-only middleware as the older raw preview."""
+    if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", vintage):
+        raise ValueError("Invalid preview vintage")
+    folder = root / "asia" / vintage
+    manifest = folder / "manifest.json"
+    if not manifest.is_file():
+        return None
+    meta = json.loads(manifest.read_text(encoding="utf8"))
+    if not meta.get("local_only"):
+        return None
+    panel = folder / "panel_comtrade_monthly.parquet"
+    if (meta["vintage"] != vintage or meta["source"] != SOURCE_ID or meta["is_synthetic"]
+            or meta["panel_sha256"] != hashlib.sha256(panel.read_bytes()).hexdigest()):
+        raise ValueError("Invalid subscription panel")
+    return panel, {k: v["months"] for k, v in meta["coverage"].items()}

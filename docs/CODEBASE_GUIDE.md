@@ -25,7 +25,7 @@ src/memory_intel/ingestion/   →   src/memory_intel/normalization/   →   src/
 
 - **Backend:** Python 3.12+ / FastAPI / DuckDB over local Parquet history & JSON snapshots (`uvicorn memory_intel.api.app:app --app-dir src`).
 - **Frontend:** React 18, TypeScript, Tailwind CSS, Vite, `echarts/core` (tree-shaken), Canvas2D orthographic `Globe3D` (Natural Earth 1:50m GeoJSON), and `flag-icons` SVGs.
-- **Data Isolation:** Runtime datasets (`data/`, `backups/`), credentials (`.env`), and restricted UN Comtrade preview files (`data/asia/`) are **gitignored** and never committed to GitHub.
+- **Data Isolation:** Runtime datasets (`data/`, `backups/`), credentials (`.env`), and restricted UN Comtrade vintages files (`data/asia/`) are **gitignored** and never committed to GitHub.
 
 ---
 
@@ -42,7 +42,7 @@ src/memory_intel/ingestion/   →   src/memory_intel/normalization/   →   src/
 | `src/memory_intel/validation/` | 21 automated validation rules & quarantine handling |
 | `src/memory_intel/snapshots/` | SHA-256 manifest snapshots & active-version pointers |
 | `src/memory_intel/backups/` | Local snapshot backup utilities |
-| `config/app.yaml` | App & governance flags (**Gate 1 remains closed**) |
+| `config/app.yaml` | App & governance flags (official APIs enabled locally, refresh disabled on Cloud Run) |
 | `config/sources/` | 27-field source catalogue YAMLs + 16-item rights checklists |
 | `config/supply_chain/fab_clusters.yaml` | Coordinates for 16 semiconductor fab clusters |
 | `config/modules/` | Deferred post-V1 module registry |
@@ -62,7 +62,7 @@ src/memory_intel/ingestion/   →   src/memory_intel/normalization/   →   src/
 | :--- | :--- | :--- |
 | `/` | `OverviewPage.tsx` | Executive overview, 3D Globe (with Table view), monthly trend, HS6 unit values (`USD/kg`), product breakdown, reporter rankings, and **`CountryPairExplorer`** |
 | `/trade` | `TradePage.tsx` | Filterable trade table (configurable rows per page `25–500`), **Comparison** overlay (`Line`/`Area`/`Stacked Bar`/`Index=100`), **Corridor Matrix Heatmap** with searchable country dropdowns, Composition & HHI |
-| `/industry` | `IndustryPage.tsx` | Currently cleared to an empty placeholder awaiting redesign |
+| `/industry` | `IndustryPage.tsx` | Memory mix by source and direction, cycle indicators, issuer financials and event citations |
 | `/mirror` | `MirrorPage.tsx` | **`Trade Data Verification`** — clickable discrepancy cards (`Large Gap ≥10%`, `FOB/CIF Band 2–10%`, `Close Match <2%`, `Missing Counterpart`), rows-per-page selector, CSV/JSON download |
 | `/evidence` | `EvidencePage.tsx` | **`Data Sources & Downloads`** — dataset processing summary, permissible CSV/JSON export links, source catalogue & rights inspection |
 | `/methodology` | `MethodologyPage.tsx` | Formulas, integrity guards, validation rules, and searchable EN ↔ ZH-CN glossary |
@@ -111,6 +111,16 @@ npx tsc --noEmit && npm run build
 python3 -m uvicorn memory_intel.api.app:app --app-dir src --host 0.0.0.0 --port 8080
 ```
 
+### Monthly history and local research
+
+`scripts/cli.py refresh-history --allow-live --start-year 2010` builds the HS6 panel. The default start year comes from `config/app.yaml`. Use `--cn8` for the separate 2022-onward Eurostat subtype series. The API retains each reporting source and valuation. A national declaration takes priority over UN Comtrade on the same reporter, partner, month, HS6 and direction. Exporter declarations, including zero, take priority over reverse import mirrors. Equipment and processing codes require explicit selection on the overview.
+
+`scripts/refresh_national.py --allow-live` stages a dated directory under `data/national`. The script reads the six Japanese metadata files and uses the local environment for authentication. The `--promote` option switches the active national vintage only after checking for imports and exports from each requested reporter. Partial reporter selections replace the entire national selection when promoted. Restart the API after changing the national pointer. Check the manifest and excluded rows before release. Missing exact monthly FX and unmapped partners remain excluded. Re-exports are stored separately. The optional USITC comparison accepts a caller-supplied lookup function for identical valuation bases.
+
+`scripts/refresh_asia.py --include-china` stages subscription observations under `data/asia`. Each monthly flow and commodity is reconciled against the World row within 1%. Other Asia, nes and confidential amounts are in `flagged.parquet` and never mapped to Taiwan. Use `scripts/audit_ingest.py --vintage VINTAGE` to repeat the audit. Unmatched means no opposite-flow declaration for the same product, month and reversed pair. Same-revision matches do not establish equivalent valuation. A missing company or empty requested reporter fails the standalone audit. `scripts/serve_local_preview.py --vintage VINTAGE` serves the research overlay on loopback only. Never publish its outputs.
+
+`GET /api/industry/mix` returns HS 854232 subcodes and separate export proxies. `GET /api/context` supplies monthly indicators, filing metrics, policy, news citations and nearby hazards. The risk screen uses magnitude 4.5, daily precipitation of 100 mm or maximum wind of 90 km/h as investigation thresholds. They are not evidence of lost capacity. Quarterly flow facts exclude cumulative interim amounts. Calculated free cash flow uses operating cash flow less capital expenditure. The debt measure covers noncurrent long-term debt.
+
 ### Cloud Run Bundle & Deploy
 
 ```bash
@@ -125,7 +135,7 @@ gcloud alpha run deploy memory-intel-dashboard \
   --set-env-vars=PYTHONPATH=./vendor:. --quiet
 ```
 
-`prepare_cloud_run_bundle.py` writes a root-anchored `.gcloudignore` excluding `.git/`, `.env*`, `node_modules/`, `/data/raw/`, `/data/backups/`, and `/data/asia/` (restricted UN Comtrade preview).
+`prepare_cloud_run_bundle.py` writes a root-anchored `.gcloudignore` excluding `.git/`, `.env*`, `node_modules/`, `/data/raw/`, `/data/backups/`, and `/data/asia/` (restricted UN Comtrade vintages).
 
 ---
 

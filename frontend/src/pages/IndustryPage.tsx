@@ -1,22 +1,512 @@
+import { useEffect, useState } from "react";
 import { useI18n } from "../i18n";
+
+type Mix = {
+  month: string;
+  flow: string;
+  source: string;
+  label: string;
+  usd: number;
+};
+type ProxyRow = {
+  month: string;
+  source: string;
+  reporter: string;
+  code: string;
+  usd: number;
+};
+type Fact = {
+  company: string;
+  metric: string;
+  value: number | null;
+  period: string;
+  basis: string;
+  unit: string;
+  url?: string;
+  source: string;
+};
+type Series = {
+  code: string;
+  title: string;
+  unit: string;
+  frequency: string;
+  points: [string, number | null][];
+  url: string;
+};
+type EventRow = { date: string; title: string; link: string; source: string };
+type Context = {
+  series: Series[];
+  financials: Fact[];
+  policy: EventRow[];
+  news?: EventRow[];
+  hazards?: {
+    date: string;
+    cluster: string;
+    value: number;
+    metric: string;
+    link: string;
+    source: string;
+  }[];
+};
+const palette = [
+  "#123956",
+  "#168982",
+  "#4b88b6",
+  "#d49442",
+  "#8e77b4",
+  "#637489",
+  "#ac725f",
+  "#547572",
+  "#9bb2c4",
+];
+const metrics = [
+  "Revenue",
+  "Gross margin",
+  "Capex",
+  "Inventory",
+  "Cash",
+  "Noncurrent long-term debt",
+  "FCF",
+];
+const zh = [
+  "营收",
+  "毛利率",
+  "资本开支",
+  "存货",
+  "现金",
+  "非流动长期债务",
+  "自由现金流",
+];
+const seriesNames: Record<string, string> = {
+  PCU334413334413: "半导体生产者价格指数",
+  IPG3344S: "半导体与元件产量",
+  A34SNO: "计算机与电子产品订单",
+  CAPUTLG3344S: "半导体与元件产能利用率",
+};
+const sources: Record<string, string> = {
+  trade_eurostat_comext: "EU · CN8",
+  trade_us_census: "US · HTS / Schedule B",
+  trade_jp_estat: "JP · MOF",
+};
+const card = "border border-[#dde2e8] bg-white rounded-sm p-5 space-y-4";
+const heading = "font-editorial text-xl text-[#051c2c]";
+const select =
+  "border border-[#ccd6df] bg-white px-2 py-1.5 rounded-sm text-xs";
+const safe = (link?: string) =>
+  link?.startsWith("https://") ? link : undefined;
+
+function Spark({ points }: { points: Series["points"] }) {
+  const recent = points.slice(-24);
+  const ys = recent.flatMap(([, v]) => (v == null ? [] : [v]));
+  const min = Math.min(...ys),
+    range = Math.max(...ys) - min || 1;
+  return (
+    <svg viewBox="0 0 230 44" className="w-full h-12" aria-hidden>
+      {recent.map(([date, v], i) => {
+        const prev = recent[i - 1];
+        if (
+          !prev ||
+          v == null ||
+          prev[1] == null ||
+          Date.parse(date) - Date.parse(prev[0]) > 32 * 86400000
+        )
+          return null;
+        return (
+          <line
+            key={date}
+            x1={(i - 1) * 10}
+            x2={i * 10}
+            y1={40 - (36 * (prev[1] - min)) / range}
+            y2={40 - (36 * (v - min)) / range}
+            stroke="#168982"
+            strokeWidth="2"
+          />
+        );
+      })}
+    </svg>
+  );
+}
 
 export function IndustryPage() {
   const { chinese } = useI18n();
-  const tr = (en: string, zh: string) => (chinese ? zh : en);
-
+  const tr = (a: string, b: string) => (chinese ? b : a);
+  const fmt = (v: number) =>
+    v.toLocaleString(chinese ? "zh-CN" : "en-US", {
+      maximumFractionDigits: 1,
+      notation: "compact",
+    });
+  const [context, setContext] = useState<Context>();
+  const [mix, setMix] = useState<Mix[]>([]);
+  const [proxies, setProxies] = useState<ProxyRow[]>([]);
+  const [proxySource, setProxySource] = useState("");
+  const [source, setSource] = useState("");
+  const [flow, setFlow] = useState("export");
+  const [basis, setBasis] = useState("annual");
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async (url: string) => {
+      const r = await fetch(url, { signal: controller.signal });
+      if (!r.ok) throw Error(String(r.status));
+      return r.json();
+    };
+    Promise.allSettled([
+      load("/api/context").then(setContext),
+      load("/api/industry/mix").then((data) => {
+        setMix(data.rows);
+        setProxies(data.proxies || []);
+      }),
+    ]).then((results) => {
+      if (!controller.signal.aborted) {
+        setError(results.some((r) => r.status === "rejected"));
+        setLoading(false);
+      }
+    });
+    return () => controller.abort();
+  }, []);
+  const empty = loading
+    ? tr("Loading…", "加载中…")
+    : tr(
+        "No published observations in this dataset.",
+        "当前数据集中暂无已发布的观测值。",
+      );
+  const scope = [...new Set(mix.map((r) => r.source))];
+  const rows = mix.filter(
+    (r) => r.source === (source || scope[0]) && r.flow === flow,
+  );
+  const months = [...new Set(rows.map((r) => r.month))].sort().slice(-12);
+  const category = (s: string) =>
+    ["DRAM", "SRAM", "NAND"].includes(s)
+      ? s
+      : s.toUpperCase() === "FLASH"
+        ? tr("Flash", "闪存")
+        : tr("Other / unspecified", "其他或未细分");
+  const labels = [...new Set(rows.map((r) => category(r.label)))].sort();
+  const monthly = (context?.series || []).filter(
+    (s) => s.frequency === "monthly" && seriesNames[s.code],
+  );
+  const proxyKeys = [
+    ...new Set(proxies.map((r) => r.reporter + " · " + r.source)),
+  ].sort();
+  const series = proxies.filter(
+    (r) => r.reporter + " · " + r.source === (proxySource || proxyKeys[0]),
+  );
+  const facts = (context?.financials || []).filter(
+    (f) =>
+      (basis === "annual"
+        ? f.basis === "annual"
+        : basis === "month"
+          ? f.basis === "month"
+          : basis === "ytd"
+            ? f.metric === "Revenue (YTD)"
+            : ["quarter", "quarterly"].includes(f.basis)) &&
+      (metrics.includes(f.metric) || f.metric === "Revenue (YTD)"),
+  );
+  const companies = [...new Set(facts.map((r) => r.company))].sort();
+  const events = [
+    ...(context?.policy || []),
+    ...(context?.news || []),
+    ...(context?.hazards || []).map((r) => ({
+      ...r,
+      title: r.cluster + " · " + r.value + " " + r.metric,
+    })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
   return (
-    <div className="space-y-6">
-      <header className="border-b border-[#dde2e8] pb-4">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#486581]">
-          {tr("Industry", "行业")}
-        </p>
-        <h1 className="mt-1 font-editorial text-2xl sm:text-[28px] text-[#051c2c] tracking-tight leading-tight">
-          {tr("Industry", "行业")}
+    <div className="space-y-5 text-sm text-[#344e65]">
+      <header className="border-b border-[#ccd6df] pb-4">
+        <h1 className="font-editorial text-[28px] text-[#051c2c]">
+          {tr("Memory industry", "存储芯片行业")}
         </h1>
+        <p>
+          {tr(
+            "Trade mix, monthly indicators and issuer disclosures",
+            "贸易结构、月度指标与企业披露",
+          )}
+        </p>
       </header>
-      <div className="rounded-sm border border-dashed border-[#c2cbd6] bg-white p-12 text-center text-sm text-[#64748b]">
-        {tr("No content configured yet.", "暂无内容。")}
-      </div>
+      {error && (
+        <p role="alert">
+          {tr("Some sources could not be loaded.", "部分数据源加载失败。")}
+        </p>
+      )}
+      <section className={card}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className={heading + " mr-auto"}>
+            {tr("Memory IC mix", "存储芯片贸易结构")} · HS 854232
+          </h2>
+          {!!scope.length && (
+            <select
+              className={select}
+              aria-label={tr("Source", "数据源")}
+              value={source || scope[0]}
+              onChange={(e) => setSource(e.target.value)}
+            >
+              {scope.map((k) => (
+                <option key={k} value={k}>
+                  {sources[k] || k}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            className={select}
+            aria-label={tr("Flow", "流向")}
+            value={flow}
+            onChange={(e) => setFlow(e.target.value)}
+          >
+            <option value="export">{tr("Exports", "出口")}</option>
+            <option value="import">{tr("Imports", "进口")}</option>
+          </select>
+        </div>
+        {months.length ? (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-4 text-xs">
+              {labels.map((l, i) => (
+                <span key={l}>
+                  <i
+                    className="inline-block w-3 h-3 mr-1"
+                    style={{ background: palette[i] }}
+                  />
+                  {l}
+                </span>
+              ))}
+            </div>
+            {months.map((m) => {
+              const part = rows.filter((r) => r.month === m);
+              const total = part.reduce((v, r) => v + r.usd, 0);
+              return (
+                <div
+                  key={m}
+                  className="grid grid-cols-[4rem_1fr_5rem] items-center gap-2 text-xs tabular-nums"
+                >
+                  <span>{m}</span>
+                  <div className="flex h-4 bg-slate-100">
+                    {labels.map((l, i) => {
+                      const value = part
+                        .filter((r) => category(r.label) === l)
+                        .reduce((v, r) => v + r.usd, 0);
+                      const pct = total ? (value / total) * 100 : 0;
+                      return (
+                        <span
+                          key={l}
+                          title={
+                            l + " · " + pct.toFixed(1) + "% · $" + fmt(value)
+                          }
+                          style={{ width: pct + "%", background: palette[i] }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <span className="text-right">${fmt(total)}</span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p>{empty}</p>
+        )}
+        <p className="text-xs">
+          {tr(
+            "Shares use reported subcodes only. Flash can include non-NAND devices. HBM is not separately identifiable.",
+            "占比仅基于已报告的细分编码。闪存可能包含非 NAND 产品，HBM 无法单独识别。",
+          )}
+        </p>
+      </section>
+      <section className={card}>
+        <h2 className={heading}>
+          {tr("US cycle indicators", "美国周期指标")} · FRED
+        </h2>
+        <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-5">
+          {monthly.map((s) => {
+            const last = [...s.points].reverse().find((p) => p[1] != null);
+            return (
+              <a
+                href={safe(s.url)}
+                key={s.code}
+                className="space-y-2 hover:underline"
+              >
+                <p>{tr(s.title, seriesNames[s.code])}</p>
+                <strong className="text-xl tabular-nums">
+                  {last && last[1] != null ? fmt(last[1]) : "—"}
+                </strong>
+                <span className="text-xs">
+                  {" "}
+                  {s.unit === "USD millions"
+                    ? tr("USD millions", "百万美元")
+                    : s.unit === "Index"
+                      ? tr("Index", "指数")
+                      : s.unit}
+                </span>
+                <Spark points={s.points} />
+                <p className="font-mono text-xs">
+                  {s.code} · {last?.[0].slice(0, 7)}
+                </p>
+              </a>
+            );
+          })}
+          {!monthly.length && empty}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+          <h3 className="font-semibold">
+            {tr(
+              "Equipment and computing exports · demand proxies",
+              "设备及计算机出口 · 需求代理指标",
+            )}
+          </h3>
+          {!!proxyKeys.length && (
+            <select
+              className={select}
+              aria-label={tr("Reporter and source", "报告方和来源")}
+              value={proxySource || proxyKeys[0]}
+              onChange={(e) => setProxySource(e.target.value)}
+            >
+              {proxyKeys.map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+          )}
+        </div>
+        <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {["848620", "848690", "847150", "847180"].map((code) => {
+            const seriesRows = series.filter((r) => r.code === code);
+            const last = seriesRows[seriesRows.length - 1];
+            return (
+              <div key={code}>
+                <p>
+                  HS {code} ·{" "}
+                  {code.startsWith("8486")
+                    ? tr("Equipment", "设备")
+                    : tr("Computing", "计算机")}
+                </p>
+                {last ? (
+                  <>
+                    <strong>${fmt(last.usd)}</strong> · {last.month}
+                    <Spark
+                      points={seriesRows.map((r) => [r.month + "-01", r.usd])}
+                    />
+                  </>
+                ) : (
+                  <span className="text-xs">
+                    {tr("Unavailable", "暂无数据")}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <p className="text-xs">
+          {tr(
+            "Up to 24 monthly observations. PPI covers the wider industry. Memory spot prices are unavailable.",
+            "最多显示 24 个月的观测值。PPI 覆盖更广泛的行业，暂无存储芯片现货价格。",
+          )}
+        </p>
+      </section>
+      <section className={card}>
+        <div className="flex justify-between gap-3">
+          <h2 className={heading}>
+            {tr("Latest company filings", "最新公司财报")}
+          </h2>
+          <select
+            className={select}
+            aria-label={tr("Reporting period", "报告期")}
+            value={basis}
+            onChange={(e) => setBasis(e.target.value)}
+          >
+            <option value="annual">{tr("Annual", "年度")}</option>
+            <option value="quarter">{tr("Quarterly", "季度")}</option>
+            <option value="month">{tr("Monthly", "月度")}</option>
+            <option value="ytd">{tr("Year to date", "年初至今")}</option>
+          </select>
+        </div>
+        {companies.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full whitespace-nowrap text-right text-xs tabular-nums">
+              <thead>
+                <tr>
+                  <th className="text-left">
+                    {tr("Issuer / period", "公司 / 期间")}
+                  </th>
+                  {metrics.map((k, i) => (
+                    <th key={k} className="p-2">
+                      {tr(k, zh[i])}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {companies.map((c) => {
+                  const data = facts
+                    .filter((f) => f.company === c)
+                    .sort((a, b) => b.period.localeCompare(a.period));
+                  const last = data[0];
+                  return (
+                    <tr className="border-t" key={c}>
+                      <td className="text-left py-3">
+                        <a href={safe(last.url)} className="underline">
+                          {c}
+                        </a>
+                        <br />
+                        {last.period} · {last.source}
+                      </td>
+                      {metrics.map((k) => {
+                        const f = data.find(
+                          (v) =>
+                            (v.metric === k ||
+                              (k === "Revenue" &&
+                                v.metric === "Revenue (YTD)")) &&
+                            v.period === last.period,
+                        );
+                        return (
+                          <td className="p-2" key={k}>
+                            {f?.value != null
+                              ? fmt(f.value) + " " + f.unit
+                              : "—"}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p>{empty}</p>
+        )}
+        <p className="text-xs">
+          {tr(
+            "Consolidated results. Gross margin = gross profit / revenue. FCF = operating cash flow − capital expenditure. Dashes indicate missing values.",
+            "公司合并口径。毛利率 = 毛利 / 营收。自由现金流 = 经营现金流 − 资本开支。横线表示数据缺失。",
+          )}
+        </p>
+      </section>
+      <section className={card}>
+        <h2 className={heading}>
+          {tr("Policy, news and fab risks", "政策、新闻与晶圆厂风险")}
+        </h2>
+        <p className="text-xs">
+          {tr(
+            "Nearby earthquakes and weather forecasts are risk signals. They do not establish production losses.",
+            "附近地震与天气预报仅提示风险，无法据此认定生产损失。",
+          )}
+        </p>
+        <div className="max-h-96 overflow-y-auto divide-y">
+          {events.map((e, i) => (
+            <a
+              href={safe(e.link)}
+              key={i}
+              className="block py-3 hover:underline"
+            >
+              <span className="block text-xs text-slate-500">
+                {e.date} · {e.source}
+              </span>
+              {e.title}
+            </a>
+          ))}
+          {!events.length && empty}
+        </div>
+      </section>
     </div>
   );
 }

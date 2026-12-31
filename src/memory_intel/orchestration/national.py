@@ -1,0 +1,235 @@
+"""Official national declarations. Keep re-exports and unresolved partners separate."""
+
+import csv
+import json
+import math
+import re
+from collections import defaultdict
+from functools import lru_cache
+from pathlib import Path
+
+from memory_intel.core.constants import build_geo_lookup
+from .history import ECB
+from .jp_trade import boj_rates
+from .wave1 import parse_singstat_period, period_to_singstat_time_filter
+
+
+def historical_fx(registry, get, start, end, currencies):
+    """USD per one native currency unit, using same-month official averages."""
+    rates = {}
+    if set(currencies) & {"HKD", "SGD", "EUR"}:
+        eur = {}
+        for code in ["USD", *sorted(set(currencies) & {"HKD", "SGD"})]:
+            raw = get(
+                ECB.replace(".USD.", f".{code}."),
+                dict(startPeriod=start, endPeriod=end, format="csvdata"),
+                {"Accept": "text/csv"},
+            )
+            for row in csv.DictReader(raw.decode("utf-8-sig").splitlines()):
+                m = row["TIME_PERIOD"]
+                if row["OBS_VALUE"] and start <= m <= end:
+                    rate = float(row["OBS_VALUE"])
+                    if not math.isfinite(rate) or rate <= 0 or (m, code) in eur:
+                        raise ValueError("Invalid or duplicate monthly exchange rate")
+                    eur[m, code] = rate
+        for (m, code), value in eur.items():
+            if (m, "USD") in eur:
+                rates[m, "EUR"] = eur[m, "USD"]
+                rates[m, code] = eur[m, "USD"] / value
+    if "JPY" in currencies:
+        for m, rate in boj_rates(registry.create_adapter("fx_boj"), get, start, end):
+            if start <= m <= end:
+                if (m, "JPY") in rates or not math.isfinite(rate) or rate <= 0:
+                    raise ValueError("Invalid BoJ observation")
+                rates[m, "JPY"] = rate
+    return rates
+
+
+def hub_month(adapter, get, month, products):
+    period = month.replace("-", "")
+    if adapter.source_id == "trade_hk_csd":
+        for hs in products:
+            for mode in ("1", "2", "3"):
+                raw = get(
+                    *adapter.build_request(
+                        period_start=period, period_end=period, trade_type=mode, code=hs
+                    )
+                )
+                for r in adapter.parse(raw):
+                    if (
+                        r["period_native"] != period
+                        or str(r["trade_type_native"]) != mode
+                        or str(r["product_code_native"]) != hs
+                        or r["currency"] != "HKD"
+                    ):
+                        raise ValueError("Unexpected HK declaration")
+                    if r["value"] is not None:
+                        yield dict(
+                            month=month,
+                            source_id=adapter.source_id,
+                            reporter="HK",
+                            partner_native=r["partner_code_native"],
+                            partner_name=r["partner_name_native"],
+                            flow="import" if mode == "1" else "export",
+                            reexport=mode == "3",
+                            valuation="CIF" if mode == "1" else "FOB",
+                            native_code=hs,
+                            currency="HKD",
+                            amount=r["value"] * r["value_scale"],
+                        )
+        return
+    cursor, seen = None, set()
+    while True:
+        raw = get(
+            *adapter.build_request(
+                resource_id="T010001", cursor=cursor, time_filter=period_to_singstat_time_filter(month)
+            )
+        )
+        data = json.loads(raw)["Data"]
+        for r in adapter.parse(raw, hs_prefixes=tuple(products)):
+            kind = r["trade_type_native"]
+            if kind not in ("IMPORT", "IMPORTS", "DOMESTIC EXPORTS", "RE-EXPORTS") or r["value"] is None:
+                continue
+            if (
+                parse_singstat_period(r["period_native"]) != month
+                or r["currency"] != "SGD"
+                or r["unit_measurement"].lower() not in ("thousand dollars", "thousand sgd")
+            ):
+                raise ValueError("Unexpected SingStat period or scale")
+            imp = kind.startswith("IMPORT")
+            yield dict(
+                month=month,
+                source_id=adapter.source_id,
+                reporter="SG",
+                partner_name=r["partner_name_native"],
+                partner_native=r["partner_name_native"],
+                flow="import" if imp else "export",
+                reexport=kind == "RE-EXPORTS",
+                valuation="CIF" if imp else "FOB",
+                native_code=r["product_code_native"],
+                currency="SGD",
+                amount=r["value"] * 1000,
+            )
+        if not data.get("isMore"):
+            break
+        cursor = data.get("nextCursor")
+        if not cursor or cursor in seen:
+            raise ValueError("Incomplete SingStat pagination")
+        seen.add(cursor)
+
+
+@lru_cache
+def countries():
+    root = Path(__file__).resolve().parents[3]
+    iso = json.loads((root / "config/geography/iso3166.json").read_text(encoding="utf8"))
+    reverse = {v: k for k, v in iso.items()}
+    names = {k.upper(): reverse[v] for k, v in build_geo_lookup().items() if v in reverse}
+    for feature in json.loads(
+        (root / "assets/geo/ne_50m_admin_0_countries.geojson").read_text(encoding="utf8")
+    )["features"]:
+        info = feature["properties"]
+        if info.get("ISO_A2") in iso:
+            for field in ("NAME_EN", "NAME_JA", "ADMIN"):
+                if info.get(field):
+                    names[info[field].upper()] = info["ISO_A2"]
+    names.update({k: k for k in iso})
+    names.update({"米国": "US", "韓国": "KR", "英国": "GB"})
+    names.update(
+        {
+            "EL": "GR",
+            "UK": "GB",
+            "XS": "RS",
+            "XK": "XK",
+            "QA": "QA",
+            "KOREA, SOUTH": "KR",
+            "SOUTH KOREA": "KR",
+            "大韓民国": "KR",
+            "中国": "CN",
+            "中華人民共和国": "CN",
+            "アメリカ合衆国": "US",
+            "香港": "HK",
+            "台湾": "TW",
+        }
+    )
+    return names
+
+
+def normalize(records, rates):
+    groups = defaultdict(dict)
+    excluded = []
+    for r in records:
+        name = re.sub(r"^[0-9]+[ .-]*", "", str(r["partner_name"]).strip()).upper()
+        partner = countries().get(name) if name and not name.isdigit() else None
+        if not partner and r["reporter"] == "HK":
+            partner = countries().get(str(r["partner_native"]).upper())
+        month, currency = r["month"], r["currency"]
+        rate = 1.0 if currency == "USD" else rates.get((month, currency))
+        if not partner or partner == r["reporter"] or rate is None:
+            excluded.append(dict(r, reason="missing_fx" if rate is None else "unmapped_or_aggregate"))
+            continue
+        native = r["native_code"]
+        if not math.isfinite(r["amount"]) or r["amount"] < 0 or not re.fullmatch(r"[0-9]{6,10}", native):
+            raise ValueError("Invalid national declaration")
+        key = month, r["reporter"], partner, native[:6], r["flow"], r.get("reexport", False)
+        if native in groups[key]:
+            raise ValueError(f"Duplicate national code {key} {native}")
+        groups[key][native] = dict(r, partner=partner, usd=r["amount"] * rate)
+    panel, details, reexports = [], [], []
+    for (month, reporter, partner, hs, flow, rex), parts in groups.items():
+        # A reported parent takes precedence over its children, including zero.
+        children = [v for k, v in parts.items() if k != hs]
+        base = parts.get(hs) or next(iter(parts.values()))
+        total = base["usd"] if hs in parts else sum(x["usd"] for x in children)
+        if sum(x["usd"] for x in children) > total + 0.01:
+            raise ValueError("National detail exceeds HS6")
+        row = dict(
+            month=month,
+            reporter=reporter,
+            partner=partner,
+            flow=flow,
+            hs6=hs,
+            source_id=base["source_id"],
+            valuation=base["valuation"],
+            usd=total,
+            native_currency=base["currency"],
+            native_value=base["amount"] if hs in parts else sum(x["amount"] for x in children),
+            revision="HS2022"
+            if month >= "2022"
+            else "HS2017"
+            if month >= "2017"
+            else "HS2012"
+            if month >= "2012"
+            else "HS2007",
+            euros=None,
+            kg=None,
+            qty=None,
+            qty_unit=None,
+            kg_estimated=False,
+            re_export_flag="re_export_only"
+            if rex
+            else "direct_only"
+            if reporter in ("HK", "SG") and flow == "export"
+            else "unspecified",
+        )
+        (reexports if rex else panel).append(row)
+        if not rex and reporter in ("JP", "US"):
+            for child in children:
+                text = child["native_label"].upper()
+                tags = [t for t in ["DRAM", "SRAM", "NAND", "FLASH"] if t in text]
+                if "NAND" in tags and "FLASH" in tags:
+                    tags.remove("FLASH")
+                details.append(dict(child, label=tags[0] if len(tags) == 1 else "Unspecified ICs"))
+    return panel, details, reexports, excluded
+
+
+def active_national(root):
+    pointer = root / "national" / "active.txt"
+    if not pointer.is_file():
+        return None
+    version = pointer.read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", version):
+        raise ValueError("Invalid national vintage")
+    folder = pointer.parent / version
+    if not (folder / "manifest.json").is_file():
+        raise ValueError("Missing national manifest")
+    return folder
