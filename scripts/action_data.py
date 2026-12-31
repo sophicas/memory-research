@@ -154,7 +154,7 @@ def main():
                 span = [m for m in dates if m.startswith(year)]
                 print("Checking", rep, span[0], span[-1], flush=True)
                 run("refresh_national", "--start", span[0], "--end", span[-1],
-                    "--reporters", rep, "--allow-live", "--vintage", vintage)
+                    "--reporters", rep, "--allow-live", "--release-resume", "--vintage", vintage)
         audit(folder, plan)
         if args.smoke:
             return

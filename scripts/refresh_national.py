@@ -82,6 +82,7 @@ def build(
     seed_active=False,
     max_pages=8,
     workers=3,
+    release_resume=False,
 ):
     if not "2010-01" <= start <= end <= "2026-12" or not reporters:
         raise ValueError("Unsupported period or empty reporter set")
@@ -102,9 +103,12 @@ def build(
             key = rep + "_" + period
             files = {k: folder / f"{k}_{rep}_{month}.parquet" for k in names}
             stats = coverage.get(key, {})
-            if stats.get("panel") and all(
+            # Deployment archives intentionally omit excluded rows and re-exports.
+            # Local research still requires every file recorded in its manifest.
+            required = ("panel", "detail") if release_resume and rep in ("US", "JP") else names
+            if stats.get("panel") and (not release_resume or stats.get("detail")) and all(
                 not stats.get(k) or (path.is_file() and pq.read_metadata(path).num_rows == stats[k])
-                for k, path in files.items()
+                for k, path in files.items() if k in required
             ):
                 print("Resume: verified files present", key, flush=True)
                 continue
@@ -177,6 +181,7 @@ def build(
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--release-resume", action="store_true", help="Verify only archived US/JP panel and detail files on resume")
     parser.add_argument("--start", default="2010-01")
     parser.add_argument("--end", default="2026-10")
     parser.add_argument(
@@ -258,6 +263,7 @@ def main():
             seed_active=args.seed_active,
             max_pages=args.max_pages,
             workers=args.census_workers,
+            release_resume=args.release_resume,
         )
         print("Staged", folder)
         if args.promote:

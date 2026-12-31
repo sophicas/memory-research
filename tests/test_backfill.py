@@ -107,6 +107,20 @@ def test_resume_after_failure_and_seed(tmp_path, monkeypatch):
     assert not (active / "panel_US_2026-03.parquet").exists()
     assert (active.parent / "active.txt").read_text() == old
 
+    manifest = folder / "manifest.json"
+    stats = json.loads(manifest.read_text())
+    stats["US_202603"]["excluded"] = 1
+    manifest.write_text(json.dumps(stats))
+    seen.clear()
+    build(*args, vintage=V, seed_active=True, release_resume=True)
+    assert not seen
+    (folder / "detail_US_2026-04.parquet").unlink()
+    build(*args, vintage=V, seed_active=True, release_resume=True)
+    assert set(seen) == {"2026-04"}
+    seen.clear()
+    build(*args, vintage=V, seed_active=True)
+    assert set(seen) == {"2026-03"}
+
 
 def test_sg_page_limit_no_partial_panel(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("scripts.refresh_national.historical_fx", lambda *a: {("2025-01", "SGD"): 1})
