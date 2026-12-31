@@ -1,0 +1,45 @@
+name: Watch SEC financial revisions
+on:
+  schedule:
+    - cron: '15 1 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: memory-financials
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main' && github.repository == 'sophicas/memory-research'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Restore previous successful comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior=$(gh run list --workflow financials.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [[ -n "$prior" ]]; then
+            gh run download "$prior" --name financial-watch --dir previous
+            test -s previous/state.json
+          fi
+      - name: Compare SEC Company Facts with previous successful observation
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python scripts/watch_financials.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: financial-watch
+          path: financial-watch/*.json
+          if-no-files-found: error
+          retention-days: 60

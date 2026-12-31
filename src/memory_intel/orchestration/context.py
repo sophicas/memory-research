@@ -11,6 +11,14 @@ import httpx
 
 from memory_intel.ingestion.raw_writer import RawArtifactWriter
 
+SEC_ISSUERS = (
+    ("0000723125", "Micron"), ("0002023554", "Sandisk"), ("0000106040", "Western Digital"),
+    ("0000789019", "Microsoft"), ("0001326801", "Meta"),
+    ("0001652044", "Alphabet"), ("0001018724", "Amazon"),
+    ("0000937966", "ASML"), ("0000707549", "Lam Research"),
+    ("0000006951", "Applied Materials"), ("0000319201", "KLA"),
+)
+
 WORLD_BANK_COUNTRIES = ("CHN", "JPN", "KOR", "SGP", "TWN", "USA")
 WORLD_BANK_INDICATORS = {
     "NV.IND.MANF.KD.ZG": ("Manufacturing value-added growth", "%"),
@@ -106,11 +114,7 @@ def refresh_context(data_dir: Path, *, allow_live=False, start_year=None):
         except (ValueError, KeyError, httpx.HTTPError) as exc:
             output["unavailable"].append(["TWSE", str(exc)[:80]])
 
-        for cik, name in [("0000723125", "Micron"), ("0002023554", "Sandisk"), ("0000106040", "Western Digital"),
-                          ("0000789019", "Microsoft"), ("0001326801", "Meta"),
-                          ("0001652044", "Alphabet"), ("0001018724", "Amazon"),
-                          ("0000937966", "ASML"), ("0000707549", "Lam Research"),
-                          ("0000006951", "Applied Materials"), ("0000319201", "KLA")]:
+        for cik, name in SEC_ISSUERS:
             if not os.getenv("SEC_USER_AGENT"):
                 output["unavailable"].append([name, "SEC_USER_AGENT required"])
                 continue
@@ -175,6 +179,7 @@ def parse_twse(rows, meta):
 def parse_sec(company, payload, meta):
     result = []
     facts = payload["facts"].get("us-gaap", {})
+    currency = "EUR" if company == "ASML" else "USD"
     annual_form = "20-F" if company == "ASML" else "10-K"
     flows = {
         "RevenueFromContractWithCustomerExcludingAssessedTax": "Revenue",
@@ -188,12 +193,12 @@ def parse_sec(company, payload, meta):
         "LongTermDebtNoncurrent": "Noncurrent long-term debt",
     }
     for field, label in (flows | balances).items():
-        entries = facts.get(field, {}).get("units", {}).get("USD", [])
+        entries = facts.get(field, {}).get("units", {}).get(currency, [])
         for form, basis, low, high, limit in [(annual_form, "annual", 350, 380, 5),
                                                ("10-Q", "quarterly", 80, 100, 16)]:
             latest = {}
             for row in sorted(entries, key=lambda r: (r.get("filed", ""), r.get("accn", ""))):
-                if row.get("form") != form:
+                if row.get("form") not in (form, form + "/A"):
                     continue
                 end = row["end"]
                 start = row.get("start")
@@ -206,7 +211,7 @@ def parse_sec(company, payload, meta):
             for start, end in sorted(latest, key=lambda k: k[1], reverse=True)[:limit]:
                 r = latest[start, end]
                 result.append(dict(**meta, company=company, period=end, start=start, metric=label,
-                                   value=r["val"], unit="USD", filing=r["accn"], basis=basis,
+                                   value=r["val"], unit=currency, filing=r["accn"], basis=basis,
                                    scope="consolidated issuer results"))
     # Derive ratios only from the same filing and fiscal interval, never from YTD cash flows.
     periods = {}
@@ -222,5 +227,5 @@ def parse_sec(company, payload, meta):
                 continue
             result.append(dict(metrics[left], metric=label, calculated=True,
                                value=100*a/b if label == "Gross margin" else a-b,
-                               unit="%" if label == "Gross margin" else "USD"))
+                               unit="%" if label == "Gross margin" else currency))
     return result
