@@ -40,6 +40,7 @@ jobs:
           fi
       - name: Check official sources
         env:
+          JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
           US_CENSUS_API_KEY: ${{ secrets.US_CENSUS_API_KEY }}
           WEEKLY: ${{ inputs.weekly || github.event.schedule == '30 3 * * 0' }}
         run: |

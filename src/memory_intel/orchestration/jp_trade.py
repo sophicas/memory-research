@@ -15,7 +15,7 @@ def japan_month(root, adapter, get, month, hs6):
     yield from japan_months(root, adapter, get, [month], hs6)
 
 
-def japan_months(root, adapter, get, months, hs6):
+def japan_months(root, adapter, get, months, hs6, *, load_table=None):
     """Fetch a single year of monthly measures, resolving codes independently per flow."""
     months = tuple(months)
     if not months or len({m[:4] for m in months}) != 1 or len(set(months)) != len(months):
@@ -23,7 +23,7 @@ def japan_months(root, adapter, get, months, hs6):
     month = months[0]
     products = (hs6,) if isinstance(hs6, str) else tuple(hs6)
     for flow, table in zip(("export", "import"), trade_tables(int(month[:4]))):
-        meta = metadata(root / "estat_metadata" / (table + ".json"))
+        meta = load_table(table) if load_table else metadata(root / "estat_metadata" / (table + ".json"))
         plan = monthly_plan(meta, table, month, products)
         axes = meta["GET_META_INFO"]["METADATA_INF"]["CLASS_INF"]["CLASS_OBJ"]
         labels = {

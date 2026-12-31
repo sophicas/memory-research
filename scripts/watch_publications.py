@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 import hashlib
 import json
 import math
+import os
+from functools import partial
 from pathlib import Path
 import sys
 import time
@@ -11,9 +13,14 @@ import time
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from memory_intel.ingestion.japan_trade import trade_tables
+from memory_intel.orchestration.jp_trade import japan_months, release_status
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.history import COMEXT, REPORTERS
 from memory_intel.orchestration.us_trade import census_month
+
+
+JP = "trade_jp_estat"
 
 
 def months(now, count):
@@ -62,6 +69,14 @@ def collect(client, adapter, source, window):
             if r["value"] is not None and r.get("status_flag") != ":":
                 add(r["time"], r["reporter"], {"1": "import", "2": "export"}[r["flow"]],
                     r["partner"], r["product"], float(r["value"]))
+    elif source == JP:
+        def load_table(table):
+            raw = fetch(client, "https://api.e-stat.go.jp/rest/3.0/app/json/getMetaInfo",
+                        {"appId": os.environ["JAPAN_ESTAT_APP_ID"], "statsDataId": table, "lang": "J"})
+            return json.loads(raw)
+
+        for r in japan_months(None, adapter, partial(fetch, client), window, "854232", load_table=load_table):
+            add(r["month"], "JP", r["flow"], r["partner_native"], r["native_code"], r["amount"])
     else:
         def get(url, params, headers):
             body = fetch(client, url, params, headers)
@@ -108,24 +123,48 @@ def watch(client, registry, now, previous, weekly):
     keep = months(now, 13)
     state = {k: v for k, v in previous.items() if k.split("/")[-1] in keep}
     report = {"checked": now.isoformat(), "months": window, "hs6": "854232", "sources": {}}
-    for source, reporters in [(COMEXT, REPORTERS), ("trade_us_census", ["US"])]:
+    for source, reporters in [(COMEXT, REPORTERS), ("trade_us_census", ["US"]), (JP, ["JP"])]:
+        result = report["sources"][source] = {}
         try:
             adapter = registry.create_adapter(source)
             if adapter.config.is_blocked:
                 raise PermissionError("blocked")
             slots = {}
-            for start in range(0, len(window), 4):
-                slots.update(collect(client, adapter, source, window[start:start + 4]))
-            current, changes = compare(previous, slots, window, reporters)
+            if source == JP:
+                years = defaultdict(list)
+                skipped = result["unverified_table_months"] = []
+                for month in window:
+                    year = int(month[:4])
+                    try:
+                        trade_tables(year)
+                    except ValueError:
+                        skipped.append(month)
+                    else:
+                        years[year].append(month)
+                batches = list(years.values())
+                if skipped:
+                    print("::warning::Unverified e-Stat tables for", ", ".join(skipped))
+            else:
+                batches = [window[i:i + 4] for i in range(0, len(window), 4)]
+            for batch in batches:
+                slots.update(collect(client, adapter, source, batch))
+            checked = [m for batch in batches for m in batch]
+            current, changes = compare(previous, slots, checked, reporters)
             latest = max((k.split("/")[-1] for k in slots), default=None)
-            report["sources"][source] = dict(latest_observed=latest, changes=changes)
+            result.update(latest_observed=latest, changes=changes)
+            if source == JP:
+                result["release_notes"] = {m: release_status(m) for m in checked if release_status(m)}
+                result["latest_by_flow"] = {
+                    flow: max((m for m in checked if f"JP/{flow}/{m}" in slots), default=None)
+                    for flow in ("export", "import")
+                }
             if not latest or "lost" in changes:
                 report["sources"][source]["error"] = "missing previously observed data" if latest else "no observations"
             else:
                 state.update(current)
         except Exception as exc:
             # HTTP exceptions may contain API credentials. Only expose the exception class.
-            report["sources"][source] = {"error": type(exc).__name__}
+            result["error"] = type(exc).__name__
     return state, report
 
 

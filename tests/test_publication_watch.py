@@ -26,6 +26,7 @@ def test_comparison():
 
 @pytest.fixture
 def registry(monkeypatch):
+    monkeypatch.delenv("JAPAN_ESTAT_APP_ID", raising=False)
     monkeypatch.setenv("US_CENSUS_API_KEY", "private-test-key")
     monkeypatch.setattr(monitor.time, "sleep", lambda _: None)
     return monitor.build_default_registry()
@@ -73,3 +74,51 @@ def test_failed_sources_do_not_erase_baseline(registry):
     assert state == old and len(requests) == 4
     assert all("error" in x for x in report["sources"].values())
     assert "private-test-key" not in json.dumps(report)
+
+
+def test_japan_revision_and_unverified_year(registry, monkeypatch):
+    monkeypatch.setenv("JAPAN_ESTAT_APP_ID", "jp-private")
+    now = datetime(2027, 2, 1, tzinfo=UTC)
+    amount = "0"
+    calls = []
+
+    def handler(request):
+        if request.url.host != "api.e-stat.go.jp":
+            return httpx.Response(429)
+        params = request.url.params
+        assert params["appId"] == "jp-private"
+        table = params["statsDataId"]
+        calls.append(table)
+        if request.url.path.endswith("getMetaInfo"):
+            axes = [
+                {"@id": key, "@name": label, "CLASS": [{"@code": code, "@name": name} for code, name in rows]}
+                for key, label, rows in [
+                    ("time", "年", [("2026000000", "2026年")]),
+                    ("cat01", "金額", [(str(m), f"{m}月_金額") for m in range(10, 13)]),
+                    ("cat02", "品目", [("854232001", "SRAM")]),
+                    ("cat03", "国", [("105", "中国")]),
+                ]
+            ]
+            return httpx.Response(200, json={"GET_META_INFO": {"METADATA_INF": {
+                "TABLE_INF": {"@id": table}, "CLASS_INF": {"CLASS_OBJ": axes}}}})
+        assert params["cdCat01"] == "10,11,12"
+        row = {"@time": "2026000000", "@cat01": "11", "@cat02": "854232001",
+               "@cat03": "105", "@unit": "千円", "$": amount if table.endswith("26") else "1"}
+        return httpx.Response(200, json={"GET_STATS_DATA": {
+            "RESULT": {"STATUS": 0}, "STATISTICAL_DATA": {
+                "TABLE_INF": {"@id": table}, "DATA_INF": {"VALUE": [row]}}}})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        old = {"JP/import/2027-01": {"count": 7}}
+        state, report = monitor.watch(client, registry, now, old, False)
+        jp = report["sources"][monitor.JP]
+        assert "error" not in jp, jp
+        assert len(calls) == 4
+        assert jp["unverified_table_months"] == ["2027-01"]
+        assert state["JP/import/2027-01"] == old["JP/import/2027-01"]
+        assert jp["latest_by_flow"] == {"export": "2026-11", "import": "2026-11"}
+        assert jp["release_notes"]["2026-11"]["import"] == "provisional_9_digit"
+        assert "jp-private" not in json.dumps([state, report])
+        amount = "2"
+        _, report = monitor.watch(client, registry, now, state, False)
+        assert report["sources"][monitor.JP]["changes"]["revised"] == ["JP/import/2026-11"]
