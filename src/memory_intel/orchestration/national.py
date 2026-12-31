@@ -4,6 +4,7 @@ import csv
 import json
 import math
 import re
+import unicodedata
 from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
@@ -45,7 +46,7 @@ def historical_fx(registry, get, start, end, currencies):
     return rates
 
 
-def hub_month(adapter, get, month, products):
+def hub_month(adapter, get, month, products, *, max_pages=8, progress=None, world_only=False):
     period = month.replace("-", "")
     if adapter.source_id == "trade_hk_csd":
         for hs in products:
@@ -55,7 +56,7 @@ def hub_month(adapter, get, month, products):
                         period_start=period, period_end=period, trade_type=mode, code=hs
                     )
                 )
-                for r in adapter.parse(raw):
+                for r in adapter.parse(raw, world_only=world_only):
                     if (
                         r["period_native"] != period
                         or str(r["trade_type_native"]) != mode
@@ -79,13 +80,19 @@ def hub_month(adapter, get, month, products):
                         )
         return
     cursor, seen = None, set()
+    pages = 0
     while True:
+        if pages >= max_pages:
+            raise ValueError(f"Incomplete SingStat month {month}: page limit {max_pages} reached")
+        pages += 1
         raw = get(
             *adapter.build_request(
                 resource_id="T010001", cursor=cursor, time_filter=period_to_singstat_time_filter(month)
             )
         )
         data = json.loads(raw)["Data"]
+        if progress:
+            progress(f"SG {month} page {pages}/{max_pages} bytes={len(raw)}")
         for r in adapter.parse(raw, hs_prefixes=tuple(products)):
             kind = r["trade_type_native"]
             if kind not in ("IMPORT", "IMPORTS", "DOMESTIC EXPORTS", "RE-EXPORTS") or r["value"] is None:
@@ -156,6 +163,58 @@ def countries():
     return names
 
 
+# Japan Customs chapter 85, 8542.32. Import and export schedules differ.
+# https://www.customs.go.jp/yusyutu/2026_01_01/data/j_85.htm
+# https://www.customs.go.jp/tariff/2026_04_01/data/j_85.htm
+JP_MEMORY = {
+    "export": {
+        "854232911": "DRAM",
+        "854232921": "Flash",
+        "854232100": "Unmounted memory",
+        "854232919": "Other RAM",
+        "854232929": "Other ROM",
+        "854232990": "Other memory",
+    },
+    "import": {
+        "854232011": "DRAM",
+        "854232021": "DRAM",
+        "854232031": "Flash",
+        "854232019": "Other unmounted memory",
+        "854232029": "Other RAM",
+        "854232039": "Other ROM",
+        "854232090": "Other memory",
+    },
+}
+
+
+def memory_label(source, flow, code, description):
+    text = unicodedata.normalize("NFKC", str(description or "")).upper()
+    if source == "trade_jp_estat":
+        mapped = JP_MEMORY.get(flow, {}).get(str(code))
+        if mapped:
+            return mapped
+        for term, tag in (
+            ("ダイナミック", "DRAM"),
+            ("スタティック", "SRAM"),
+            ("フラッシュ", "FLASH"),
+            ("ナンド", "NAND"),
+        ):
+            text = text.replace(term, tag)
+    tags = {t for t in ("DRAM", "SRAM", "NAND", "FLASH") if t in text}
+    if "NAND" in tags:
+        tags.discard("FLASH")
+    if len(tags) != 1:
+        return "Unspecified ICs"
+    return "Flash" if "FLASH" in tags else tags.pop()
+
+
+def detail_label(source, flow, code, label):
+    """Correct existing Japanese vintages without changing the underlying files."""
+    if source == "trade_jp_estat":
+        return memory_label(source, flow, code, label)
+    return label
+
+
 def normalize(records, rates):
     groups = defaultdict(dict)
     excluded = []
@@ -216,11 +275,10 @@ def normalize(records, rates):
         (reexports if rex else panel).append(row)
         if not rex and reporter in ("JP", "US"):
             for child in children:
-                text = child["native_label"].upper()
-                tags = [t for t in ["DRAM", "SRAM", "NAND", "FLASH"] if t in text]
-                if "NAND" in tags and "FLASH" in tags:
-                    tags.remove("FLASH")
-                details.append(dict(child, label=tags[0] if len(tags) == 1 else "Unspecified ICs"))
+                label = memory_label(
+                    child["source_id"], flow, child["native_code"], child["native_label"]
+                )
+                details.append(dict(child, label=label))
     return panel, details, reexports, excluded
 
 

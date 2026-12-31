@@ -83,6 +83,11 @@ const seriesNames: Record<string, string> = {
   A34SNO: "计算机与电子产品订单",
   CAPUTLG3344S: "半导体与元件产能利用率",
 };
+const sourceZh: Record<string, string> = {
+  trade_eurostat_comext: "欧盟 · CN8",
+  trade_us_census: "美国 · HTS / Schedule B",
+  trade_jp_estat: "日本 · 财务省",
+};
 const sources: Record<string, string> = {
   trade_eurostat_comext: "EU · CN8",
   trade_us_census: "US · HTS / Schedule B",
@@ -140,6 +145,9 @@ export function IndustryPage() {
   const [proxies, setProxies] = useState<ProxyRow[]>([]);
   const [proxySource, setProxySource] = useState("");
   const [source, setSource] = useState("");
+  const [vintages, setVintages] = useState<{ cn8?: string; national?: string }>(
+    {},
+  );
   const [flow, setFlow] = useState("export");
   const [basis, setBasis] = useState("annual");
   const [error, setError] = useState(false);
@@ -155,6 +163,7 @@ export function IndustryPage() {
       load("/api/context").then(setContext),
       load("/api/industry/mix").then((data) => {
         setMix(data.rows);
+        setVintages({ cn8: data.cn8_vintage, national: data.national_vintage });
         setProxies(data.proxies || []);
       }),
     ]).then((results) => {
@@ -176,13 +185,21 @@ export function IndustryPage() {
     (r) => r.source === (source || scope[0]) && r.flow === flow,
   );
   const months = [...new Set(rows.map((r) => r.month))].sort().slice(-12);
-  const category = (s: string) =>
-    ["DRAM", "SRAM", "NAND"].includes(s)
-      ? s
-      : s.toUpperCase() === "FLASH"
-        ? tr("Flash", "闪存")
-        : tr("Other / unspecified", "其他或未细分");
-  const labels = [...new Set(rows.map((r) => category(r.label)))].sort();
+  const selectedVintage =
+    (source || scope[0]) === "trade_eurostat_comext"
+      ? vintages.cn8
+      : vintages.national;
+  const labels = ["DRAM", "NAND", "SRAM", "Flash", "Other"];
+  const category = (label: string) =>
+    labels.find((k) => k.toUpperCase() === label.toUpperCase()) ?? "Other";
+  const display = (key: string) =>
+    key === "Flash"
+      ? tr("Flash · type unspecified", "闪存 · 类型未细分")
+      : key === "Other"
+        ? tr("Other / unspecified", "其他或未细分")
+        : key;
+  const latest = rows.filter((r) => r.month === months[months.length - 1]);
+  const latestTotal = latest.reduce((a, r) => a + r.usd, 0);
   const monthly = (context?.series || []).filter(
     (s) => s.frequency === "monthly" && seriesNames[s.code],
   );
@@ -244,7 +261,7 @@ export function IndustryPage() {
             >
               {scope.map((k) => (
                 <option key={k} value={k}>
-                  {sources[k] || k}
+                  {(chinese ? sourceZh : sources)[k] || k}
                 </option>
               ))}
             </select>
@@ -261,14 +278,35 @@ export function IndustryPage() {
         </div>
         {months.length ? (
           <div className="space-y-2">
-            <div className="flex flex-wrap gap-4 text-xs">
+            <div className="flex flex-wrap justify-between text-xs text-slate-500">
+              <span>
+                {tr("Share of reported value", "已申报金额占比")} ·{" "}
+                {months[months.length - 1]}
+              </span>
+              <span>
+                {tr("Vintage", "数据版本")} · {selectedVintage || "—"}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
               {labels.map((l, i) => (
                 <span key={l}>
                   <i
                     className="inline-block w-3 h-3 mr-1"
                     style={{ background: palette[i] }}
                   />
-                  {l}
+                  {display(l)}
+                  <strong className="block text-lg tabular-nums text-[#051c2c]">
+                    {latestTotal > 0 &&
+                    latest.some((r) => category(r.label) === l)
+                      ? (
+                          (100 *
+                            latest
+                              .filter((r) => category(r.label) === l)
+                              .reduce((a, r) => a + r.usd, 0)) /
+                          latestTotal
+                        ).toFixed(1) + "%"
+                      : "—"}
+                  </strong>
                 </span>
               ))}
             </div>
@@ -291,7 +329,11 @@ export function IndustryPage() {
                         <span
                           key={l}
                           title={
-                            l + " · " + pct.toFixed(1) + "% · $" + fmt(value)
+                            display(l) +
+                            " · " +
+                            pct.toFixed(1) +
+                            "% · $" +
+                            fmt(value)
                           }
                           style={{ width: pct + "%", background: palette[i] }}
                         />
@@ -308,8 +350,8 @@ export function IndustryPage() {
         )}
         <p className="text-xs">
           {tr(
-            "Shares use reported subcodes only. Flash can include non-NAND devices. HBM is not separately identifiable.",
-            "占比仅基于已报告的细分编码。闪存可能包含非 NAND 产品，HBM 无法单独识别。",
+            "— means no separate share is available. Flash may include NAND. Other includes unclassified memory. HBM is not separately identifiable.",
+            "横线表示无法单列占比。未细分的闪存可能包括 NAND，其他类别包含未分类的存储芯片。HBM 无法单列。",
           )}
         </p>
       </section>

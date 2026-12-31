@@ -115,7 +115,17 @@ python3 -m uvicorn memory_intel.api.app:app --app-dir src --host 0.0.0.0 --port 
 
 `scripts/cli.py refresh-history --allow-live --start-year 2010` builds the HS6 panel. The default start year comes from `config/app.yaml`. Use `--cn8` for the separate 2022-onward Eurostat subtype series. The API retains each reporting source and valuation. A national declaration takes priority over UN Comtrade on the same reporter, partner, month, HS6 and direction. Exporter declarations, including zero, take priority over reverse import mirrors. Equipment and processing codes require explicit selection on the overview.
 
-`scripts/refresh_national.py --allow-live` stages a dated directory under `data/national`. The script reads the six Japanese metadata files and uses the local environment for authentication. The `--promote` option switches the active national vintage only after checking for imports and exports from each requested reporter. Partial reporter selections replace the entire national selection when promoted. Restart the API after changing the national pointer. Check the manifest and excluded rows before release. Missing exact monthly FX and unmapped partners remain excluded. Re-exports are stored separately. The optional USITC comparison accepts a caller-supplied lookup function for identical valuation bases.
+The national job defaults to US Census and Japan e-Stat. Use a new `--vintage vYYYYMMDD_HHMMSS --seed-active` to copy the active national files once. Reuse that name for successive `--start YYYY-MM --end YYYY-MM` slices. Completed months are skipped after a Parquet row-count check. Only one writer should use a given stage at a time. Example for the first slice follows.
+
+```bash
+python3 scripts/refresh_national.py --allow-live --reporters US JP --vintage "$V" --seed-active --start 2022-01 --end 2022-12
+```
+
+Each month checkpoints its manifest after all product requests complete. US requests use three concurrent workers by default with staggered starts. Set `--census-workers 1` for serial requests. Review excluded rows and missing months before adding `--promote` on the final slice. Promotion checks for imports and exports per requested reporter and replaces the national pointer. An active vintage cannot be edited. Restart the API after promotion.
+
+Use Comtrade for **HK and SG bilateral history** on loopback. The separate `--reporters HK` diagnostic saves World totals outside the panel. It cannot be promoted. The optional `--reporters SG --max-pages 8` diagnostic stops before a ninth page, without checkpointing a truncated month. Re-exports stay separate.
+
+Japan uses distinct [export](https://www.customs.go.jp/yusyutu/2026_01_01/data/j_85.htm) and [import](https://www.customs.go.jp/tariff/2026_04_01/data/j_85.htm) schedules. The API resolves existing Japanese subcodes at read time. Export suffix 100 describes mounting status only. Other RAM cannot support an SRAM estimate. Generic Flash cannot support a NAND estimate. [TPEx monthly revenue](https://data.gov.tw/dataset/56510) supplies Phison 8299 in thousands of TWD.
 
 `scripts/refresh_asia.py --include-china` stages subscription observations under `data/asia`. Each monthly flow and commodity is reconciled against the World row within 1%. Other Asia, nes and confidential amounts are in `flagged.parquet` and never mapped to Taiwan. Use `scripts/audit_ingest.py --vintage VINTAGE` to repeat the audit. Unmatched means no opposite-flow declaration for the same product, month and reversed pair. Same-revision matches do not establish equivalent valuation. A missing company or empty requested reporter fails the standalone audit. `scripts/serve_local_preview.py --vintage VINTAGE` serves the research overlay on loopback only. Never publish its outputs.
 

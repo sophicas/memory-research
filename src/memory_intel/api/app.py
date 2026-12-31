@@ -1157,6 +1157,7 @@ def create_app(
     @app.get("/api/industry/mix")
     def industry_mix():
         import duckdb
+        from memory_intel.orchestration.national import detail_label
         from memory_intel.orchestration.history import CN8_LABELS
         pointer = resolved_data / "cn8" / "active.txt"
         vintage = pointer.read_text(encoding="ascii").strip() if pointer.is_file() else ""
@@ -1170,12 +1171,13 @@ def create_app(
                 if not files:
                     continue
                 where = "WHERE starts_with(native_code, '854232')" if folder == national else ""
+                native = "native_code" if folder == national else "cn8"
                 rows = db.execute(f"""
-                    SELECT month, flow, {source}, {col}, sum(usd)
+                    SELECT month, flow, {source}, {col}, {native}, sum(usd)
                     FROM read_parquet(?, union_by_name=true) {where} GROUP BY ALL ORDER BY month
                 """, [files]).fetchall()
-                result.extend(dict(month=m,flow=f,source=s,label=CN8_LABELS.get(k,k),usd=v)
-                              for m,f,s,k,v in rows if v is not None)
+                result.extend(dict(month=m,flow=f,source=s,label=detail_label(s,f,code,CN8_LABELS.get(k,k)),usd=v)
+                              for m,f,s,k,code,v in rows if v is not None)
             proxies = []
             files = national_files + subscription_files
             if files:
@@ -1187,7 +1189,9 @@ def create_app(
                     WHERE hs6 IN ('848620','848690','847150','847180') AND flow='export'
                     GROUP BY ALL ORDER BY month
                 """, [files]).fetchall()]
-        return {"rows": result, "proxies": proxies}
+        return {"rows": result, "proxies": proxies,
+                "cn8_vintage": vintage if any(r["source"]=="trade_eurostat_comext" for r in result) else None,
+                "national_vintage": national.name if national else None}
 
     @app.get("/api/context")
     def context_data() -> dict[str, Any]:

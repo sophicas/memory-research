@@ -111,7 +111,8 @@ export function CorridorHistory({route, query, chinese}: {
     const sum=Array.from(chips.values()).reduce((sum,row)=>sum+(row[side]??0),0);
     return parent!=null && Math.abs(sum-parent)>0.05;
   });
-  const techZh:Record<string,string> = {"Flash":"闪存","Unspecified ICs":"未细分存储芯片",
+  const techZh:Record<string,string> = {"Flash":"闪存","FLASH":"闪存","Other RAM":"其他 RAM","Other ROM":"其他 ROM",
+    "Unmounted memory":"未封装存储芯片","Other unmounted memory":"其他未封装存储芯片","Unspecified ICs":"未细分存储芯片",
     "Multi-component ICs":"多元件集成电路","Multichip ICs":"多芯片集成电路","UV EPROM":"紫外线可擦除 EPROM",
     "Non-flash EEPROM":"非闪存 EEPROM","Other memory":"其他存储芯片"};
   function inspectMonth(x:number, el:HTMLElement) {
@@ -198,26 +199,19 @@ export function CorridorHistory({route, query, chinese}: {
     </table>
     {!displayed.size && <div>{tr("No reports for this month","本月无申报")}</div>}
     {chips.size>0 ? <details>
-      <summary className="cursor-pointer text-teal-200">{tr("Memory ICs · EU CN8 detail","存储芯片 · 欧盟 CN8 明细")}</summary>
+      <summary className="cursor-pointer text-teal-200">{tr("Memory ICs · customs detail","存储芯片 · 海关明细")}</summary>
       <table className="w-full text-right text-[10px]">
-        <thead><tr><th className="text-left">CN8</th><th>{forward}</th><th>{reverse}</th></tr></thead>
+        <thead><tr><th className="text-left">{tr("Native code","原始编码")}</th><th>{forward}</th><th>{reverse}</th></tr></thead>
         <tbody>{Array.from(chips,([code,[a,b]])=>{
           const label=titles.get(code)!;
-          return <tr key={code}><td className="text-left">{chinese?techZh[label]??label:label} · {code}</td>
+          return <tr key={code}><td className="text-left">{chinese?techZh[label]??label:label} · {code.length===8?"EU CN8":code.length===9?"JP MOF":"US HTS/B"} {code}</td>
             <td>{money(a)}</td><td>{money(b)}</td></tr>;
         })}</tbody>
       </table>
       {discrepancy && <p>{tr("Detail differs from HS6. Coverage may be partial.","明细与 HS6 不符，覆盖可能不完整。")}</p>}
-      <p>Comext · {data.cn8_vintage} · {tr("Included in HS6. HBM is not isolated.","已计入 HS6，无法单列 HBM。")}</p>
+      <p>{tr("Included in HS6. HBM is not isolated.","已计入 HS6，无法单列 HBM。")}</p>
     </details> : displayed.has("854232") && <p className="text-[10px] text-slate-300/80 pt-1">
-      {tr(
-        data.cn8_vintage
-          ? "No CN8 sub-type breakdown (DRAM / Flash / SRAM) matched this corridor."
-          : "CN8 sub-type breakdown (DRAM / Flash / SRAM) is not loaded on this server.",
-        data.cn8_vintage
-          ? "该走廊暂无匹配的 CN8 细分类型明细（DRAM / 闪存 / SRAM）。"
-          : "当前服务器未加载 CN8 细分类型明细（DRAM / 闪存 / SRAM）。"
-      )}
+      {tr("No matching memory subcodes for this corridor.","该贸易走廊暂无匹配的存储芯片细分编码。")}
     </p>}
     {(current.net === null || Array.from(totals.keys()).some(code => displayed.get(code)?.[0] == null || displayed.get(code)?.[1] == null)) && (
       <div className="text-[10px] text-slate-300/75 pt-0.5">

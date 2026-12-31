@@ -1,6 +1,10 @@
 """Stage national panels outside public history. Never send credentials to logs or caches."""
 
 import argparse
+import re
+import shutil
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 import hashlib
 import json
 import os
@@ -11,6 +15,7 @@ from pathlib import Path
 
 import httpx
 import pandas as pd
+import pyarrow.parquet as pq
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +25,7 @@ from memory_intel.ingestion.base import check_global_gate
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.asia import _periods, PRODUCTS, PROXIES
 from memory_intel.orchestration.jp_trade import japan_month
-from memory_intel.orchestration.national import historical_fx, hub_month, normalize
+from memory_intel.orchestration.national import active_national, historical_fx, hub_month, normalize
 from memory_intel.orchestration.us_trade import census_month
 
 SOURCES = {
@@ -31,42 +36,142 @@ SOURCES = {
 }
 
 
-def build(root, start, end, reporters, get, registry):
-    if not "2010-01" <= start <= end <= "2026-12":
-        raise ValueError("Unsupported period")
+def stage(root, vintage, seed_active):
+    name = vintage or datetime.now(UTC).strftime("v%Y%m%d_%H%M%S")
+    if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", name):
+        raise ValueError("Invalid national vintage")
+    folder = root / "national" / name
+    active = active_national(root)
+    if folder == active or folder.is_symlink():
+        raise ValueError("Cannot edit active national vintage. Use a new --vintage with --seed-active")
+    if not folder.exists() and seed_active:
+        if not active:
+            raise ValueError("No active national vintage to seed")
+        temp = folder.with_name(name + ".seed-" + str(os.getpid()))
+        shutil.copytree(active, temp)
+        (temp / ".seed").write_text(active.name, encoding="ascii")
+        temp.rename(folder)
+    elif folder.exists() and seed_active:
+        if (
+            not active
+            or not (folder / ".seed").exists()
+            or (folder / ".seed").read_text() != active.name
+        ):
+            raise ValueError("Existing national stage was not seeded from this active vintage")
+    else:
+        folder.mkdir(parents=True, exist_ok=bool(vintage))
+    print("National stage", name, flush=True)
+    return folder
+
+
+def checkpoint(path, rows):
+    temp = path.with_suffix(".tmp")
+    pd.DataFrame(rows).to_parquet(temp, index=False)
+    temp.replace(path)
+
+
+def build(
+    root,
+    start,
+    end,
+    reporters,
+    get,
+    registry,
+    *,
+    vintage=None,
+    seed_active=False,
+    max_pages=8,
+    workers=3,
+):
+    if not "2010-01" <= start <= end <= "2026-12" or not reporters:
+        raise ValueError("Unsupported period or empty reporter set")
     for m in [start, end]:
         datetime.strptime(m, "%Y-%m")
-    currencies = {"JP": "JPY", "US": "USD", "HK": "HKD", "SG": "SGD"}
-    rates = historical_fx(registry, get, start, end, {currencies[rep] for rep in reporters} | {"EUR"})
-    folder = root / "national" / datetime.now(UTC).strftime("v%Y%m%d_%H%M%S")
-    folder.mkdir(parents=True)
-    pd.DataFrame([dict(month=m, currency=c, usd_per_unit=v) for (m, c), v in rates.items()]).to_parquet(
-        folder / "fx_rates.parquet", index=False
-    )
-    coverage = {}
-    for rep in reporters:
-        adapter = registry.create_adapter(SOURCES[rep])
-        if adapter.config.is_blocked:
-            raise ValueError(f"Blocked source {rep}")
+    if max_pages < 1 or workers not in range(1, 5):
+        raise ValueError("Invalid request limits")
+    folder = stage(root, vintage, seed_active)
+    manifest = folder / "manifest.json"
+    coverage = json.loads(manifest.read_text(encoding="utf8")) if manifest.exists() else {}
+    names = ("panel", "detail", "reexports", "excluded")
+    pending = []
+    for rep in dict.fromkeys(reporters):
         for period in _periods(start, end):
             month = period[:4] + "-" + period[4:]
             if month < ("2013-01" if rep == "US" else "2017-01"):
                 continue
-            if rep in ("HK", "SG"):
-                records = hub_month(adapter, get, month, PRODUCTS)
-            elif rep == "JP":
-                records = japan_month(root, adapter, get, month, "854232")
-            else:
-                records = (r for hs in PRODUCTS + PROXIES for r in census_month(adapter, get, month, hs))
-            groups = normalize(records, rates)
-            stats = {k: len(v) for k, v in zip(("panel", "detail", "reexports", "excluded"), groups)}
-            stats["imports"] = sum(r["flow"] == "import" for r in groups[0])
-            coverage[rep + "_" + period] = stats
-            for name, rows in zip(("panel", "detail", "reexports", "excluded"), groups):
-                if rows:
-                    pd.DataFrame(rows).to_parquet(folder / f"{name}_{rep}_{month}.parquet", index=False)
-            print(rep, month, stats, flush=True)
-    (folder / "manifest.json").write_text(json.dumps(coverage), encoding="utf8")
+            key = rep + "_" + period
+            files = {k: folder / f"{k}_{rep}_{month}.parquet" for k in names}
+            stats = coverage.get(key, {})
+            if stats.get("panel") and all(
+                not stats.get(k) or (path.is_file() and pq.read_metadata(path).num_rows == stats[k])
+                for k, path in files.items()
+            ):
+                print("Resume: verified files present", key, flush=True)
+                continue
+            pending.append((rep, month, key, files))
+    if not pending:
+        if not coverage:
+            raise ValueError("No supported reporter months")
+        return folder
+    currencies = {"JP": "JPY", "US": "USD", "HK": "HKD", "SG": "SGD"}
+    fxfile = folder / "fx_rates.parquet"
+    rates = {}
+    if fxfile.exists():
+        rates = {(r.month, r.currency): r.usd_per_unit for r in pd.read_parquet(fxfile).itertuples()}
+    needed = {
+        currencies[r] for r, m, _, _ in pending if r in ("SG", "JP") and (m, currencies[r]) not in rates
+    }
+    if needed:
+        for key, value in historical_fx(registry, get, start, end, needed).items():
+            rates.setdefault(key, value)
+        checkpoint(
+            fxfile, [dict(month=m, currency=c, usd_per_unit=v) for (m, c), v in sorted(rates.items())]
+        )
+    for rep, month, key, files in pending:
+        adapter = registry.create_adapter(SOURCES[rep])
+        if adapter.config.is_blocked:
+            raise ValueError(f"Blocked source {rep}")
+        print("Fetching", rep, month, flush=True)
+        if rep == "HK":
+            records = list(hub_month(adapter, get, month, PRODUCTS, world_only=True))
+            if not records:
+                raise ValueError("Empty HK World response")
+            checkpoint(folder / f"world_HK_{month}.parquet", records)
+            print("HK World only", month, len(records), flush=True)
+            continue
+        if rep == "SG":
+            records = hub_month(
+                adapter,
+                get,
+                month,
+                PRODUCTS,
+                max_pages=max_pages,
+                progress=lambda line: print(line, flush=True),
+            )
+        elif rep == "JP":
+            records = japan_month(root, adapter, get, month, "854232")
+        else:
+
+            def product(hs):
+                return list(census_month(adapter, get, month, hs))
+
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                records = [row for batch in pool.map(product, PRODUCTS + PROXIES) for row in batch]
+        groups = normalize(records, rates)
+        stats = {k: len(v) for k, v in zip(names, groups)}
+        stats["imports"] = sum(r["flow"] == "import" for r in groups[0])
+        if not stats["panel"] or any(r["reason"] == "missing_fx" for r in groups[3]):
+            raise ValueError(f"Incomplete {key}: empty panel or missing FX. No checkpoint written")
+        for name, rows in zip(names, groups):
+            if rows:
+                checkpoint(files[name], rows)
+            elif files[name].exists():
+                files[name].unlink()
+        coverage[key] = stats
+        temp = folder / "manifest.tmp"
+        temp.write_text(json.dumps(coverage, sort_keys=True), encoding="utf8")
+        temp.replace(manifest)
+        print("Saved", key, stats, flush=True)
     return folder
 
 
@@ -74,7 +179,19 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--start", default="2010-01")
     parser.add_argument("--end", default="2026-10")
-    parser.add_argument("--reporters", nargs="+", choices=SOURCES, default=list(SOURCES))
+    parser.add_argument(
+        "--reporters",
+        nargs="+",
+        choices=SOURCES,
+        default=["US", "JP"],
+        help="US/JP bilateral. HK World only, SG bounded diagnostic. Use refresh_asia for HK/SG bilateral history.",
+    )
+    parser.add_argument("--vintage", help="Resume a non-active vYYYYMMDD_HHMMSS")
+    parser.add_argument(
+        "--seed-active", action="store_true", help="Copy active months into a new stage once"
+    )
+    parser.add_argument("--max-pages", type=int, default=8, help="SingStat page cap per month")
+    parser.add_argument("--census-workers", type=int, choices=range(1, 5), default=3)
     parser.add_argument(
         "--promote",
         action="store_true",
@@ -82,6 +199,8 @@ def main():
     )
     parser.add_argument("--allow-live", action="store_true", required=True)
     args = parser.parse_args()
+    if args.promote and "HK" in args.reporters:
+        parser.error("HK Trade-IDDS is World-only and cannot be promoted")
     load_dotenv(ROOT / ".env", interpolate=False)
     if os.getenv("K_SERVICE"):
         raise SystemExit("Local operator only")
@@ -91,6 +210,8 @@ def main():
     cache.mkdir(parents=True, exist_ok=True)
     with httpx.Client(timeout=90, follow_redirects=True) as client:
         primed_hosts: set[str] = set()
+        pace = Lock()
+        next_start = 0.0
 
         def get(url, params, headers):
             public = {k: v for k, v in params.items() if k.lower() not in ("key", "appid")}
@@ -105,7 +226,12 @@ def main():
             if "tradeidds.censtatd.gov.hk" in url and "tradeidds.censtatd.gov.hk" not in primed_hosts:
                 client.get("https://tradeidds.censtatd.gov.hk/")
                 primed_hosts.add("tradeidds.censtatd.gov.hk")
-            time.sleep(1)
+            nonlocal next_start
+            with pace:
+                time.sleep(max(0, next_start - time.monotonic()))
+                next_start = time.monotonic() + (
+                    0.35 if url.startswith("https://api.census.gov/") else 1
+                )
             try:
                 response = client.get(url, params=params, headers=headers)
             except httpx.HTTPError:
@@ -121,7 +247,18 @@ def main():
             digest.write_text(hashlib.sha256(raw).hexdigest())
             return raw
 
-        folder = build(ROOT / "data", args.start, args.end, args.reporters, get, registry)
+        folder = build(
+            ROOT / "data",
+            args.start,
+            args.end,
+            args.reporters,
+            get,
+            registry,
+            vintage=args.vintage,
+            seed_active=args.seed_active,
+            max_pages=args.max_pages,
+            workers=args.census_workers,
+        )
         print("Staged", folder)
         if args.promote:
             report = json.loads((folder / "manifest.json").read_text(encoding="utf8"))

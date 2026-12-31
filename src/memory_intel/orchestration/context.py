@@ -165,7 +165,7 @@ def parse_world_bank(payload: bytes, start_year=2017) -> dict[str, list[list[str
 def parse_twse(rows, meta):
     result = []
     for row in rows:
-        if row["公司代號"] not in {"2408", "2344", "2337", "8299"}:
+        if row["公司代號"] not in {"2408", "2344", "2337"}:
             continue
         result.append(dict(**meta, company=row["公司名稱"], period=f"{int(row['年度'])+1911} Q{int(row['季別'])}",
                            metric="Revenue (YTD)", value=float(row["營業收入"].replace(",", "")), unit="TWD thousands"))

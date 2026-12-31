@@ -417,7 +417,9 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path)
         ]
     ]), cn / "panel_2026-01.parquet")
     path = "/api/overview/history?corridor=DEU-FRA"
-    mix = api_client.get("/api/industry/mix").json()["rows"]
+    response = api_client.get("/api/industry/mix").json()
+    assert response["cn8_vintage"] == cn.name
+    mix = response["rows"]
     assert {r["label"] for r in mix} == {"DRAM", "Flash"}
     assert all(r["source"] == "trade_eurostat_comext" for r in mix)
     for proxy in ("848620", "848690", "847150", "847180"):

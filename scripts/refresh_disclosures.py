@@ -19,7 +19,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from dotenv import load_dotenv
 
 import httpx
 
@@ -29,6 +32,7 @@ TWSE_URLS = {
     "income": "https://openapi.twse.com.tw/v1/opendata/t187ap06_L_ci",
     "balance": "https://openapi.twse.com.tw/v1/opendata/t187ap07_L_ci",
     "monthly": "https://openapi.twse.com.tw/v1/opendata/t187ap05_L",
+    "tpex_monthly": "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O",
 }
 TWSE_COMPANIES = {"2408": ("Nanya Technology", "TW:2408"), "2344": ("Winbond Electronics", "TW:2344"),
                   "2337": ("Macronix", "TW:2337"), "8299": ("Phison", "TW:8299")}
@@ -73,14 +77,22 @@ def _period(row: dict) -> tuple[str | None, str | None]:
 def fetch_twse(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[list[dict], list[dict]]:
     rows: list[dict] = []
     for kind, url in TWSE_URLS.items():
-        response = client.get(url)
+        try:
+            response = client.get(url)
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, list):
+                raise ValueError("Expected a monthly disclosure array")
+        except (httpx.HTTPError, ValueError):
+            if kind == "tpex_monthly":
+                continue
+            raise
         if response.status_code != 200:
             raise RuntimeError(f"TWSE {kind} HTTP {response.status_code}")
-        payload = response.json()
         (raw_dir / f"twse_{kind}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         for item in payload:
             code = str(item.get("公司代號", ""))
-            if code not in TWSE_COMPANIES:
+            if code not in TWSE_COMPANIES or (code == "8299") != (kind == "tpex_monthly"):
                 continue
             company, company_id = TWSE_COMPANIES[code]
             source_date = _roc_date(item.get("出表日期")) or retrieved[:10]
@@ -96,17 +108,19 @@ def fetch_twse(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[lis
                     value = _num(item.get(key))
                     if value is not None:
                         rows.append({"company": company, "company_id": company_id, "period": period, "basis": "instant", "metric": metric, "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": "TWSE MOPS", "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": None, "scope": "consolidated reported accounts"})
-            elif kind == "monthly":
+            elif kind in ("monthly", "tpex_monthly"):
                 ym = re.sub(r"[^0-9]", "", str(item.get("資料年月", "")))
-                if len(ym) == 5:
-                    month = f"{int(ym[:3]) + 1911:04d}-{int(ym[3:]):02d}-01"
+                if len(ym) in (5,6) and 1 <= int(ym[-2:]) <= 12:
+                    year = int(ym[:-2]) + (1911 if len(ym)==5 else 0)
+                    month = f"{year:04d}-{ym[-2:]}-01"
                     value = _num(item.get("營業收入-當月營收"))
                     if value is not None:
-                        rows.append({"company": company, "company_id": company_id, "period": month, "basis": "month", "metric": "Revenue", "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": "TWSE MOPS", "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": None, "scope": "monthly reported revenue"})
+                        source = "TPEx MOPS" if code == "8299" else "TWSE MOPS"
+                        rows.append({"company": company, "company_id": company_id, "period": month, "basis": "month", "metric": "Revenue", "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": source, "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": None, "scope": "monthly reported revenue"})
     coverage = []
     for name, cid in TWSE_COMPANIES.values():
         count = sum(x["company_id"] == cid for x in rows)
-        coverage.append({"company": name, "company_id": cid, "source": "TWSE MOPS",
+        coverage.append({"company": name, "company_id": cid, "source": "TPEx MOPS" if cid=="TW:8299" else "TWSE MOPS",
                          "status": "reported" if count else "unavailable",
                          "reason": "Reported accounts" if count else "No matching issuer observations",
                          "record_count": count})
@@ -254,6 +268,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path("data"))
     args = parser.parse_args()
+    load_dotenv(ROOT / ".env", interpolate=False)
     retrieved = datetime.now(UTC).replace(microsecond=0).isoformat()
     vintage = retrieved.replace("+00:00", "Z").replace(":", "").replace("-", "")
     out_dir = args.root / "disclosures"

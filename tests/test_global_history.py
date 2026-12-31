@@ -104,6 +104,7 @@ def test_subscription_split_and_privacy(tmp_path, monkeypatch):
 
     def get(self, url, *, params, headers, **kwargs):
         assert headers["Ocp-Apim-Subscription-Key"] == "fake-test-marker"
+        assert params["includeDesc"] == "true"
         assert url.endswith("/data/v1/get/C/M/HS")
         months = params["period"].split(",")
         calls.append(len(months))

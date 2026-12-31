@@ -921,7 +921,8 @@ class HongKongCensusAdapter(BaseSourceAdapter):
                     f"Trade-IDDS count mismatch: header.count.noOfRecords={declared} != len(dataSet)={len(dataset)}.",
                 )
 
-        required_fields = ("period", "freq", "ttype", "cc", "sv", "unitEN")
+        world_only = kwargs.get("world_only", False)
+        required_fields = ("period", "freq", "ttype", "sv", "unitEN") + (() if world_only else ("cc",))
         records: list[dict[str, Any]] = []
         for idx, item in enumerate(dataset):
             if not isinstance(item, dict):
@@ -936,6 +937,8 @@ class HongKongCensusAdapter(BaseSourceAdapter):
                         f"Trade-IDDS dataSet[{idx}] missing required field '{fname}'.",
                     )
 
+            if world_only and str(item.get("cc") or "").strip() not in {"", "W00", "WORLD"}:
+                raise AdapterFetchError(self.config.source_id, "Partner returned for World-only request")
             unit = str(item["unitEN"]).strip()
             value, suppression_code = self._parse_figure(
                 item.get("figure"), idx=idx, source_id=self.config.source_id
@@ -952,7 +955,7 @@ class HongKongCensusAdapter(BaseSourceAdapter):
                     "frequency": str(item["freq"]).strip().upper(),
                     "trade_type_native": item["ttype"],
                     "trade_type_desc_native": item.get("ttypeDescEN"),
-                    "partner_code_native": str(item["cc"]).strip(),
+                    "partner_code_native": "W00" if world_only else str(item["cc"]).strip(),
                     "partner_name_native": item.get("ccDescEN"),
                     "product_code_native": item.get("code"),
                     "statistic_native": str(item["sv"]).strip(),

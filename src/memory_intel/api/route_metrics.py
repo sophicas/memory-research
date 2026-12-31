@@ -163,7 +163,7 @@ def corridor_memory_detail(con, root, vintage, rows, a, b, origin, destination):
         groups.append((sorted(str(path) for path in (root / "cn8" / vintage).glob("panel_????-??.parquet")
                               if path.stem[6:] in months),
                        "cn8", "'trade_eurostat_comext'", "NULL::VARCHAR"))
-    from memory_intel.orchestration.national import active_national
+    from memory_intel.orchestration.national import active_national, detail_label
     folder = active_national(root)
     if folder:
         groups.append(([str(p) for p in folder.glob("detail_*.parquet") if p.stem[-7:] in months],
@@ -181,13 +181,13 @@ def corridor_memory_detail(con, root, vintage, rows, a, b, origin, destination):
                 SELECT month, reporter, partner, flow, {source} AS source_id, {code} AS native,
                        {label} AS subtype, usd FROM read_parquet(?, union_by_name=true)
             )
-            SELECT month, src, native, source_id, subtype, round(sum(usd), 2)
+            SELECT month, src, native, source_id, flow, subtype, round(sum(usd), 2)
             FROM children JOIN chosen USING (month, reporter, partner, flow, source_id)
             WHERE regexp_full_match(native, '854232[0-9]{{2,4}}') AND isfinite(usd) AND usd>=0
             GROUP BY ALL ORDER BY month, src, native
         """, [a,b,b,a,files]).fetchall()
         out.extend(dict(month=m, origin=origin if src in a else destination, code=native,
                         native_code=native, source_id=source_id,
-                        label=subtype or CN8_LABELS.get(native, "Other memory"), usd=value)
-                   for m,src,native,source_id,subtype,value in detail if m in months)
+                        label=detail_label(source_id, flow, native, subtype) or CN8_LABELS.get(native, "Other memory"), usd=value)
+                   for m,src,native,source_id,flow,subtype,value in detail if m in months)
     return out

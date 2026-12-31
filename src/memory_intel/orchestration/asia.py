@@ -269,13 +269,13 @@ def build_asia(
             ):
                 raise ValueError(f"Invalid cached response {key}")
         else:
-            if calls >= min(500, max_calls if max_calls is not None else 500):
-                raise RuntimeError(f"Call limit reached. Resume with --vintage {vintage}")
-            if calls and sleep_s:
-                time.sleep(sleep_s)
-            calls += 1
             response = None
             for attempt in range(2):
+                if calls >= min(500, max_calls if max_calls is not None else 500):
+                    raise RuntimeError(f"Call limit reached. Resume with --vintage {vintage}")
+                if calls and sleep_s:
+                    time.sleep(sleep_s)
+                calls += 1
                 try:
                     req_headers = {**headers, "Connection": "close"}
                     response = session.get(
