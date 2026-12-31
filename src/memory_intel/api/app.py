@@ -1500,7 +1500,8 @@ def create_app(
             where_sql = " AND ".join(clauses)
 
             if corridor:
-                from memory_intel.api.route_metrics import corridor_detail, previous_corridor_window, corridor_memory_detail
+                from memory_intel.api.route_metrics import (corridor_coverage, corridor_detail,
+                                                            previous_corridor_window, corridor_memory_detail)
 
                 origin, destination = corridor.split("-")
                 def aliases(code):
@@ -1519,6 +1520,9 @@ def create_app(
                     "vintage": vintage, "preview": local_preview, "periods": [m for m in available_periods
                         if (not date_from or m >= date_from) and (not date_to or m <= date_to)],
                     "rows": rows, "previous": previous,
+                    "coverage": corridor_coverage(
+                        con, product_sql, product_params, a, b, origin, destination),
+                    "national_vintage": national.name if national else None,
                     "memory_detail": corridor_memory_detail(
                         con, resolved_data, cn8_vintage, rows, a, b, origin, destination),
                     "cn8_vintage": cn8_vintage or None,

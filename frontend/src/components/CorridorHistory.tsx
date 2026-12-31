@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import countries from "i18n-iso-countries";
+import { flagUrl } from "./MapFlags";
 import type { LeadingRoute } from "../types";
 const dollars = new Intl.NumberFormat("en-US", {style:"currency",currency:"USD",notation:"compact",maximumFractionDigits:2});
 
@@ -9,6 +11,9 @@ interface Observation {
   destination: string;
   exporter_usd: number | null;
   importer_usd: number | null;
+  source_id?: string;
+  valuation?: string;
+  revision?: string;
   value_usd: number;
 }
 interface History {
@@ -16,6 +21,9 @@ interface History {
   previous?: {start:string; end:string; totals:Record<string,number>} | null;
   preview?: string;
   periods: string[];
+  coverage?: {reporter:string; flow:string; hs6:string; source_id:string; revision:string;
+    reporter_first:string; reporter_last:string; pair_first:string|null; pair_last:string|null;
+    pair_months:number}[];
   rows: Observation[];
   memory_detail?: {month:string; origin:string; code:string; label:string; usd:number}[];
   cn8_vintage?: string;
@@ -26,8 +34,8 @@ const products: Record<string, [string,string]> = {
   "847330": ["Computer parts","计算机零部件"],
 };
 
-export function CorridorHistory({route, query, chinese}: {
-  route: LeadingRoute; query: string; chinese: boolean;
+export function CorridorHistory({route, query, chinese, selected}: {
+  selected: string[]; route: LeadingRoute; query: string; chinese: boolean;
 }) {
   const tr = (en:string, zh:string) => chinese ? zh : en;
   const [data,setData] = useState<History | null>(null);
@@ -35,9 +43,9 @@ export function CorridorHistory({route, query, chinese}: {
   const [focus,setFocus] = useState("");
   const [whole,setWhole] = useState(false);
   const [locked,setLocked] = useState(false);
-  const [flipped,setFlipped] = useState(false);
-  const origin = flipped ? route.destination : route.origin;
-  const destination = flipped ? route.origin : route.destination;
+  const endpoints = [route.origin,route.destination].sort();
+  const origin = selected.find(code=>endpoints.includes(code)) ?? endpoints[0];
+  const destination = endpoints.find(code=>code!==origin)!;
   const pair = route.origin + "-" + route.destination;
   useEffect(() => {
     const controller = new AbortController();
@@ -45,7 +53,7 @@ export function CorridorHistory({route, query, chinese}: {
       .then(async res => {
         if (!res.ok) throw Error();
         const result: History = await res.json();
-        if (!result.rows?.length) throw Error();
+        if (!Array.isArray(result.rows)) throw Error();
         setData(result);
       })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
@@ -54,6 +62,23 @@ export function CorridorHistory({route, query, chinese}: {
 
   if (failed) return <p>{tr("Monthly detail unavailable","暂无月度明细")}</p>;
   if (!data) return <p>{tr("Loading monthly detail…","正在加载月度明细…")}</p>;
+  const spans = data.coverage ?? [];
+  const pairDates = spans.flatMap(r=>r.pair_first && r.pair_last ? [r.pair_first,r.pair_last] : []).sort();
+  const availability = spans.length > 0 && <details className="text-[11px] text-slate-200">
+    <summary className="cursor-pointer text-teal-200">{tr("Observed history","已观测历史")} · {pairDates.length
+      ? pairDates[0]+" – "+pairDates.at(-1) : tr("No pair records","无双边记录")}</summary>
+    <p>{tr("Reporter ranges cover all partners. Gaps do not imply zero trade.",
+      "报告方时段涵盖全部伙伴。缺失不代表零贸易。")}</p>
+    <table className="w-full text-left text-[10px]">
+      <thead><tr><th>{tr("Report","申报")}</th><th>{tr("Reporter range","报告方时段")}</th><th>{tr("Pair months","双边月数")}</th></tr></thead>
+      <tbody>{spans.map(r=><tr key={[r.reporter,r.flow,r.hs6,r.source_id,r.revision].join("-")}>
+        <td>{r.reporter} {r.flow==="export"?tr("Export","出口"):tr("Import","进口")} · {r.hs6}<br/>{r.revision} · {r.source_id.replace("trade_","")}</td>
+        <td>{r.reporter_first} – {r.reporter_last}</td>
+        <td>{r.pair_months}{r.pair_first && <><br/>{r.pair_first} – {r.pair_last}</>}</td>
+      </tr>)}</tbody>
+    </table>
+  </details>;
+  if (!data.rows.length) return <>{availability}<p>{tr("No records in this window. Trade is unknown.","当前时段无记录，贸易额未知。")}</p></>;
   type Pair = [number|null,number|null];
   const months = new Map<string,Pair>();
   const coverage = new Map<string,Set<string>>();
@@ -77,12 +102,22 @@ export function CorridorHistory({route, query, chinese}: {
       matched++;
     }
   }
+  const evidence = (code:string, period:string) => {
+    const rows = data.rows.filter(r=>r.origin===code && r.month===period);
+    if (!rows.length) return "—";
+    const mirrors = rows.filter(r=>r.exporter_usd==null).length;
+    return !mirrors ? tr("Direct","直接申报") : mirrors===rows.length ?
+      tr("Mirror","镜像申报") : tr("Mixed","混合申报");
+  };
   const peak = Math.max(1,...Array.from(months.values(), ([a,b])=>Math.max(a??0,b??0)));
   const step = 300/data.periods.length;
+  const expectedProducts = new Set([...totals.keys(),...spans.map(r=>r.hs6)]).size;
   const series = data.periods.map((period,i)=>{
     const [a,b] = months.get(period) ?? [null,null];
-    const net = a !== null && b !== null && coverage.get(period)?.size === totals.size*2 ? a-b : null;
-    return {period,a,b,net,x:(i+.5)*step};
+    const comparable = a !== null && b !== null && coverage.get(period)?.size === expectedProducts*2;
+    const net = comparable ? a-b : null;
+    const gross = comparable ? a+b : null;
+    return {period,a,b,net,gross,x:(i+.5)*step};
   });
   const month = focus || Array.from(months.keys()).at(-1)!;
   const money = (v?:number|null) => v == null ? "—" : dollars.format(v);
@@ -120,21 +155,27 @@ export function CorridorHistory({route, query, chinese}: {
     const index=Math.floor((x-bounds.left)/bounds.width*data!.periods.length);
     setFocus(data!.periods[Math.max(0,Math.min(data!.periods.length-1,index))]);
   }
+  const names = new Intl.DisplayNames([chinese?"zh-CN":"en"],{type:"region"});
+  function country(code:string) {
+    const iso = countries.alpha3ToAlpha2(code);
+    if (!iso) return code;
+    return <span className="inline-flex items-center gap-1">
+      <img className="w-4" alt="" src={flagUrl(iso)}/>{names.of(iso)} ({code})
+    </span>;
+  }
   const forward = origin+" → "+destination;
   const reverse = destination+" → "+origin;
   return <section className="mt-1 space-y-1 border-t border-white/15 pt-1">
     <div className="flex justify-between">
       <h4 className="font-semibold text-white">{tr("Monthly corridor trend","走廊月度趋势")}</h4>
-      <div className="flex rounded border border-white/25" role="group" aria-label={tr("View trade from","贸易视角")}>
-        {[route.origin,route.destination].map((code,i)=>
-          <button key={code} type="button" aria-pressed={origin===code}
-            onClick={()=>setFlipped(i===1)}
-            className="px-2 py-0.5 text-white hover:bg-white/10 aria-pressed:bg-white/20">{code}</button>)}
-      </div>
+      <span>{tr("Net from","净额视角")} {origin}</span>
+    </div>
+    <div className="flex justify-between gap-1 flex-wrap text-[10px]">
+      {country(origin)}{country(destination)}
     </div>
     <div className="grid grid-cols-3 text-[11px]">
-      <div className="text-[#5ce3cf]">↑ {tr("Exports","出口")}<br/><b>{money(current.a)}</b></div>
-      <div className="text-center text-[#91baff]">↓ {tr("Imports","进口")}<br/><b>{money(current.b)}</b></div>
+      <div className="text-[#5ce3cf]">↑ {forward}<br/><b>{money(current.a)}</b><br/><span>{evidence(origin,month)}</span></div>
+      <div className="text-center text-[#91baff]">↓ {reverse}<br/><b>{money(current.b)}</b><br/><span>{evidence(destination,month)}</span></div>
       <div className="text-right text-white">{month} · {tr("Net","净额")}<br/><b>{signed(current.net)}</b></div>
     </div>
     <div role="slider" tabIndex={0} aria-label={tr("Inspect month","查看月份")}
@@ -155,8 +196,10 @@ export function CorridorHistory({route, query, chinese}: {
         <path d="M0 46H300" stroke="#adc7de" strokeOpacity=".6" strokeDasharray="3 2"/>
         {series.map(({period,x,a,b})=>{
           const width = Math.min(step*.81,34);
-          const h = (v:number)=>Math.max(.8,42*v/peak);
+          const h = (v:number)=>v===0 ? 0 : Math.max(.8,42*v/peak);
           return <g key={period}>
+            {a===0 && <circle cx={x} cy={44} r={Math.min(1.5,width/2)} fill="#3cc7b6"/>}
+            {b===0 && <circle cx={x} cy={48} r={Math.min(1.5,width/2)} fill="#6099ee"/>}
             {a!==null && <rect x={x-width/2} width={width} y={46-h(a)} height={h(a)} fill="#3cc7b6"/>}
             {b!==null && <rect x={x-width/2} width={width} y={46} height={h(b)} fill="#6099ee"/>}
           </g>;
@@ -176,6 +219,10 @@ export function CorridorHistory({route, query, chinese}: {
       <span className="text-white">━ {origin} {tr("net exports","净出口")} {signed(periodNet)}</span>
       <span>{data.periods.at(-1)}</span>
     </div>
+    <div>{month} · {tr("Two-way total","双向总额")} {money(current.gross)}</div>
+    {pairDates.length>0 && (month<pairDates[0] || month>pairDates[pairDates.length-1]) &&
+      <p className="text-amber-200">{tr("Outside observed pair history","超出该双边组合的已观测时段")}</p>}
+    {availability}
     <div className="flex flex-wrap items-center gap-1 border-t border-white/15 pt-1">
       <b>{tr("Products","产品")}</b>
       <select aria-label={tr("Product month","产品月份")} value={whole?"all":month}
@@ -240,10 +287,10 @@ export function CorridorHistory({route, query, chinese}: {
       {matched} {tr("matched month, product and direction pairs. Import reports divided by export reports, minus one. Each direction counts once in the trend.","组月份、产品和方向匹配记录。进口申报额除以出口申报额再减一。趋势中每个方向仅计一次。")}
     </details>
     {!data.preview && <button type="button" className="text-teal-200 underline" onClick={()=>{
-      const fields = ["month","hs6","origin","destination","exporter_usd","importer_usd","value_usd"] as const;
+      const fields = ["month","hs6","origin","destination","exporter_usd","importer_usd","value_usd","source_id","valuation","revision"] as const;
       const lines = data.rows.map(row=>[data.vintage,data.periods[0],data.periods.at(-1),
-        ...fields.map(field=>row[field])].join(","));
-      const csv = ["history_vintage,range_start,range_end,"+fields.join(","),...lines].join("\r\n");
+        ...fields.map(field=>row[field]),row.exporter_usd==null?"mirror":"direct"].join(","));
+      const csv = ["history_vintage,range_start,range_end,"+fields.join(",")+",evidence",...lines].join("\r\n");
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
       link.download = pair+"-"+data.vintage+".csv";

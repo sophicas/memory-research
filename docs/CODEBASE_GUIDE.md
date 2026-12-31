@@ -193,3 +193,30 @@ source .venv/bin/activate
 BUNDLE=$(bash scripts/stage_release.sh "$RUN_ID")
 test -f "$BUNDLE/data/national/active.txt"
 ```
+
+
+### Globe and bilateral coverage
+
+The monthly chart keeps the first selected endpoint above the baseline. Direct
+arc selection uses ascending ISO-3 order. Net and gross are unavailable when
+either direction lacks a product in the observed basket. The exporter takes
+precedence even at zero. Importer-only rows are labelled as mirrors.
+
+The history corridor response includes `coverage` for the requested product
+filter across all loaded dates. Each row describes one reporter, flow, product,
+source and revision. Reporter spans include all partners. Pair spans and month
+counts refer only to the requested partner. An observed span can have gaps.
+Small economy markers use the projected land area and the current filtered
+reporter or partner evidence. Point-only anchors use the
+[Google country coordinates](https://developers.google.com/public-data/docs/canonical/countries_csv).
+
+Run `python scripts/audit_pairs.py --root data` against active HS6 and/or national
+panels. This offline inventory uses the configured economy universe, excludes
+self-pairs and counts all seven products separately. Under the ignored audit
+directory it writes a directed pair/product index, sparse monthly observations,
+a reporter calendar and a coverage summary. Join the two directions to inspect
+all four possible declarations. A missing month has unknown value. Compare
+the reporter calendar with publication evidence before diagnosing a missing
+download. Counts of zero observed months do not establish zero trade.
+The inventory reports unknown country codes surviving panel validation and
+exits unsuccessfully when they occur. Keep audit outputs out of public bundles.

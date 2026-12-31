@@ -103,12 +103,14 @@ export type MapDetail = {
 };
 
 export function MapDetails({
+  selected: selectionOrder,
   corridorQuery,
   detail,
   chinese,
   partner,
   onClose,
 }: {
+  selected: string[];
   corridorQuery: string;
   detail: MapDetail | null;
   chinese: boolean;
@@ -146,7 +148,7 @@ export function MapDetails({
       </div>
       {onClose && detail.route && <CorridorHistory
         key={corridorQuery + detail.route.origin + detail.route.destination}
-        query={corridorQuery} route={detail.route} chinese={chinese} />}
+        selected={selectionOrder} query={corridorQuery} route={detail.route} chinese={chinese} />}
       {onClose && detail.route && <details className="mt-1 border-t border-white/15 pt-1">
         <summary className="cursor-pointer text-teal-200">{tr("Trade shares and reporting coverage","贸易占比与申报覆盖")}</summary>
         <RouteCoverage detail={detail} tr={tr} />

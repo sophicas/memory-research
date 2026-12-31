@@ -436,6 +436,10 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path)
         ("DEU", 100, 110), ("FRA", 90, 90)]
     february = api_client.get(path + "&date_from=2026-02").json()
     assert february["rows"][0]["value_usd"] == 0
+    assert february["coverage"] == detail["coverage"]
+    assert {r["pair_first"] for r in detail["coverage"] if r["pair_months"]} == {"2026-01"}
+    assert all(r["pair_months"] <= r["reporter_months"] for r in detail["coverage"])
+    assert api_client.get(path+"&hs6=848690").json()["coverage"] == []
     assert february["previous"] is None  # reverse direction and storage missing
 
     for mode, amount, count in [("routes", 215, 5), ("declarations", 375, 7), ("routes", 215, 5)]:

@@ -87,6 +87,24 @@ def globe_payload(routes):
     return {"leading_routes": leaders, "partner_routes": links}
 
 
+def corridor_coverage(con, product_sql, params, a, b, origin, destination):
+    """Observed history only. A missing partner row is not evidence of zero trade."""
+    spans = con.execute(f"""
+        SELECT r, flow, hs6, source_id, revision,
+               min(month), max(month), count(DISTINCT month),
+               min(month) FILTER (p IN ?), max(month) FILTER (p IN ?),
+               count(DISTINCT month) FILTER (p IN ?)
+        FROM keyed WHERE {product_sql} AND r IN ?
+        GROUP BY ALL ORDER BY r, flow, hs6, source_id, revision
+    """, [a + b, a + b, a + b, *params, a + b]).fetchall()
+    return [
+        dict(reporter=origin if r in a else destination, flow=flow, hs6=code,
+             source_id=source, revision=revision, reporter_first=start, reporter_last=end,
+             reporter_months=n, pair_first=first, pair_last=last, pair_months=months)
+        for r, flow, code, source, revision, start, end, n, first, last, months in spans
+    ]
+
+
 def corridor_detail(con, where_sql, params, a, b, origin, destination):
     """Keep both reports for comparison. Count the exporter first, including zero."""
     rows = con.execute(f"""

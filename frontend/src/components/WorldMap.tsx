@@ -1,3 +1,4 @@
+import { territoryAnchors } from "./MapFlags";
 import { economyName } from "../economyNames";
 import { useI18n } from "../i18n";
 import countries from "i18n-iso-countries";
@@ -184,6 +185,15 @@ function prepareGeoJson(raw: Record<string, unknown>): Record<string, unknown> {
       },
     };
   });
+
+  const regions = new Intl.DisplayNames(["en"], {type:"region"});
+  for (const [code,[iso2,x,y]] of Object.entries(territoryAnchors)) {
+    if (cachedCentroids.has(code)) continue;
+    const name = regions.of(iso2) ?? code;
+    cachedCentroids.set(code,[x,y]);
+    cachedNames.set(code,name);
+    cachedNames.set(name.toUpperCase(),code);
+  }
 
   // Pass 2: only alias ISO_A3_EH when it does not collide with an existing primary country key
   for (const [isoEh, joinKey] of pendingAliases) {
@@ -610,7 +620,7 @@ export function WorldMap({
           ) : (
             <Globe3D corridorQuery={corridorQuery}
               expanded={expanded}
-              inspectLines={inspectLines && !loading}
+              loading={loading} inspectLines={inspectLines && !loading}
               periodLabel={loading ? tr("Updating…","更新中…") : dateLabel}
               geoJson={geoJson}
               activeValues={activeValues}

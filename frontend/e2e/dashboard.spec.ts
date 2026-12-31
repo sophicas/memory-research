@@ -108,10 +108,11 @@ test('globe shows the leading route once and exposes its coverage on hover', asy
   await card.getByText("Previous period · Unavailable").click();
   await expect(card.getByText(/Requires equal-length/)).toBeVisible();
   const month = card.getByRole("slider",{name:"Inspect month"});
-  await expect(month).toHaveAttribute("aria-valuetext",/Net \+\$6$/);
-  const perspective = card.getByRole("group",{name:"View trade from"});
-  await perspective.getByRole("button",{name:"CHN"}).click();
-  await expect(month).toHaveAttribute("aria-valuetext",/Net -\$6$/);
+  await expect(card.getByRole("group",{name:"View trade from"})).toHaveCount(0);
+  await expect(month).toHaveAttribute("aria-valuetext",/CHN → KOR .*KOR → CHN .*Net -\$6$/);
+  await page.mouse.move(5,5);
+  await expect(globe).toHaveAttribute("data-selected-pair","CHN-KOR");
+  await expect(card.getByText("Mirror",{exact:true})).toBeVisible();
   await card.getByText("Memory ICs · customs detail").click();
   await expect(card.getByText("DRAM · EU CN8 85423231")).toBeVisible();
   await month.press("Home");
@@ -128,6 +129,7 @@ test('globe shows the leading route once and exposes its coverage on hover', asy
   await expect(page.getByRole('button', { name: 'Close corridor details' })).toBeVisible();
   await page.getByRole('button', { name: 'Close corridor details' }).click();
   await expect(page.getByText('Corridor breakdown', { exact: true })).toHaveCount(0);
+  await expect(globe).not.toHaveAttribute("data-selected-pair","CHN-KOR");
   await page.mouse.move(1,1);
   await expect(tip).toHaveCount(0);
   // Reopen a fully covered pair and exercise a matched previous period.
@@ -139,6 +141,9 @@ test('globe shows the leading route once and exposes its coverage on hover', asy
   }));
   await globe.click({position});
   await card.getByText(/Previous period · 2025-10/).click();
+  await card.getByRole("button",{name:"Zoom in", exact:true}).click();
+  await expect(globe).toHaveAttribute("data-selected-pair","CHN-KOR");
+  await card.getByRole("button",{name:"Zoom out", exact:true}).click();
   await expect(card.getByText("25.0%",{exact:true})).toBeVisible();
   await expect(card.getByText("Download corridor CSV")).toHaveCount(0);
   const inspect = card.getByRole("button",{name:/Line details/});
@@ -195,6 +200,8 @@ test('economy selection expands to all partners, including non-leaders and small
   await page.route('**/api/overview/history**', async route=>{
     const response=await route.fetch();
     const json=await response.json();
+    json.partner_map_values = [...(json.partner_map_values ?? []),
+      ...['REU','CXR','CCK','MYT','SGP','HKG','MAC'].map(code=>({adm0_a3:code,name:code,entity_id:code,total_usd:150,obs_count:1,export_usd:150,import_usd:0}))];
     json.partner_routes=[
       ['KOR','MDV',100,1,'2025-11','2025-11',100,0,1,1],
       ['MDV','KOR',200,1,'2025-11','2025-11',200,0,1,1],
@@ -209,6 +216,18 @@ test('economy selection expands to all partners, including non-leaders and small
   const globe=card.locator('canvas[aria-label*="rotatable"]');
   await expect(globe).toHaveAttribute("data-visible-pins",/\bSGP\b/);
   await expect(globe).not.toHaveAttribute("data-visible-pins",/\b(CHN|KOR|AUS|JPN)\b/);
+  for (const code of ['REU','CXR','CCK','MYT']) {
+    await expect(globe).toHaveAttribute("data-visible-pins",new RegExp(code));
+  }
+  const bounds = (await globe.boundingBox())!;
+  const radius = Math.min(bounds.width,bounds.height)*.43;
+  // Midpoint of Hong Kong and Macau at the initial camera rotation.
+  await globe.click({position:{x:bounds.width/2+.726*radius,y:bounds.height/2-.186*radius}});
+  const chooser = card.getByRole("dialog",{name:"Choose an economy"});
+  await expect(chooser.getByRole("button",{name:/HKG/})).toBeVisible();
+  await expect(chooser.getByRole("button",{name:/MAC/})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(chooser).toHaveCount(0);
   await search.fill('MDV');
   await search.press('Enter');
   await expect(count).toContainText(/^2 routes/);
