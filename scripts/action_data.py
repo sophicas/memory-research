@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from memory_intel.ingestion.japan_trade import trade_tables, monthly_plan
 from memory_intel.orchestration.asia import PRODUCTS, PROXIES
+from memory_intel.orchestration.national_audit import validate_world
 
 SOURCES = {"JP": "trade_jp_estat", "US": "trade_us_census"}
 
@@ -88,8 +89,15 @@ def audit(folder, periods, jp_all_products=False):
     for rep, dates in plan.items():
         source = SOURCES[rep]
         total = 0
+        verification = {}
         for month in dates:
             stats = report[rep + "_" + month.replace("-", "")]
+            panel = (pq.read_table(folder / f"panel_{rep}_{month}.parquet",
+                                   columns=["month", "reporter", "source_id", "flow", "hs6",
+                                            "valuation", "native_currency", "native_value"]).to_pylist()
+                     if "world_checks" in stats else None)
+            outcome = validate_world(stats, panel)
+            verification[outcome] = verification.get(outcome, 0) + 1
             for kind in ("panel", "detail"):
                 path = folder / f"{kind}_{rep}_{month}.parquet"
                 rows = pq.read_table(path, columns=["month", "source_id", "flow", "usd"])
@@ -109,6 +117,7 @@ def audit(folder, periods, jp_all_products=False):
                             raise ValueError(f"Incomplete product coverage in {path.name}")
                     total += len(flows)
         print(rep, len(dates), "months", total, "bilateral rows", flush=True)
+        print(rep, "World checks by month", verification, flush=True)
 
 
 def verify_pair_inventory(folder, plan):

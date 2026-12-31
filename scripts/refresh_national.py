@@ -25,6 +25,7 @@ from memory_intel.ingestion.base import check_global_gate
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.asia import _periods, PRODUCTS, PROXIES
 from memory_intel.orchestration.jp_trade import japan_month
+from memory_intel.orchestration.national_audit import validate_world, world_totals
 from memory_intel.orchestration.national import active_national, historical_fx, hub_month, normalize
 from memory_intel.orchestration.us_trade import census_month
 
@@ -119,6 +120,8 @@ def build(
                 if rep != "JP" or not jp_all_products or complete_japan_panel(
                     pq.read_table(files["panel"], columns=["flow", "hs6"]).to_pylist()
                 ):
+                    validate_world(stats, pq.read_table(files["panel"]).to_pylist()
+                                   if "world_checks" in stats else None)
                     print("Resume: verified files present", key, flush=True)
                     continue
             pending.append((rep, month, key, files))
@@ -178,6 +181,9 @@ def build(
         stats["imports"] = sum(r["flow"] == "import" for r in groups[0])
         if not stats["panel"] or any(r["reason"] == "missing_fx" for r in groups[3]):
             raise ValueError(f"Incomplete {key}: empty panel or missing FX. No checkpoint written")
+        if rep in {"US", "JP"}:
+            stats["world_checks"] = world_totals(groups[0], groups[1], groups[3])
+            validate_world(stats)
         for name, rows in zip(names, groups):
             if rows:
                 checkpoint(files[name], rows)
@@ -187,7 +193,7 @@ def build(
         temp = folder / "manifest.tmp"
         temp.write_text(json.dumps(coverage, sort_keys=True), encoding="utf8")
         temp.replace(manifest)
-        print("Saved", key, stats, flush=True)
+        print("Saved", key, {k: v for k, v in stats.items() if k != "world_checks"}, flush=True)
     return folder
 
 
@@ -289,6 +295,8 @@ def main():
                     v["panel"] > v["imports"] for v in slices
                 ):
                     raise SystemExit(f"Missing imports or exports for {rep}. Existing pointer unchanged")
+            for stats in report.values():
+                validate_world(stats)
             pointer = folder / "ready"
             pointer.write_text(folder.name, encoding="ascii")
             pointer.replace(folder.parent / "active.txt")

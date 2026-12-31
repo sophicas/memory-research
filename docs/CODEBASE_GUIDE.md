@@ -320,3 +320,19 @@ month set and compare the number of declarations surviving normalization
 with the manifest before release. An unexpected file, unresolved geography
 or a lost declaration stops the build. Mirror investigation signals alone
 do not establish a source error. No private queue is added to release data.
+
+### US and Japan World totals
+
+New national checkpoints retain `world_checks` in each monthly manifest
+entry. The comparison uses native currency and the same reporter, month,
+flow, HS6, source and valuation. Explicit World totals take precedence over
+their national subcodes. If only subcodes exist, all observed bilateral
+child codes must be represented before the World sum is used. Regions,
+unresolved partners and unverified residual codes never enter this sum.
+
+A difference above 1% or nonzero bilateral trade against an explicit World
+zero blocks the new checkpoint. Two reported zeros match without computing
+a percentage. An absent total or incomplete set of World subcodes leaves
+the comparison unverifiable. Historical checkpoints without retained World
+evidence are labelled `legacy_unverified`. Neither kind counts as verified.
+The release audit rechecks the retained bilateral amounts against Parquet.
