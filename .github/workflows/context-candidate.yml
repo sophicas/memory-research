@@ -1,0 +1,58 @@
+name: Stage verified SEC context
+on:
+  workflow_dispatch:
+    inputs:
+      watch_run:
+        description: Successful financial watch run on main
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main' && github.repository == 'sophicas/memory-research'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Validate comparison and extract only the accepted context
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.MEMORY_ARTIFACT_KEY }}
+          RUN: ${{ inputs.watch_run }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ && -n "$KEY" ]]
+          test "$(gh run view "$RUN" --json conclusion,headBranch,workflowName --jq '[.conclusion,.headBranch,.workflowName]|join(" ")')" = 'success main Watch SEC financial revisions'
+          gh run download "$RUN" --name financial-watch --dir comparison
+          gh run download 52886202677 --name dashboard-data --dir "$RUNNER_TEMP/base"
+          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --output "$RUNNER_TEMP/base.tgz" --decrypt "$RUNNER_TEMP/base/ready.tar.gz.gpg" <<< "$KEY"
+          echo "b2cf3b1b06bc0c4fa56913fa3771d5efdc0525dedb83cf1fa986858dacd25c14  $RUNNER_TEMP/base.tgz" | sha256sum -c
+          tar -xOzf "$RUNNER_TEMP/base.tgz" context/v20261231_025600.json > baseline.json
+      - name: Compare all issuer facts and preserve historical periods
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python scripts/stage_financials.py
+      - name: Encrypt changed candidate
+        if: hashFiles('candidate/context/active.txt') != ''
+        env:
+          KEY: ${{ secrets.MEMORY_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          tar -czf "$RUNNER_TEMP/context.tgz" -C candidate context
+          sha256sum "$RUNNER_TEMP/context.tgz"
+          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output context.tgz.gpg "$RUNNER_TEMP/context.tgz" <<< "$KEY"
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('context.tgz.gpg') != ''
+        with:
+          name: verified-context
+          path: context.tgz.gpg
+          if-no-files-found: error
+          retention-days: 30

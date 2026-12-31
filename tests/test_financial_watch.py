@@ -88,3 +88,41 @@ def test_alphabet_total_revenue_tag_transition():
     rows = monitor.parse_sec("Alphabet", {"facts": {"us-gaap": facts}}, {})
     assert [(r["period"], r["value"]) for r in rows] == [("2025-06-30", 60), ("2025-03-31", 51)]
     assert len(monitor.parse_sec("Micron", {"facts": {"us-gaap": facts}}, {})) == 1
+
+
+def test_candidate_preserves_other_sources_and_old_periods():
+    from scripts.stage_financials import merge, SEC
+
+    def fact(year):
+        return dict(source=SEC, company="Alphabet", metric="Revenue", basis="annual", unit="USD",
+                    start=f"{year}-01-01", period=f"{year}-12-31", value=year, filing=str(year))
+
+    tw = dict(source="filings_tw_mops", value=0)
+    base = dict(vintage="old", financials=[tw, fact(2020), fact(2021), fact(2022)], series=[1])
+    fresh = [fact(y) for y in range(2021, 2026)]
+    fresh[0]["value"] = 0
+    fresh[1]["filing"] = "updated"
+    result, audit = merge(base, fresh, "new")
+    assert result["financials"] == [tw, fact(2020)] + fresh
+    assert result["parent_vintage"] == "old" and result["series"] == [1]
+    assert audit == dict(added=3, revised=1, refiled=1, historical=1, other_sources=1)
+    assert base["financials"][2]["value"] == 2021
+    with pytest.raises(ValueError, match="loss"):
+        merge(base, fresh[1:], "new")
+    with pytest.raises(ValueError, match="duplicate"):
+        merge(base, fresh + fresh, "new")
+    with pytest.raises(ValueError, match="unit"):
+        merge(dict(base, financials=[fact(2021)]), [dict(fresh[0], unit="EUR")] + fresh[1:], "new")
+
+
+def test_candidate_checks_exact_sec_values_and_provenance(registry, monkeypatch):
+    from scripts import stage_financials as stage
+    monkeypatch.setattr(stage, "SEC_ISSUERS", monitor.SEC_ISSUERS)
+    state = {"0000937966": {"facts": monitor.snapshot("ASML", filing())}}
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=filing()))) as client:
+        rows = stage.collect(client, registry, state, "new")
+        assert len(rows) == 4 and all(len(r["sha256"]) == 64 for r in rows)
+        assert "private-contact" not in json.dumps(rows)
+        state["0000937966"]["facts"] = monitor.snapshot("ASML", filing(80, True))
+        with pytest.raises(ValueError, match="Recheck"):
+            stage.collect(client, registry, state, "new")
