@@ -187,11 +187,11 @@ JP_MEMORY = {
 }
 
 
-def memory_label(source, flow, code, description):
+def memory_label(source, flow, code, description, month=None):
     text = unicodedata.normalize("NFKC", str(description or "")).upper()
     if source == "trade_jp_estat":
         mapped = JP_MEMORY.get(flow, {}).get(str(code))
-        if mapped:
+        if mapped and (month is None or month >= "2022-01"):
             return mapped
         for term, tag in (
             ("ダイナミック", "DRAM"),
@@ -208,10 +208,10 @@ def memory_label(source, flow, code, description):
     return "Flash" if "FLASH" in tags else tags.pop()
 
 
-def detail_label(source, flow, code, label):
+def detail_label(source, flow, code, label, month=None):
     """Correct existing Japanese vintages without changing the underlying files."""
     if source == "trade_jp_estat":
-        return memory_label(source, flow, code, label)
+        return memory_label(source, flow, code, label, month)
     return label
 
 
@@ -276,7 +276,7 @@ def normalize(records, rates):
         if not rex and reporter in ("JP", "US"):
             for child in children:
                 label = memory_label(
-                    child["source_id"], flow, child["native_code"], child["native_label"]
+                    child["source_id"], flow, child["native_code"], child["native_label"], month
                 )
                 details.append(dict(child, label=label))
     return panel, details, reexports, excluded

@@ -169,11 +169,10 @@ gh workflow run data.yml --ref main -f mode=smoke -f end=2026-10
 gh workflow run data.yml --ref main -f mode=release -f end=2026-10
 ```
 
-Smoke checks a single month without uploading data. Release collects both
-reporters from January 2022, refreshes financial context, policy and disclosures,
+Smoke checks a single month without uploading data. Release defaults to January 2022. Use `-f start=2013-01` to request US history from 2013 and Japan from 2017. A release checks every applicable month for each reporter separately, refreshes financial context, policy and disclosures,
 and checks coverage. The last supported Japanese table year is 2026.
 For a retry, append `-f resume=RUN_ID` using a prior encrypted checkpoint or
-release. Reuse only runs with the same or earlier end month. A hard runner
+release. Reuse only runs fully contained in the requested period. The staged folder receives a new vintage on resume. A hard runner
 timeout can prevent checkpoint upload. Omit resume to regenerate all months.
 Only encrypted archives are uploaded, with 30-day retention. The deployment
 host retains the existing EU history, CN8, snapshot and Python vendor baseline.

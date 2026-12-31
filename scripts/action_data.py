@@ -19,11 +19,33 @@ from memory_intel.ingestion.japan_trade import trade_tables, monthly_plan
 SOURCES = {"JP": "trade_jp_estat", "US": "trade_us_census"}
 
 
-def months(end):
-    if not re.fullmatch(r"202[2-6]-(0[1-9]|1[0-2])", end):
-        raise ValueError("Unsupported publication month")
-    return [f"{y}-{m:02}" for y in range(2022, 2027) for m in range(1, 13)
-            if f"{y}-{m:02}" <= end]
+EARLIEST = {"US": "2013-01", "JP": "2017-01"}
+
+
+def months(end, start="2022-01"):
+    for date in (start, end):
+        if not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", date):
+            raise ValueError("Invalid month")
+    if not "2013-01" <= start <= end <= "2026-12":
+        raise ValueError("Unsupported publication range")
+    return [f"{y}-{m:02}" for y in range(int(start[:4]), int(end[:4])+1)
+            for m in range(1, 13) if start <= f"{y}-{m:02}" <= end]
+
+
+def windows(start, end, smoke=False):
+    months(end, start)
+    return {rep: months(end, end if smoke else max(start, first))
+            for rep, first in EARLIEST.items() if first <= end}
+
+
+def validate_resume(folder, plan):
+    manifest = folder / "manifest.json"
+    if not manifest.exists():
+        return
+    expected = {rep + "_" + month.replace("-", "")
+                for rep, dates in plan.items() for month in dates}
+    if set(json.loads(manifest.read_text())) - expected:
+        raise ValueError("Checkpoint extends outside requested windows")
 
 
 def bootstrap(root, periods):
@@ -48,9 +70,12 @@ def bootstrap(root, periods):
 
 def audit(folder, periods):
     report = json.loads((folder / "manifest.json").read_text())
-    for rep, source in SOURCES.items():
+    plan = periods if isinstance(periods, dict) else dict.fromkeys(SOURCES, periods)
+    validate_resume(folder, plan)
+    for rep, dates in plan.items():
+        source = SOURCES[rep]
         total = 0
-        for month in periods:
+        for month in dates:
             stats = report[rep + "_" + month.replace("-", "")]
             for kind in ("panel", "detail"):
                 path = folder / f"{kind}_{rep}_{month}.parquet"
@@ -65,7 +90,7 @@ def audit(folder, periods):
                     if set(flows) != {"import", "export"} or flows.count("import") != stats["imports"]:
                         raise ValueError(f"Incomplete {path.name}")
                     total += len(flows)
-        print(rep, len(periods), "months", total, "bilateral rows", flush=True)
+        print(rep, len(dates), "months", total, "bilateral rows", flush=True)
 
 
 def archive(root, folder, target, ready):
@@ -104,29 +129,33 @@ def run(script, *args):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--start", default="2022-01")
     parser.add_argument("--end", required=True)
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args()
-    periods = months(args.end)
-    if not args.smoke and args.end < "2026-10":
+    plan = windows(args.start, args.end, args.smoke)
+    if not args.smoke and (args.end < "2026-10" or args.start > "2022-01"):
         raise ValueError("Cannot shorten the published series")
-    if args.smoke:
-        periods = periods[-1:]
     root = Path("data")
     vintage = "v" + time.strftime("%Y%m%d_%H%M%S", time.gmtime())
     staged = list((root / "national").glob("v*"))
     if staged:
         folder, = staged
-        vintage = folder.name
+        validate_resume(folder, plan)
+        if not args.smoke:
+            folder.rename(folder.parent / vintage)
     folder = root / "national" / vintage
     ready = False
     try:
-        bootstrap(root, periods)
-        for year in sorted({m[:4] for m in periods}):
-            span = [m for m in periods if m.startswith(year)]
-            run("refresh_national", "--start", span[0], "--end", span[-1],
-                "--allow-live", "--vintage", vintage)
-        audit(folder, periods)
+        if "JP" in plan:
+            bootstrap(root, plan["JP"])
+        for rep, dates in plan.items():
+            for year in sorted({m[:4] for m in dates}, reverse=True):
+                span = [m for m in dates if m.startswith(year)]
+                print("Checking", rep, span[0], span[-1], flush=True)
+                run("refresh_national", "--start", span[0], "--end", span[-1],
+                    "--reporters", rep, "--allow-live", "--vintage", vintage)
+        audit(folder, plan)
         if args.smoke:
             return
         run("cli", "refresh-context", "--allow-live")

@@ -1176,7 +1176,7 @@ def create_app(
                     SELECT month, flow, {source}, {col}, {native}, sum(usd)
                     FROM read_parquet(?, union_by_name=true) {where} GROUP BY ALL ORDER BY month
                 """, [files]).fetchall()
-                result.extend(dict(month=m,flow=f,source=s,label=detail_label(s,f,code,CN8_LABELS.get(k,k)),usd=v)
+                result.extend(dict(month=m,flow=f,source=s,label=detail_label(s,f,code,CN8_LABELS.get(k,k),m),usd=v)
                               for m,f,s,k,code,v in rows if v is not None)
             proxies = []
             files = national_files + subscription_files

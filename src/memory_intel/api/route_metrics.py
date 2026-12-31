@@ -206,6 +206,6 @@ def corridor_memory_detail(con, root, vintage, rows, a, b, origin, destination):
         """, [a,b,b,a,files]).fetchall()
         out.extend(dict(month=m, origin=origin if src in a else destination, code=native,
                         native_code=native, source_id=source_id,
-                        label=detail_label(source_id, flow, native, subtype) or CN8_LABELS.get(native, "Other memory"), usd=value)
+                        label=detail_label(source_id, flow, native, subtype, m) or CN8_LABELS.get(native, "Other memory"), usd=value)
                    for m,src,native,source_id,flow,subtype,value in detail if m in months)
     return out

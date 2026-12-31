@@ -63,3 +63,24 @@ def test_release_only_contains_active_files(tmp_path):
     with tarfile.open(target) as tar:
         assert len(tar.getnames()) == 7
         assert not any("private" in name for name in tar.getnames())
+
+
+def test_deep_history_windows_and_resume(tmp_path):
+    plan = job.windows("2013-01", "2026-10")
+    assert len(plan["US"]) == 166 and plan["US"][0] == "2013-01"
+    assert len(plan["JP"]) == 118 and plan["JP"][0] == "2017-01"
+    assert job.windows("2013-01", "2013-01", True) == {"US": ["2013-01"]}
+    assert job.windows("2013-01", "2017-01", True) == {"US": ["2017-01"], "JP": ["2017-01"]}
+    (tmp_path / "manifest.json").write_text(json.dumps({"US_201301": {}, "JP_201701": {}}))
+    job.validate_resume(tmp_path, plan)
+    with pytest.raises(ValueError, match="outside"):
+        job.validate_resume(tmp_path, job.windows("2022-01", "2026-10"))
+
+
+def test_early_japan_requires_label_evidence():
+    from memory_intel.orchestration.national import detail_label, memory_label
+    args = ("trade_jp_estat", "export", "854232911")
+    assert memory_label(*args, "", "2017-01") == "Unspecified ICs"
+    assert memory_label(*args, "ダイナミック", "2017-01") == "DRAM"
+    assert detail_label(*args, "Unspecified ICs", "2017-01") == "Unspecified ICs"
+    assert detail_label(*args, "Unspecified ICs", "2022-01") == "DRAM"

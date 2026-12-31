@@ -7,6 +7,10 @@ on:
         options: [smoke, release]
         default: smoke
         required: true
+      start:
+        description: Earliest requested month (US from 2013, Japan from 2017)
+        required: true
+        default: '2022-01'
       end:
         description: Last published month
         required: true
@@ -49,6 +53,7 @@ jobs:
       - name: Pull official data and audit
         env:
           MODE: ${{ inputs.mode }}
+          START: ${{ inputs.start }}
           END: ${{ inputs.end }}
           US_CENSUS_API_KEY: ${{ secrets.US_CENSUS_API_KEY }}
           JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
@@ -60,7 +65,7 @@ jobs:
           set -euo pipefail
           args=()
           if [[ "$MODE" == smoke ]]; then args+=(--smoke); fi
-          python scripts/action_data.py --end "$END" "${args[@]}"
+          python scripts/action_data.py --start "$START" --end "$END" "${args[@]}"
       - name: Encrypt completed data or interrupted progress
         if: always() && inputs.mode == 'release'
         env:
