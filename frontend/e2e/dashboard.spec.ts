@@ -439,3 +439,30 @@ for (const zh of [false,true]) {
     expect(errors).toEqual([]);
   });
 }
+
+
+for (const zh of [false, true]) {
+  test("Provisional Japan imports follow the selected source and flow " + (zh ? "ZH" : "EN"), async ({page}) => {
+    await page.setViewportSize({width:1440,height:900});
+    if (zh) await page.addInitScript(() => localStorage.setItem("language", "zh-CN"));
+    const errors:string[]=[];
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+    await page.route("**/api/industry/mix", r => r.fulfill({json:{
+      provisional_jp_imports:["2026-11"], proxies:[],
+      rows:["trade_jp_estat","trade_us_census"].flatMap(source =>
+        ["export","import"].map(flow => ({
+          source, flow, month:source==="trade_jp_estat"?"2026-11":"2026-10",label:"DRAM",usd:1234
+        })))
+    }}));
+    await page.goto("/industry",{waitUntil:"networkidle"});
+    const notice=page.getByText(zh ? /九位商品编码暂定数据/ : /Provisional nine-digit data/);
+    await expect(notice).toHaveCount(0);
+    await page.getByLabel(zh?"流向":"Flow",{exact:true}).selectOption("import");
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("2026-11");
+    await page.getByLabel(zh?"数据源":"Source",{exact:true}).selectOption("trade_us_census");
+    await expect(notice).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}

@@ -85,6 +85,7 @@ export interface OverviewResponse {
   preview_months?: Record<string,number>;
   available_periods?: string[];
   selected_period?: string;
+  provisional_jp_imports?: string[];
   cn8_vintage?: string | null;
   mass_values?: Array<{hs6:string; flow:string; period:string; usd_per_kg:number}>;
   all_corridors?: OverviewResponse["top_corridors"];

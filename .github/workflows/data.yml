@@ -12,9 +12,12 @@ on:
         required: true
         default: '2022-01'
       end:
-        description: Last published month
+        description: Last US month and default Japan month
         required: true
         default: '2026-10'
+      jp_end:
+        description: Optional separate final Japan month (YYYY-MM)
+        required: false
       jp_all_products:
         description: All seven Japan HS6 groups (smoke probes Japan only, once per table pair)
         type: boolean
@@ -81,6 +84,7 @@ jobs:
           JP_ALL_PRODUCTS: ${{ inputs.jp_all_products }}
           START: ${{ inputs.start }}
           END: ${{ inputs.end }}
+          JP_END: ${{ inputs.jp_end }}
           US_CENSUS_API_KEY: ${{ secrets.US_CENSUS_API_KEY }}
           JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
           KR_DART_API_KEY: ${{ secrets.KR_DART_API_KEY }}
@@ -90,6 +94,7 @@ jobs:
         run: |
           set -euo pipefail
           args=()
+          if [[ -n "$JP_END" ]]; then args+=(--jp-end "$JP_END"); fi
           if [[ -d "$RUNNER_TEMP/approved-policy" ]]; then
             args+=(--policy-baseline "$RUNNER_TEMP/approved-policy")
           fi

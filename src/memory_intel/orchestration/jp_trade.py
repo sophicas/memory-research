@@ -74,3 +74,22 @@ def boj_rates(adapter, get, start, end):
         ):
             raise ValueError("Invalid BoJ series or rate")
         yield period[:4] + "-" + period[4:], 1 / row["value"]
+
+
+# Reviewed e-Stat table releases, 2026-12-25. Unknown periods remain unclassified.
+def release_status(month):
+    if month == "2026-11":
+        return {"export": "detailed", "import": "provisional_9_digit",
+                "published": "2026-12-25", "export_table": "0004049306", "import_table": "0004049326"}
+    return None
+
+
+def provisional_imports(folder):
+    """Read the status captured at collection time, never infer it from today's date."""
+    if not folder:
+        return []
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
+    return sorted(f"{key[3:7]}-{key[7:]}" for key, stats in manifest.items()
+                  if key.startswith("JP_") and len(key) == 9 and key[3:].isdigit()
+                  and stats.get("publication", {}).get("import") == "provisional_9_digit"
+                  and (folder / f"panel_JP_{key[3:7]}-{key[7:]}.parquet").is_file())

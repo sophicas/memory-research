@@ -22,6 +22,9 @@ def records(result):
 
 
 def register_coverage(app, root, data, panel, national, national_files, extra):
+    from memory_intel.orchestration.jp_trade import provisional_imports
+    jp_provisional = provisional_imports(national)
+
     @contextmanager
     def inventory(hs6):
         if hs6 not in PRODUCTS + PROXIES:
@@ -47,6 +50,11 @@ def register_coverage(app, root, data, panel, national, national_files, extra):
             db.execute(f"""CREATE TEMP VIEW product AS
                 SELECT *, IF(flow='export',r,p) AS origin, IF(flow='export',p,r) AS destination
                 FROM keyed WHERE hs6='{hs6}'""")
+            if jp_provisional:
+                meta["provisional_jp_imports"] = [m for m, in db.execute("""
+                    SELECT DISTINCT month FROM product WHERE month IN ?
+                      AND source_id='trade_jp_estat' AND flow='import' ORDER BY month
+                """, [jp_provisional]).fetchall()]
             yield db, codes, meta
 
     @app.get("/api/coverage/summary")

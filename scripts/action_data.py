@@ -35,10 +35,14 @@ def months(end, start="2022-01"):
             for m in range(1, 13) if start <= f"{y}-{m:02}" <= end]
 
 
-def windows(start, end, smoke=False):
-    months(end, start)
-    return {rep: months(end, end if smoke else max(start, first))
-            for rep, first in EARLIEST.items() if first <= end}
+def windows(start, end, smoke=False, jp_end=None):
+    plan = {}
+    for rep, first in EARLIEST.items():
+        last = jp_end if rep == "JP" and jp_end is not None else end
+        months(last, start)
+        if first <= last:
+            plan[rep] = months(last, last if smoke else max(start, first))
+    return plan
 
 
 def validate_resume(folder, plan):
@@ -92,6 +96,10 @@ def audit(folder, periods, jp_all_products=False):
         verification = {}
         for month in dates:
             stats = report[rep + "_" + month.replace("-", "")]
+            if rep == "JP":
+                from memory_intel.orchestration.jp_trade import release_status
+                if release_status(month) and stats.get("publication") != release_status(month):
+                    raise ValueError(f"Missing or inconsistent Japanese publication status for {month}")
             panel = (pq.read_table(folder / f"panel_{rep}_{month}.parquet",
                                    columns=["month", "reporter", "source_id", "flow", "hs6",
                                             "valuation", "native_currency", "native_value"]).to_pylist()
@@ -187,11 +195,12 @@ def main():
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--policy-baseline", type=Path)
     parser.add_argument("--baseline", type=Path, help="Previously accepted national/context data root")
+    parser.add_argument("--jp-end", help="Japan last month, defaults to --end")
     parser.add_argument("--jp-all-products", action="store_true")
     args = parser.parse_args()
-    plan = (japan_probes(args.start, args.end) if args.smoke and args.jp_all_products
-            else windows(args.start, args.end, args.smoke))
-    if not args.smoke and (args.end < "2026-10" or args.start > "2022-01"):
+    plan = (japan_probes(args.start, args.jp_end or args.end) if args.smoke and args.jp_all_products
+            else windows(args.start, args.end, args.smoke, args.jp_end))
+    if not args.smoke and (min(args.end, args.jp_end or args.end) < "2026-10" or args.start > "2022-01"):
         raise ValueError("Cannot shorten the published series")
     root = Path("data")
     vintage = "v" + time.strftime("%Y%m%d_%H%M%S", time.gmtime())

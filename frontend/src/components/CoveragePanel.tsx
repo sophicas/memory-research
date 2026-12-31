@@ -1,3 +1,4 @@
+import { ProvisionalImports } from "../components/ProvisionalImports";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Download, Lock, Repeat2 } from "lucide-react";
 import { useI18n } from "../i18n";
@@ -9,7 +10,7 @@ const products = [
   ["848690","Equipment parts","设备零件"], ["847150","Processing units","处理单元"],
   ["847180","Other computer units","其他计算机单元"],
 ];
-type Meta = {hs6:string; restricted:boolean; history_vintage:string|null; national_vintage:string|null};
+type Meta = {provisional_jp_imports?:string[]; hs6:string; restricted:boolean; history_vintage:string|null; national_vintage:string|null};
 type Span = {first_seen:string|null; last_seen:string|null; observed_months:number};
 type Summary = Meta & Span & {review_threshold_pct:number;codes:string[]; reporters:number; observed_pairs:number; possible_pairs:number;
   calendar:{start_month:string;end_month:string;months:number}};
@@ -103,6 +104,7 @@ function Inventory({summary:s}:{summary:Summary}){
   const page=matrix.data;
   const download=<Download size={14} aria-hidden="true"/>;
   return <>
+    <ProvisionalImports months={s.provisional_jp_imports} />
     <div className="grid grid-cols-2 gap-px overflow-hidden rounded-sm border border-slate-200 bg-slate-200 lg:grid-cols-4">
       {[[t("Loaded calendar","已载入日历"),s.calendar.start_month+" – "+s.calendar.end_month],
         [t("Product observations","产品观测时段"),range(s)],

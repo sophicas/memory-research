@@ -1189,7 +1189,7 @@ def create_app(
                     WHERE hs6 IN ('848620','848690','847150','847180') AND flow='export'
                     GROUP BY ALL ORDER BY month
                 """, [files]).fetchall()]
-        return {"rows": result, "proxies": proxies,
+        return {"rows": result, "proxies": proxies, "provisional_jp_imports": jp_provisional,
                 "cn8_vintage": vintage if any(r["source"]=="trade_eurostat_comext" for r in result) else None,
                 "national_vintage": national.name if national else None}
 
@@ -1365,7 +1365,9 @@ def create_app(
     from memory_intel.orchestration.history_panel import HistoryPanel
 
     from memory_intel.orchestration.national import active_national
+    from memory_intel.orchestration.jp_trade import provisional_imports
     national = active_national(resolved_data)
+    jp_provisional = provisional_imports(national)
     national_files = sorted(str(p) for p in national.glob("panel_*.parquet")) if national else []
     subscription_files = []
     preview_rows = None
@@ -1520,6 +1522,13 @@ def create_app(
                 except ValueError as exc:
                     raise HTTPException(422, "Invalid calendar month") from exc
                 rows = corridor_detail(con, where_sql, params, a, b, origin, destination)
+                provisional = set()
+                for row in rows:
+                    importer = row.get("importer_evidence")
+                    if (row["month"] in jp_provisional and importer
+                            and importer["source_id"] == "trade_jp_estat"):
+                        importer["publication_status"] = "provisional_9_digit"
+                        provisional.add(row["month"])
                 previous = previous_corridor_window(
                     con, product_sql, product_params, a, b, origin, destination,
                     date_from or available_periods[0], date_to or available_periods[-1],
@@ -1529,7 +1538,7 @@ def create_app(
                     "vintage": vintage, "preview": local_preview, "periods": calendar,
                     "products": (["854232", "852351"] if hs6 == "core" else
                                  [hs6] if hs6 else ["854232", "852351", "847330"]),
-                    "rows": rows, "previous": previous,
+                    "rows": rows, "previous": previous, "provisional_jp_imports": sorted(provisional),
                     "coverage": corridor_coverage(
                         con, product_sql, product_params, a, b, origin, destination),
                     "national_vintage": national.name if national else None,
@@ -1550,6 +1559,10 @@ def create_app(
                 [*params],
             )
 
+            provisional = [m for m, in con.execute(f"""
+                SELECT DISTINCT month FROM panel WHERE {where_sql} AND month IN ?
+                  AND source_id='trade_jp_estat' AND flow='import' ORDER BY month
+            """, [*params, jp_provisional]).fetchall()] if jp_provisional else []
             trend_rows = con.execute(
                 """
                 SELECT month, flow, SUM(usd) AS total_usd
@@ -1784,6 +1797,7 @@ def create_app(
                 "snapshot_id": f"history:{vintage}" + (f"+local:{local_preview}" if local_preview else ""),
             },
             "available_periods": available_periods,
+            "provisional_jp_imports": provisional,
             "selected_period": f"{date_from}..{date_to}" if (date_from or date_to) else "all",
             "cn8_vintage": cn8_vintage if cn8_breakdown else None,
             "kpis": {

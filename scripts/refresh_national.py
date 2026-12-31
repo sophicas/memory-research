@@ -178,6 +178,10 @@ def build(
         if rep == "JP" and jp_all_products and not complete_japan_panel(groups[0]):
             raise ValueError(f"Incomplete {key}: missing e-Stat product or direction")
         stats = {k: len(v) for k, v in zip(names, groups)}
+        if rep == "JP":
+            from memory_intel.orchestration.jp_trade import release_status
+            if publication := release_status(month):
+                stats["publication"] = publication
         stats["imports"] = sum(r["flow"] == "import" for r in groups[0])
         if not stats["panel"] or any(r["reason"] == "missing_fx" for r in groups[3]):
             raise ValueError(f"Incomplete {key}: empty panel or missing FX. No checkpoint written")

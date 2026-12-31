@@ -443,3 +443,19 @@ response retain their original vintage and retrieval time. Inspect
 A complete outage leaves the local pointer unchanged and fails the refresh.
 Release packaging requires all four policy sources. An incomplete response
 is evidence of a gap in retrieval, never proof that a rule was withdrawn.
+
+### Different release months by reporter
+
+For a release, `end` is the US endpoint and the default for Japan. Supply
+`jp_end` to set a different Japan endpoint. The CLI equivalent is
+`--end 2026-10 --jp-end 2026-11`. Each reporter has its own expected
+month set. A checkpoint outside either window fails validation. The
+Japan-only seven-product smoke probe uses the Japanese endpoint.
+
+The December 25, 2026 e-Stat publication identifies November
+[exports](https://www.e-stat.go.jp/en/stat-search/database?statdisp_id=0004049306)
+as detailed and [imports](https://www.e-stat.go.jp/en/stat-search/database?statdisp_id=0004049326)
+as provisional at nine digits. The monthly manifest preserves this reviewed
+status. Update the reviewed status and rebuild the affected month when a
+new edition supersedes it. An absent flag is not a finality guarantee.
+A month reported by one economy cannot establish global completeness.

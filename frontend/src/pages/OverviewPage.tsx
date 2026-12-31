@@ -1,3 +1,4 @@
+import { ProvisionalImports } from "../components/ProvisionalImports";
 import { economyName } from "../economyNames";
 import { hs6Label } from "../lib/countryLabels";
 import { CountryPairExplorer } from "../components/CountryPairExplorer";
@@ -335,6 +336,7 @@ export function OverviewPage() {
               </>
             )}
           </p>
+          <ProvisionalImports months={data.provisional_jp_imports} />
           {data.local_preview && (!hs6 || hs6==="854232" || hs6==="core") && (
             <p className="mt-1 text-xs text-[#486581]">
               {tr("Local UN Comtrade preview · 854232 months loaded", "本地联合国商品贸易预览 · 已加载 854232 月数")}

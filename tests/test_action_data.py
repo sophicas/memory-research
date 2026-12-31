@@ -100,3 +100,55 @@ def test_release_inventory_detects_panel_filter_losses(tmp_path):
     (tmp_path / "panel_JP_2026-09.parquet").touch()
     with pytest.raises(ValueError, match="Unexpected national panel set"):
         job.verify_pair_inventory(tmp_path, plan)
+
+
+def test_independent_reporter_endpoints():
+    plan = job.windows("2013-01", "2026-10", jp_end="2026-11")
+    assert len(plan["US"]) == 166 and plan["US"][-1] == "2026-10"
+    assert len(plan["JP"]) == 119 and plan["JP"][-1] == "2026-11"
+    assert job.windows("2013-01", "2026-10", True, "2026-11") == {
+        "US": ["2026-10"], "JP": ["2026-11"]}
+    with pytest.raises(ValueError):
+        job.windows("2013-01", "2026-10", jp_end="2026-13")
+
+
+def test_japan_provisional_scope(tmp_path):
+    from fastapi.testclient import TestClient
+    from memory_intel.api.app import create_app
+    from memory_intel.orchestration.jp_trade import release_status
+
+    eu = tmp_path / "history/v20261231_010203"
+    jp = tmp_path / "national/v20261231_010204"
+    for folder in (eu, jp):
+        folder.mkdir(parents=True)
+        (folder.parent / "active.txt").write_text(folder.name)
+    base = dict(month="2026-10", hs6="854232", reporter="DE", partner="US", flow="export",
+                revision="HS2022", usd=10., euros=9., kg=None)
+    pq.write_table(pa.Table.from_pylist([base]), eu / "panel_test.parquet")
+    imports = dict(base, month="2026-11", reporter="JP", source_id="trade_jp_estat",
+                   flow="import", euros=None)
+    table = pa.Table.from_pylist([imports, dict(imports, flow="export", partner="DE")])
+    for kind in ("panel", "detail"):
+        pq.write_table(table, jp / f"{kind}_JP_2026-11.parquet")
+    manifest = {"JP_202611": dict(panel=2, detail=2, imports=1)}
+    file = jp / "manifest.json"
+    file.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="publication status"):
+        job.audit(jp, {"JP": ["2026-11"]})
+    manifest["JP_202611"]["publication"] = release_status("2026-11")
+    file.write_text(json.dumps(manifest))
+    job.audit(jp, {"JP": ["2026-11"]})
+    (jp / "detail_JP_2026-11.parquet").unlink()
+    client = TestClient(create_app(data_dir=tmp_path))
+    def get(query):
+        response = client.get("/api/overview/history?" + query)
+        assert response.status_code == 200, response.text
+        return response.json()
+    assert get("date_to=2026-10")["provisional_jp_imports"] == []
+    assert get("compact=true")["provisional_jp_imports"] == ["2026-11"]
+    assert get("corridor=JPN-DEU")["provisional_jp_imports"] == []
+    pair = get("corridor=JPN-USA")
+    assert pair["provisional_jp_imports"] == ["2026-11"]
+    assert pair["rows"][0]["importer_evidence"]["publication_status"] == "provisional_9_digit"
+    assert client.get("/api/coverage/summary").json()["provisional_jp_imports"] == ["2026-11"]
+    assert client.get("/api/coverage/summary?hs6=848620").json()["provisional_jp_imports"] == []

@@ -1,3 +1,4 @@
+import { ProvisionalImports } from "../components/ProvisionalImports";
 import { useEffect, useState } from "react";
 import countries from "i18n-iso-countries";
 import { flagUrl } from "./MapFlags";
@@ -15,7 +16,7 @@ interface Observation {
   valuation?: string;
   revision?: string;
   exporter_evidence?: {revision:string};
-  importer_evidence?: {revision:string};
+  importer_evidence?: {revision:string; publication_status?:string};
   value_usd: number;
 }
 interface History {
@@ -29,6 +30,7 @@ interface History {
     pair_months:number}[];
   rows: Observation[];
   memory_detail?: {month:string; origin:string; code:string; label:string; usd:number}[];
+  provisional_jp_imports?: string[];
   cn8_vintage?: string;
 }
 const products: Record<string, [string,string]> = {
@@ -88,6 +90,7 @@ function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
   const first = pairDates[0], last = pairDates.at(-1);
   const outside = first && last && (data.periods[0] < first || data.periods.at(-1)! > last);
   const availability = <div className="space-y-1">
+    <ProvisionalImports months={data.provisional_jp_imports} dark />
     {restore || (first && last && (first !== data.periods[0] || last !== data.periods.at(-1)) &&
       <button type="button" className="text-teal-200 underline" onClick={()=>setRange(first+"/"+last)}>
         {tr("Longest available history","最长可用历史")} · {first} – {last}
@@ -356,8 +359,8 @@ function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
     {!data.preview && <button type="button" className="text-teal-200 underline" onClick={()=>{
       const fields = ["month","hs6","origin","destination","exporter_usd","importer_usd","value_usd","source_id","valuation","revision"] as const;
       const lines = data.rows.map(row=>[data.vintage,data.periods[0],data.periods.at(-1),
-        ...fields.map(field=>row[field]),row.exporter_usd==null?"mirror":"direct"].join(","));
-      const csv = ["history_vintage,range_start,range_end,"+fields.join(",")+",evidence",...lines].join("\r\n");
+        ...fields.map(field=>row[field]),row.exporter_usd==null?"mirror":"direct",row.importer_evidence?.publication_status].join(","));
+      const csv = ["history_vintage,range_start,range_end,"+fields.join(",")+",evidence,import_publication_status",...lines].join("\r\n");
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
       link.download = pair+"-"+data.vintage+".csv";

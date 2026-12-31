@@ -1,3 +1,4 @@
+import { ProvisionalImports } from "../components/ProvisionalImports";
 import { useEffect, useState } from "react";
 import { useI18n } from "../i18n";
 
@@ -141,6 +142,7 @@ export function IndustryPage() {
       notation: "compact",
     });
   const [context, setContext] = useState<Context>();
+  const [provisional, setProvisional] = useState<string[]>([]);
   const [mix, setMix] = useState<Mix[]>([]);
   const [proxies, setProxies] = useState<ProxyRow[]>([]);
   const [proxySource, setProxySource] = useState("");
@@ -163,6 +165,7 @@ export function IndustryPage() {
       load("/api/context").then(setContext),
       load("/api/industry/mix").then((data) => {
         setMix(data.rows);
+        setProvisional(data.provisional_jp_imports || []);
         setVintages({ cn8: data.cn8_vintage, national: data.national_vintage });
         setProxies(data.proxies || []);
       }),
@@ -287,6 +290,9 @@ export function IndustryPage() {
                 {tr("Vintage", "数据版本")} · {selectedVintage || "—"}
               </span>
             </div>
+            {flow === "import" && (source || scope[0]) === "trade_jp_estat" && (
+              <ProvisionalImports months={provisional.filter(m => months.includes(m))} />
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
               {labels.map((l, i) => (
                 <span key={l}>
