@@ -1,4 +1,4 @@
-name: Watch memory IC publications
+name: Watch customs publications by HS6
 on:
   schedule:
     - cron: '15 1 * * *'
@@ -19,7 +19,7 @@ jobs:
   check:
     if: github.ref == 'refs/heads/main' && github.repository == 'sophicas/memory-research'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:

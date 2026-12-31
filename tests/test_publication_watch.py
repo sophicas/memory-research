@@ -26,6 +26,7 @@ def test_comparison():
 
 @pytest.fixture
 def registry(monkeypatch):
+    monkeypatch.setattr(monitor, "WATCH_CODES", ("854232",))
     monkeypatch.delenv("JAPAN_ESTAT_APP_ID", raising=False)
     monkeypatch.setenv("US_CENSUS_API_KEY", "private-test-key")
     monkeypatch.setattr(monitor.time, "sleep", lambda _: None)
@@ -52,7 +53,7 @@ def test_sources(registry):
         state, report = monitor.watch(client, registry, NOW, {}, False)
     assert state["DE/export/2026-10"]["count"] == state["US/import/2026-11"]["count"] == 1
     assert state["US/import/2026-12"]["count"] == 0
-    assert report["sources"]["trade_us_census"]["latest_observed"] == "2026-11"
+    assert report["sources"]["trade_us_census"]["products"]["854232"]["latest_observed"] == "2026-11"
     assert "private-test-key" not in json.dumps([state, report])
 
 
@@ -116,9 +117,59 @@ def test_japan_revision_and_unverified_year(registry, monkeypatch):
         assert len(calls) == 4
         assert jp["unverified_table_months"] == ["2027-01"]
         assert state["JP/import/2027-01"] == old["JP/import/2027-01"]
-        assert jp["latest_by_flow"] == {"export": "2026-11", "import": "2026-11"}
+        assert jp["products"]["854232"]["latest_by_flow"] == {"export": "2026-11", "import": "2026-11"}
         assert jp["release_notes"]["2026-11"]["import"] == "provisional_9_digit"
         assert "jp-private" not in json.dumps([state, report])
         amount = "2"
         _, report = monitor.watch(client, registry, now, state, False)
-        assert report["sources"][monitor.JP]["changes"]["revised"] == ["JP/import/2026-11"]
+        assert report["sources"][monitor.JP]["products"]["854232"]["changes"]["revised"] == ["JP/import/2026-11"]
+
+
+def test_seven_products_do_not_share_revisions_or_lose_legacy_state(registry, monkeypatch):
+    codes = monitor.PRODUCTS + monitor.PROXIES
+    monkeypatch.setattr(monitor, "WATCH_CODES", codes)
+    calls = []
+    values = dict.fromkeys(codes, "0")
+
+    def handler(request):
+        args = request.url.params
+        if request.url.host == "api.census.gov":
+            if "exports" in request.url.path or args["time"] != "2026-11":
+                return httpx.Response(204)
+            code = args["I_COMMODITY"].rstrip("*")
+            if values[code] is None:
+                return httpx.Response(204)
+            return httpx.Response(200, json=[
+                ["I_COMMODITY", "I_COMMODITY_LDESC", "GEN_VAL_MO", "CTY_NAME", "CTY_CODE", "time"],
+                [code + "0051", "fixture", values[code], "Japan", "5880", "2026-11"],
+            ])
+        products = args.get_list("product")
+        periods = args.get_list("time")
+        calls.append((tuple(products), len(periods)))
+        dims = dict(freq=["M"], product=products, reporter=["DE"], partner=["CN"],
+                    flow=["2"], time=[periods[0]], indicators=["VALUE_IN_EUROS"])
+        return httpx.Response(200, json={
+            "id": list(dims), "size": list(map(len, dims.values())),
+            "value": {str(i): 10 for i in range(len(products))},
+            "dimension": {k: {"category": {"index": v}} for k, v in dims.items()},
+        })
+
+    key = "US/import/2026-11"
+    legacy, _ = monitor.compare({}, {key: {("5880", "8542320051"): 0.0}}, ["2026-11"], ["US"])
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        state, report = monitor.watch(client, registry, NOW, legacy, False)
+        assert calls == [(monitor.PRODUCTS, 4), (monitor.PROXIES, 3), (monitor.PROXIES, 1)]
+        assert len(report["sources"][monitor.COMEXT]["products"]) == 7
+        us = report["sources"]["trade_us_census"]["products"]
+        assert us["854232"]["changes"]["unchanged"] == [key]
+        assert us["848620"]["changes"]["baseline"] == ["848620/" + key]
+        values["848620"] = "47"
+        newer, report = monitor.watch(client, registry, NOW, state, False)
+        us = report["sources"]["trade_us_census"]["products"]
+        assert us["854232"]["changes"]["unchanged"] == [key]
+        assert us["848620"]["changes"]["revised"] == ["848620/" + key]
+        values["847180"] = None
+        values["848620"] = "78"
+        rejected, report = monitor.watch(client, registry, NOW, newer, False)
+        assert report["sources"]["trade_us_census"]["failed_products"] == ["847180"]
+        assert rejected == newer

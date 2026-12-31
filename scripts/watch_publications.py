@@ -1,4 +1,4 @@
-"""Read-only publication watch for HS 854232. Store counts and digests, never responses."""
+"""Read-only publication watch for separate memory, component and proxy products. Store counts and digests, never responses."""
 from collections import defaultdict
 from datetime import UTC, datetime
 import hashlib
@@ -17,10 +17,18 @@ from memory_intel.ingestion.japan_trade import trade_tables
 from memory_intel.orchestration.jp_trade import japan_months, release_status
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.history import COMEXT, REPORTERS
+from memory_intel.orchestration.asia import PRODUCTS, PROXIES
 from memory_intel.orchestration.us_trade import census_month
 
 
 JP = "trade_jp_estat"
+WATCH_CODES = PRODUCTS + PROXIES
+
+
+def slot_key(product, reporter, flow, month):
+    # Preserve pre-expansion memory IC digests and their 13-month history.
+    prefix = "" if product == "854232" else product + "/"
+    return f"{prefix}{reporter}/{flow}/{month}"
 
 
 def months(now, count):
@@ -46,25 +54,27 @@ def fetch(client, url, params, headers=None):
     raise RuntimeError("unavailable")
 
 
-def collect(client, adapter, source, window):
+def collect(client, adapter, source, window, products):
     by_slot = defaultdict(dict)
 
     def add(month, reporter, flow, partner, code, amount):
         if month not in window or flow not in ("export", "import") or not partner:
             raise ValueError("unexpected dimensions")
-        slot = by_slot[f"{reporter}/{flow}/{month}"]
+        if code[:6] not in products:
+            raise ValueError("unexpected product")
+        slot = by_slot[slot_key(code[:6], reporter, flow, month)]
         key = (partner, code)
         if not math.isfinite(amount) or amount < 0 or key in slot:
             raise ValueError("invalid observation")
         slot[key] = amount
 
     if source == COMEXT:
-        raw = fetch(client, adapter.base_url, dict(product="854232", reporter=REPORTERS,
+        raw = fetch(client, adapter.base_url, dict(product=list(products), reporter=REPORTERS,
                     freq="M", time=window, indicators="VALUE_IN_EUROS", lang="en"))
         if raw and "value" not in json.loads(raw):
             raise ValueError("missing JSON-stat values")
         for r in adapter.parse(raw) if raw else []:
-            if r["reporter"] not in REPORTERS or r["product"] != "854232" or r["freq"] != "M":
+            if r["reporter"] not in REPORTERS or r["product"] not in products or r["freq"] != "M":
                 raise ValueError("unexpected product or reporter")
             if r["value"] is not None and r.get("status_flag") != ":":
                 add(r["time"], r["reporter"], {"1": "import", "2": "export"}[r["flow"]],
@@ -75,7 +85,7 @@ def collect(client, adapter, source, window):
                         {"appId": os.environ["JAPAN_ESTAT_APP_ID"], "statsDataId": table, "lang": "J"})
             return json.loads(raw)
 
-        for r in japan_months(None, adapter, partial(fetch, client), window, "854232", load_table=load_table):
+        for r in japan_months(None, adapter, partial(fetch, client), window, products, load_table=load_table):
             add(r["month"], "JP", r["flow"], r["partner_native"], r["native_code"], r["amount"])
     else:
         def get(url, params, headers):
@@ -87,18 +97,19 @@ def collect(client, adapter, source, window):
             return body
 
         for month in window:
-            for r in census_month(adapter, get, month, "854232"):
-                add(month, "US", r["flow"], r["partner_native"], r["native_code"], r["amount"])
+            for product in products:
+                for r in census_month(adapter, get, month, product):
+                    add(month, "US", r["flow"], r["partner_native"], r["native_code"], r["amount"])
     return by_slot
 
 
-def compare(previous, slots, window, reporters):
+def compare(previous, slots, window, reporters, product="854232"):
     changes = defaultdict(list)
     current = {}
     for reporter in reporters:
         for flow in ("export", "import"):
             for month in window:
-                key = f"{reporter}/{flow}/{month}"
+                key = slot_key(product, reporter, flow, month)
                 rows = slots.get(key, {})
                 digest = hashlib.sha256(json.dumps(sorted(rows.items())).encode()).hexdigest()
                 current[key] = {"count": len(rows), "sha256": digest}
@@ -122,7 +133,7 @@ def watch(client, registry, now, previous, weekly):
     window = months(now, 12 if weekly else 4)
     keep = months(now, 13)
     state = {k: v for k, v in previous.items() if k.split("/")[-1] in keep}
-    report = {"checked": now.isoformat(), "months": window, "hs6": "854232", "sources": {}}
+    report = {"checked": now.isoformat(), "months": window, "hs6": list(WATCH_CODES), "sources": {}}
     for source, reporters in [(COMEXT, REPORTERS), ("trade_us_census", ["US"]), (JP, ["JP"])]:
         result = report["sources"][source] = {}
         try:
@@ -146,22 +157,37 @@ def watch(client, registry, now, previous, weekly):
                     print("::warning::Unverified e-Stat tables for", ", ".join(skipped))
             else:
                 batches = [window[i:i + 4] for i in range(0, len(window), 4)]
-            for batch in batches:
-                slots.update(collect(client, adapter, source, batch))
+            if source == COMEXT:
+                # Smaller windows for equipment and processing units, as in the history builder.
+                for group, width in ((PRODUCTS, 4), (PROXIES, 3)):
+                    codes = tuple(c for c in group if c in WATCH_CODES)
+                    if codes:
+                        for i in range(0, len(window), width):
+                            slots.update(collect(client, adapter, source, window[i:i + width], codes))
+            else:
+                for batch in batches:
+                    slots.update(collect(client, adapter, source, batch, WATCH_CODES))
             checked = [m for batch in batches for m in batch]
-            current, changes = compare(previous, slots, checked, reporters)
-            latest = max((k.split("/")[-1] for k in slots), default=None)
-            result.update(latest_observed=latest, changes=changes)
-            if source == JP:
-                result["release_notes"] = {m: release_status(m) for m in checked if release_status(m)}
-                result["latest_by_flow"] = {
-                    flow: max((m for m in checked if f"JP/{flow}/{m}" in slots), default=None)
+            candidate = {}
+            by_product = result["products"] = {}
+            for code in WATCH_CODES:
+                current, changes = compare(previous, slots, checked, reporters, code)
+                candidate.update(current)
+                latest_by_flow = {
+                    flow: max((m for m in checked if any(slot_key(code, r, flow, m) in slots
+                                                          for r in reporters)), default=None)
                     for flow in ("export", "import")
                 }
-            if not latest or "lost" in changes:
-                report["sources"][source]["error"] = "missing previously observed data" if latest else "no observations"
-            else:
-                state.update(current)
+                latest = max(filter(None, latest_by_flow.values()), default=None)
+                by_product[code] = dict(latest_observed=latest, latest_by_flow=latest_by_flow,
+                                        changes=changes)
+                if not latest or "lost" in changes:
+                    result["error"] = "missing previously observed data" if latest else "no observations"
+                    result.setdefault("failed_products", []).append(code)
+            if source == JP:
+                result["release_notes"] = {m: release_status(m) for m in checked if release_status(m)}
+            if "error" not in result:
+                state.update(candidate)
         except Exception as exc:
             # HTTP exceptions may contain API credentials. Only expose the exception class.
             result["error"] = type(exc).__name__
@@ -179,8 +205,9 @@ def main():
     for name, payload in (("state", state), ("report", report)):
         (out / f"{name}.json").write_text(json.dumps(payload, indent=2))
     for source, result in report["sources"].items():
-        print(source, result.get("latest_observed"), result.get("error", "ok"),
-              {k: len(v) for k, v in result.get("changes", {}).items()})
+        print(source, result.get("error", "ok"), result.get("failed_products", []))
+        for code, product in result.get("products", {}).items():
+            print(code, product["latest_by_flow"], {k: len(v) for k, v in product["changes"].items()})
     return int(any("error" in r for r in report["sources"].values()))
 
 
