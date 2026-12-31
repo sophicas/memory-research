@@ -254,6 +254,7 @@ def build_asia(
             flow_code="M,X",
         )
         params["maxRecords"] = "100000"
+        params["includeDesc"] = "true"
         key = f"sub_{reporter}_{window[0]}_{window[-1]}_{'_'.join(codes)}"
         path = root / "raw" / SOURCE_ID / vintage / (key + ".json")
         if path.exists():
