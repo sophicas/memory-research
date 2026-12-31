@@ -1,5 +1,8 @@
 """Compare archived Japanese panels to e-Stat commodity files without promotion."""
 from collections import Counter, defaultdict
+from functools import partial
+import os
+import tempfile
 import hashlib
 import json
 from pathlib import Path
@@ -9,14 +12,58 @@ import time
 import httpx
 import pyarrow.parquet as pq
 
-from scripts.action_data import PRODUCTS, PROXIES
+from scripts.action_data import PRODUCTS, PROXIES, bootstrap
+from scripts.watch_publications import fetch
+from memory_intel.orchestration.jp_trade import japan_month
+from memory_intel.orchestration.national import resolve_partner
 from scripts.review_world import compare
 from memory_intel.ingestion.base import check_global_gate
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.jp_world import FILES, parse_values
 
 
-def review(folder, year, client):
+def explain(rows, key, archived, world):
+    """Diagnose differences in yen without treating excluded declarations as bilateral."""
+    mapped = excluded = 0
+    labels = Counter()
+    for row in rows:
+        if (row["month"], row["flow"], row["native_code"][:6]) != key:
+            continue
+        partner = resolve_partner(row)
+        if partner and partner != "JP":
+            mapped += row["amount"]
+        else:
+            excluded += row["amount"]
+            labels[row["partner_native"], row["partner_name"]] += 1
+    return dict(mapped_matches_archive=mapped == archived,
+                all_rows_match_world=mapped + excluded == world,
+                excluded=[dict(code=k[0], label=k[1], rows=n) for k, n in sorted(labels.items())])
+
+
+def diagnose(client, registry, failures):
+    if not failures or not os.getenv("JAPAN_ESTAT_APP_ID"):
+        return
+    adapter = registry.create_adapter("trade_jp_estat")
+    try:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            months = sorted({key[0] for key in failures})
+            bootstrap(root, months, True)
+            for month in months:
+                rows = list(japan_month(root, adapter, partial(fetch, client), month, PRODUCTS + PROXIES))
+                for key, (comparison, archived, world) in failures.items():
+                    if key[0] == month:
+                        info = explain(rows, key, archived, world)
+                        if os.environ["JAPAN_ESTAT_APP_ID"] in json.dumps(info, ensure_ascii=False):
+                            raise ValueError("Unsafe diagnostics")
+                        comparison["diagnosis"] = info
+    except Exception as exc:
+        # Never log a request URL or let an optional diagnostic mask a failed comparison.
+        print("Partner diagnostics unavailable", type(exc).__name__)
+
+
+def review(folder, year, client, registry):
+    failures = {}
     export, imports, last = FILES[year]
     report = {"year": year, "files": [], "comparisons": []}
     observed = defaultdict(int)
@@ -57,6 +104,9 @@ def review(folder, year, client):
                 status, pct = compare(observed.get(key), values.get(key))
                 report["comparisons"].append(dict(month=month, flow=flow, product=hs,
                     status=status, difference_pct=pct, exact=key in values and observed.get(key) == values[key]))
+                if status == "outside_tolerance":
+                    failures[key] = report["comparisons"][-1], observed[key], values[key]
+    diagnose(client, registry, failures)
     return report
 
 
@@ -69,7 +119,7 @@ def main():
     failed = False
     with httpx.Client(timeout=90) as client:
         for year in sorted(FILES, reverse=True) if sys.argv[1] == "all" else [int(sys.argv[1])]:
-            report = review(folder, year, client)
+            report = review(folder, year, client, registry)
             Path(f"comparison-{year}.json").write_text(json.dumps(report, indent=2))
             counts = Counter(r["status"] for r in report["comparisons"])
             print(year, dict(counts), "exact", sum(r["exact"] for r in report["comparisons"]))

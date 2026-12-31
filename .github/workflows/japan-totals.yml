@@ -44,6 +44,7 @@ jobs:
             tar -xzf - --wildcards 'national/v*/panel_JP_*.parquet'
       - name: Verify native monthly totals
         env:
+          JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
           YEAR: ${{ inputs.year }}
         run: python -m scripts.review_japan "$YEAR"
       - uses: actions/upload-artifact@v4

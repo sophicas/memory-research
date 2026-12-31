@@ -252,16 +252,21 @@ def reviewed_partner(row, name):
     return match[1] if match and name == match[0] else None
 
 
+def resolve_partner(r):
+    name = re.sub(r"^[0-9]+[ ._-]*", "", str(r["partner_name"]).strip()).upper()
+    partner = countries().get(name) if name and not name.isdigit() else None
+    if not partner:
+        partner = reviewed_partner(r, name)
+    if not partner and r["reporter"] == "HK":
+        partner = countries().get(str(r["partner_native"]).upper())
+    return partner
+
+
 def normalize(records, rates):
     groups = defaultdict(dict)
     excluded = []
     for r in records:
-        name = re.sub(r"^[0-9]+[ ._-]*", "", str(r["partner_name"]).strip()).upper()
-        partner = countries().get(name) if name and not name.isdigit() else None
-        if not partner:
-            partner = reviewed_partner(r, name)
-        if not partner and r["reporter"] == "HK":
-            partner = countries().get(str(r["partner_native"]).upper())
+        partner = resolve_partner(r)
         month, currency = r["month"], r["currency"]
         rate = 1.0 if currency == "USD" else rates.get((month, currency))
         if not partner or partner == r["reporter"] or rate is None:
