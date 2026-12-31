@@ -76,3 +76,15 @@ def test_window_requires_enough_later_comparable_periods():
     assert not monitor.outside_window(keys[0], keys[2:])
     assert not monitor.outside_window(keys[0].replace("EUR", "USD"), keys[1:])
     assert not monitor.outside_window(keys[2], keys[:2] + keys[3:])
+
+
+def test_alphabet_total_revenue_tag_transition():
+    first = dict(form="10-Q", start="2025-01-01", end="2025-03-31", accn="first", filed="2025-04-15", val=50)
+    second = dict(first, start="2025-04-01", end="2025-06-30", accn="second", filed="2025-07-15", val=60)
+    facts = {
+        "RevenueFromContractWithCustomerExcludingAssessedTax": {"units": {"USD": [first]}},
+        "Revenues": {"units": {"USD": [dict(first, val=51), second, dict(second, start="2025-01-01", val=111)]}},
+    }
+    rows = monitor.parse_sec("Alphabet", {"facts": {"us-gaap": facts}}, {})
+    assert [(r["period"], r["value"]) for r in rows] == [("2025-06-30", 60), ("2025-03-31", 51)]
+    assert len(monitor.parse_sec("Micron", {"facts": {"us-gaap": facts}}, {})) == 1

@@ -194,6 +194,10 @@ def parse_sec(company, payload, meta):
     }
     for field, label in (flows | balances).items():
         entries = facts.get(field, {}).get("units", {}).get(currency, [])
+        if company == "Alphabet" and label == "Revenue":
+            # Total revenue can supersede the contract-only tag. Resolve by filing
+            # date and interval below, preferring the total on same-filing ties.
+            entries = entries + facts.get("Revenues", {}).get("units", {}).get(currency, [])
         for form, basis, low, high, limit in [(annual_form, "annual", 350, 380, 5),
                                                ("10-Q", "quarterly", 80, 100, 16)]:
             latest = {}
