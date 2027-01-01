@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 from scripts.compare_cn8_live import URL, VINTAGE
 from scripts.watch_publications import COMEXT, fetch
 from scripts.stage_cn8 import months
-from scripts.rehearse_cn8 import totals
+from math import fsum
 from memory_intel.orchestration.history import build_history, CN8_LABELS
 
 
@@ -67,6 +67,26 @@ def locate(parents, children):
         yield dict(month=key[0], reporter=key[1], partner=key[2], status=status)
 
 
+def verify_mix(detail, retained):
+    # Do not round first. Summing the same binary floats in different orders can
+    # put a half-cent on opposite sides of a rounding boundary.
+    def grouped(rows):
+        values = defaultdict(list)
+        for row in rows:
+            if row["source"] == COMEXT and row["month"] >= "2022-01":
+                values[row["month"], row["flow"], row["label"]].append(row["usd"])
+        return {key: fsum(cells) for key, cells in values.items()}
+
+    a, b = grouped(detail), grouped(retained)
+    if not a or a.keys() != b.keys():
+        raise ValueError(f"Coverage changed: {len(a)} vs {len(b)}, {len(a.keys() ^ b.keys())} unmatched")
+    differences = {key: abs(a[key]-b[key]) for key in a}
+    worst = max(differences, key=differences.get)
+    print("Mix check", len(a), "groups. Largest absolute difference USD", differences[worst], worst)
+    if not all(delta < 0.0001 for delta in differences.values()):
+        raise ValueError("Fresh detail differs from retained production mix")
+
+
 def main():
     root = Path("trace")
     dates = months(2022, 2026)[:-2]
@@ -77,8 +97,7 @@ def main():
     with httpx.Client(timeout=90) as client:
         get = partial(fetch, client)
         live = json.loads(get(URL.replace("trade/history", "industry/mix"), {}))
-        if not totals(mix) or totals(mix) != totals(live["rows"]):
-            raise ValueError("Fresh detail differs from retained production mix")
+        verify_mix(mix, live["rows"])
         parents = dict(declarations(get, dates))
         cases = list(locate(parents, details))
         # Verify both sides of the public shortfall using exact monthly exchange rates.

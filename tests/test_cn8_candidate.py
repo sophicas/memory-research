@@ -118,3 +118,13 @@ def test_import_trace_keeps_zero_and_missing_separate():
         "KR": "excess", "JP": "missing_detail", "MY": "missing_parent", "US": "shortfall"}
     with pytest.raises(ValueError, match="Duplicate"):
         list(locate(parents, children + children))
+
+
+def test_unrounded_cn8_comparison_fails_on_real_cent_difference():
+    from scripts.trace_cn8 import verify_mix, COMEXT
+    row = dict(source=COMEXT, month="2022-01", flow="import", label="DRAM", usd=10.005000001)
+    verify_mix([row], [dict(row, usd=10.004999999)])
+    with pytest.raises(ValueError, match="differs"):
+        verify_mix([row], [dict(row, usd=10.015)])
+    with pytest.raises(ValueError, match="Coverage"):
+        verify_mix([row], [])
