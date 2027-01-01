@@ -9,7 +9,7 @@ def test_catalog_keeps_national_commodity_tables_only():
         assert endpoint == "getStatsList" and params["statsCode"] == "00350300"
         positions.append(params["startPosition"])
         if len(positions) == 1:
-            rows = [{"@id": "0003313965", "TITLE": {"$": "品別国別表 （輸出）"}},
+            rows = [{"@id": "0003313965", "TITLE": {"$": "普通貿易統計 全国分 品別国別表 （輸出）"}},
                     {"@id": "0003228240", "TITLE": "税関別品別国別表 (輸出)"},
                     {"@id": "0003228272", "TITLE": "概況品別国別表 (輸出)"}]
         else:

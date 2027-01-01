@@ -22,24 +22,30 @@ def name(item):
     return unicodedata.normalize("NFKC", str(item)).strip()
 
 
-def catalog(get):
+def catalog(get, code=STAT):
     tables = {}
+    examples = {}
     position = 1
     for _ in range(50):
-        response = get("getStatsList", dict(statsCode=STAT, startPosition=position, limit=1000))
+        response = get("getStatsList", dict(statsCode=code, startPosition=position, limit=1000))
         page = response["GET_STATS_LIST"]["DATALIST_INF"]
         entries = page["TABLE_INF"]
         for row in entries if isinstance(entries, list) else [entries]:
             title = name(row["TITLE"])
-            if not title.startswith("品別国別表"):
-                continue
             table = row["@id"]
+            stat = name(row.get("STATISTICS_NAME", ""))
+            if table in ("0003313965", "0003313966") or len(examples) < 3:
+                examples[table] = [stat, title]
+            if not (re.search(r"(?<!別)(?<!況)品別国別表", title + " " + stat)
+                    and "税関別" not in stat + title and "概況品" not in stat + title):
+                continue
             if not re.fullmatch(r"\d{10}", table) or table in tables:
                 raise ValueError("Unexpected or duplicate e-Stat ID")
             tables[table] = dict(title=title, updated=name(row.get("UPDATED_DATE", "")))
         following = int(page["RESULT_INF"].get("NEXT_KEY", 0) or 0)
         if not following:
             if not {"0003313965", "0003313966"} <= tables.keys():
+                print("Catalog summary", len(tables), examples)
                 raise ValueError("Known national commodity tables absent from catalog")
             return tables
         if following <= position:
@@ -84,7 +90,12 @@ def main():
                 raise ValueError("e-Stat response unsuccessful")
             return result
 
-        tables = catalog(get)
+        known = get("getMetaInfo", dict(statsDataId="0003313965"))["GET_META_INFO"]["METADATA_INF"]["TABLE_INF"]
+        code = known.get("STAT_NAME", {}).get("@code", STAT)
+        if not re.fullmatch(r"[0-9]{8}", code):
+            raise ValueError("Invalid statistics code")
+        print("Reference table", code, name(known["TITLE"]))
+        tables = catalog(get, code)
         for table, row in sorted(tables.items()):
             years = [int(x) for x in re.findall(r"(?:19|20)\d\d", row["title"])]
             if (years and max(years) >= 2007 and min(years) <= 2017) or not years:
