@@ -4,7 +4,7 @@ Trade-IDDS API specification, Annex 1 and example 1:
 https://tradeidds.censtatd.gov.hk/MetadataLink/ApiSpec/API_eng.pdf
 No raw records, trade values or national release artifacts are published.
 """
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import datetime
 import hashlib
 import json
@@ -36,15 +36,10 @@ def query(adapter, get, start, end, mode, hs, world):
     raw = get(url, params, headers)
     payload = json.loads(raw)
     items = payload.get("dataSet") or []
-    if items:
-        notes = Counter(str(r.get("cellfootnoteEN")) for r in items if r.get("cellfootnoteEN"))
-        print("World" if world else axis, len(items), "notes", notes.most_common(5),
-              "unallocated", sorted({str(r.get(axis)) for r in items if not world and
-                                     grouped(str(r.get(axis)))}), flush=True)
     rows = adapter.parse(raw, world_only=world, partner_axis=axis,
                          allow_unitless_missing=True)
     result = defaultdict(dict)
-    for row in rows:
+    for row, item in zip(rows, items, strict=True):
         month = row["period_native"]
         partner = row["partner_code_native"]
         amount = row["value"]
@@ -59,14 +54,34 @@ def query(adapter, get, start, end, mode, hs, world):
                              f"{row['frequency']} {row['statistic_native']} {row['value_unit']} "
                              f"{row['product_code_native']} {row['trade_type_native']}")
         datetime.strptime(month, "%Y%m")
-        result[month][partner] = None if amount is None else amount * 1000
+        notes = item.get("cellfootnoteEN") or []
+        if notes == ["- Nil record for value"] and amount is None:
+            value = "nil"
+        elif notes == ["@T Value less than HK$ 500"] and amount in (None, 0):
+            value = "below_500"
+        elif notes or amount is None:
+            value = None
+        else:
+            value = amount * 1000
+        result[month][partner] = value
     return result, hashlib.sha256(raw).hexdigest()
 
 
 def compare(parts, total):
-    if total is None or not parts or any(x is None for x in parts.values()):
+    if total == "nil" and parts and all(v == "nil" for v in parts.values()):
+        return "nil_only"
+    if not isinstance(total, (int, float)) or not parts or any(x is None for x in parts.values()):
         return "incomplete"
-    gap = abs(sum(parts.values()) - total)
+    reported = [v for v in parts.values() if isinstance(v, (int, float))]
+    if not reported:
+        return "incomplete"
+    subtotal = sum(reported)
+    small = sum(v == "below_500" for v in parts.values())
+    if small:
+        # Both ends must pass. Do not impute a midpoint or zero to a censored cell.
+        worst = max(abs(subtotal - total), abs(subtotal + small * 500 - total))
+        return "bounded_within_one_percent" if worst <= total * 0.01 else "threshold_review"
+    gap = abs(subtotal - total)
     if not gap:
         return "exact"
     if gap > total * 0.01:
@@ -87,9 +102,9 @@ def review(adapter, get, start, end, hs, rates):
             # Annex 1 groups Micronesia with Palau and uses XA–XH for residuals.
             groups = sorted(p for p in partners if grouped(p))
             yield dict(month=month, hs6=hs, mode=mode, status=status, groups=groups,
-                       observed_check=compare({k: v for k, v in partners.items() if v is not None},
-                                              world.get(period, {}).get("W00")),
-                       numeric=sum(x is not None for x in partners.values()),
+                       numeric=sum(isinstance(x, (int, float)) for x in partners.values()),
+                       nil=sum(x == "nil" for x in partners.values()),
+                       below_500=sum(x == "below_500" for x in partners.values()),
                        suppressed=sum(x is None for x in partners.values()),
                        fx=(month, "HKD") in rates, world_sha256=whash, split_sha256=shash)
 
@@ -115,7 +130,8 @@ def main(start, end, product):
         for hs in products if product == "all" else (product,):
             rows = list(review(adapter, get, first.strftime("%Y%m"), last.strftime("%Y%m"), hs, rates))
             Path(f"hk-review-{hs}.json").write_text(json.dumps(rows, indent=2), encoding="utf8")
-            failed |= any(not r["fx"] or r["status"] not in ("exact", "within_one_percent") for r in rows)
+            failed |= any(not r["fx"] or r["status"] not in ("exact", "within_one_percent",
+                               "bounded_within_one_percent", "nil_only") for r in rows)
     return int(failed)
 
 

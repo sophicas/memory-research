@@ -65,3 +65,18 @@ def test_self_origin_is_only_counted_in_world_control():
     assert all(grouped(code) for code in ("HK", "FM", "XA", "XX", "999"))
     assert not grouped("TW")
     assert compare({"HK": 4, "TW": 6}, 10) == "exact"
+
+
+def test_official_nil_and_threshold_notes_are_distinct_from_zero():
+    adapter = build_default_registry().create_adapter("trade_hk_csd")
+    base = dict(period="202501", freq="M", ttype="1", code="854232", sv="VCm")
+    rows = [dict(base, co="CN", figure="-", cellfootnoteEN=["- Nil record for value"]),
+            dict(base, co="TW", figure="0", unitEN="HK$ '000",
+                 cellfootnoteEN=["@T Value less than HK$ 500"]),
+            dict(base, co="US", figure="100", unitEN="HK$ '000")]
+    data, _ = query(adapter, lambda *_: payload(rows), "202501", "202501", "1", "854232", False)
+    assert data["202501"] == {"CN": "nil", "TW": "below_500", "US": 100000}
+    assert compare(data["202501"], 100000) == "bounded_within_one_percent"
+    assert compare({"CN": "nil"}, "nil") == "nil_only"
+    assert compare({"CN": "nil"}, 0) == "incomplete"
+    assert compare({"CN": "below_500", "US": 1000}, 1000) == "threshold_review"
