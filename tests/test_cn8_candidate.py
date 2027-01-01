@@ -128,3 +128,21 @@ def test_unrounded_cn8_comparison_fails_on_real_cent_difference():
         verify_mix([row], [dict(row, usd=10.015)])
     with pytest.raises(ValueError, match="Coverage"):
         verify_mix([row], [])
+
+
+def test_official_xx_must_match_each_gap_before_use():
+    from scripts.cn8_residual import reconcile, RESIDUAL
+    def cell(partner, code, euros):
+        return dict(month="2022-01", reporter="DK", partner=partner, flow="import",
+                    hs6=code, euros=euros)
+    rows = [cell("TW", "854232", 8), cell("TW", "85423231", 5), cell("TW", RESIDUAL, 3),
+            cell("HK", "854232", 3), cell("HK", RESIDUAL, 3),
+            cell("ID", "854232", 0), cell("ID", RESIDUAL, 0),
+            cell("CN", "854232", 4), cell("CN", RESIDUAL, 2),
+            cell("US", "854232", 2), cell("US", RESIDUAL, 4)]
+    stats, out = reconcile(rows)
+    assert stats == dict(shortfall=1, missing_detail=1, xx_zero=1, xx_mismatch=2)
+    assert [r["partner"] for r in out] == ["TW", "HK"]
+    assert all(r["cn8"] == RESIDUAL and "hs6" not in r for r in out)
+    with pytest.raises(ValueError, match="duplicate"):
+        reconcile(rows + rows)
