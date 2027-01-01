@@ -1,3 +1,4 @@
+import { downloadReport, evidenceUrl, filingUrl, secReport } from "./filingEvidence";
 import { cycleMetrics, filingSide, flashIssuer, flashSeparation, sameFlowEvidence } from "./cycleMetrics";
 import { Fragment, useMemo, useState } from "react";
 import { useI18n } from "../i18n";
@@ -16,6 +17,16 @@ export type Fact = {
   prior_filings?:{filing:string; form:string; source_date?:string; concept:string; value:number}[];
   source_date?:string; url?:string; derived?:boolean; opening?:Fact;
 };
+
+function FilingReference({row,id}:{row:Fact;id:string}) {
+  const href=filingUrl(row,id);
+  return href?<a className="underline" href={href} target="_blank" rel="noreferrer">{id}</a>:<>{id}</>;
+}
+
+function SourceLink({row}:{row:Fact}) {
+  const href=evidenceUrl(row);
+  return href?<a className="underline" href={href} target="_blank" rel="noreferrer">{row.source}</a>:<>{row.source}</>;
+}
 
 export const labels: Record<string,string> = {
   Revenue:"营收", "Gross profit":"毛利", "Gross margin":"毛利率",
@@ -90,6 +101,7 @@ export function FinancialMatrix({facts,empty,focus}:{facts:Fact[];empty:string;f
     seen.add(key);
     return true;
   });
+  const report=secReport(visible.flatMap(([,rows])=>rows),window.location.hostname);
   const present=new Set(groups.flatMap(([,group])=>group.map(f=>f.metric)));
   const columns=[...new Set([...Object.keys(labels),...present])].filter(k=>present.has(k));
   const label=(k:string)=>chinese ? labels[k]??k : k;
@@ -124,6 +136,14 @@ export function FinancialMatrix({facts,empty,focus}:{facts:Fact[];empty:string;f
     <p className="text-xs text-slate-600">{t(
       "Amounts in USD. Flows use average daily rates over the reporting period. Balances use the last available quote at period end. Open a row for original amounts and exchange rates.",
       "金额以美元显示。收入和支出按报告期日均汇率折算，资产负债按期末最后可用汇率折算。展开各行可查看原币金额及汇率。")}</p>
+    {report&&<div className="flex flex-wrap items-center gap-2 text-xs">
+      <button type="button" onClick={()=>downloadReport(report.csv)}
+        className="rounded border border-teal-800 px-3 py-2 text-teal-900 hover:bg-teal-50">
+        {t("Download SEC report","下载 SEC 报告")} · CSV ({report.count})
+      </button>
+      <span>{t("Personal research only. Includes cited SEC observations in the selected rows. Other sources are excluded.",
+        "仅限个人研究。只导出所选行中附有申报链接的 SEC 记录，不含其他来源。")}</span>
+    </div>}
     {visible.length ? <div className="max-h-[32rem] overflow-auto" tabIndex={0}>
       <table aria-label={t("Financial history","财务历史")} className="w-full whitespace-nowrap text-right text-xs tabular-nums">
         <thead className="sticky top-0 bg-slate-100 z-10"><tr>
@@ -209,24 +229,22 @@ export function FinancialMatrix({facts,empty,focus}:{facts:Fact[];empty:string;f
                     <p>{t("Cumulative amount less prior cumulative amount","本期累计值减去上期累计值")}</p>
                     {r.cumulative_inputs.map((v,j)=><div className="border-t py-1" key={v.filing}>
                       {j===1?"− ":""}{format({...r,value:v.value},true)} · {v.start} – {v.period}<br/>
-                      {v.form} · {v.filing} · {v.source_date||"—"}
+                      {v.form} · <FilingReference row={r} id={v.filing}/> · {v.source_date||"—"}
                     </div>)}
                   </details>}
-                  {!r.derived && r.input_filings && <div>{t("Input filings","计算所用申报")} · {r.input_filings.join(" / ")}</div>}
+                  {!r.derived && r.input_filings && <div>{t("Input filings","计算所用申报")} · {r.input_filings.map((id,i)=><Fragment key={id}>{i>0&&" / "}<FilingReference row={r} id={id}/></Fragment>)}</div>}
                   {!r.derived && !!r.prior_filings?.length && <details className="mt-1">
                     <summary className="cursor-pointer text-teal-900">{t("Earlier filings","早期申报")} ({r.prior_filings.length})</summary>
                     <p className="max-w-sm whitespace-normal">{t(
                       "Same fiscal interval. A changed figure or accounting tag alone does not confirm a restatement.",
                       "同一财报期间。仅凭数值或会计标签变化无法确认财报重述。")}</p>
                     <ol>{r.prior_filings.map(v=><li key={v.filing} className="border-t py-1">
-                      {v.source_date||"—"} · {v.form} · {r.source==="filings_jp_edinet" && /^S[A-Z0-9]{7}$/.test(v.filing)
-                        ? <a className="underline" href={"https://disclosure2dl.edinet-fsa.go.jp/searchdocument/pdf/"+v.filing+".pdf"} target="_blank" rel="noreferrer">{v.filing}</a>
-                        : v.filing}
+                      {v.source_date||"—"} · {v.form} · <FilingReference row={r} id={v.filing}/>
                       <div>{v.concept} · {format({...r,value:v.value},true)}</div>
                     </li>)}</ol>
                   </details>}
                 </td><td>{r.source_date||"—"}</td>
-                <td>{r.url?.startsWith("https://")?<a className="underline" href={r.url} target="_blank" rel="noreferrer">{r.source}</a>:r.source}</td>
+                <td><SourceLink row={r}/></td>
               </tr>)}</tbody>
             </table>
           </td></tr>}
