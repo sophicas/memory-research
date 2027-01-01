@@ -1011,6 +1011,7 @@ class SingaporeStatAdapter(BaseSourceAdapter):
         time_filter: str = "2025 Nov",
         limit: int = 5000,
         cursor: str | None = None,
+        search_hs6: str | None = None,
     ) -> tuple[str, dict[str, Any], dict[str, str]]:
         if not 1 <= limit <= 5000:
             raise ValueError("SingStat Table Builder limit must be between 1 and 5000.")
@@ -1020,6 +1021,10 @@ class SingaporeStatAdapter(BaseSourceAdapter):
             "timeFilter": time_filter,
             "limit": limit,
         }
+        if search_hs6 is not None:
+            if not re.fullmatch(r"[0-9]{6}", search_hs6):
+                raise ValueError("Expected one six-digit SingStat product")
+            params.update(search=search_hs6, searchoption="begins with")
         if cursor:
             params["cursor"] = cursor
         return url, params, {"Accept": "application/json"}
@@ -1032,6 +1037,7 @@ class SingaporeStatAdapter(BaseSourceAdapter):
         time_filter: str = "2025 Nov",
         limit: int = 5000,
         cursor: str | None = None,
+        search_hs6: str | None = None,
         hs_prefixes: tuple[str, ...] | None = None,
         **kwargs: Any,
     ) -> FetchResult:
@@ -1040,12 +1046,13 @@ class SingaporeStatAdapter(BaseSourceAdapter):
             time_filter=time_filter,
             limit=limit,
             cursor=cursor,
+            search_hs6=search_hs6,
         )
         # Reuse only within this vintage and adapter, across HS filters.
         if getattr(self, "_page_vintage", None) != vintage:
             self._page_vintage = vintage
             self._pages = {}
-        key = (url, time_filter, limit, cursor)
+        key = (url, time_filter, limit, cursor, search_hs6)
         if key not in self._pages:
             response = self._http_get(url, params=params, headers=headers)
             if response.status_code != 200:
