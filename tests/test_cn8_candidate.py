@@ -28,7 +28,7 @@ def test_historical_cn8_isolated_with_annual_classification(tmp_path):
         if url != "comext":
             return ("TIME_PERIOD,OBS_VALUE\n" + "".join(
                 f"2010-{m:02d},1.25\n" for m in range(1, 13))).encode()
-        assert params["product"] == CODES
+        assert params["product"] == CODES and len(params["time"]) == 1
         return json.dumps(dict(months=params["time"], dimension=dict(product=dict(
             category=dict(label={k: k for k in CODES}))))).encode()
 

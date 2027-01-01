@@ -77,8 +77,9 @@ def collect(root, adapter, get, first, last):
     report = dict(status="research_only", retrieved=datetime.now(UTC).isoformat(),
                   ecb_sha256=hashlib.sha256(raw).hexdigest(), sources=[], periods=[],
                   historical_groups=[], files={}, rows=0)
-    for i in range(0, len(months), 3):
-        window = months[i:i+3]
+    # Bound the JSON-stat cube to a single reporting month.
+    for month in months:
+        window = [month]
         params = dict(product=CODES, reporter=REPORTERS, freq="M", time=window,
                       indicators=["VALUE_IN_EUROS", "QUANTITY_IN_100KG", "SUPPLEMENTARY_QUANTITY"], lang="en")
         raw = get(adapter.base_url, params)
@@ -117,6 +118,10 @@ if __name__ == "__main__":
     check_global_gate(registry.app_config)
     if any(registry.get_source_config(s).is_blocked for s in (COMEXT, "fx_ecb")):
         raise PermissionError("Source disabled")
-    with httpx.Client(timeout=120, follow_redirects=True) as client:
+    def log_status(response):
+        if response.status_code != 200:
+            print("CN source", response.request.url.host, "HTTP", response.status_code, flush=True)
+
+    with httpx.Client(timeout=120, follow_redirects=True, event_hooks={"response": [log_status]}) as client:
         collect(Path("cn-private"), registry.create_adapter(COMEXT), partial(fetch, client),
                 int(sys.argv[1]), int(sys.argv[2]))
