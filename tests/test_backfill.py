@@ -67,6 +67,7 @@ def test_existing_shards_in_both_views(tmp_path, month, revision):
     with TestClient(app) as client:
         mix = client.get("/api/industry/mix").json()
         assert mix["national_vintage"] == V and mix["cn8_vintage"] is None
+        assert {r["native_code"] for r in mix["rows"]} == {"854232911", "854232100"}
         corridor = client.get("/api/overview/history?corridor=JPN-USA").json()
         for rows in [mix["rows"], corridor["memory_detail"]]:
             assert {r["label"]: r["usd"] for r in rows} == {"DRAM": 80, "Unmounted memory": 20}

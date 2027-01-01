@@ -420,6 +420,9 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path,
     path = "/api/overview/history?corridor=DEU-FRA"
     response = api_client.get("/api/industry/mix").json()
     assert response["cn8_vintage"] == cn.name
+    assert {(r["native_code"], r["label"]) for r in response["rows"]} == {
+        ("85423231", "DRAM"), ("85423261", "Flash"), ("854232XX", "Unallocated (XX)"),
+    }
     pointer = cn.parent / "active.txt"
     for encoding in ("gzip", "identity", "gzip;q=0"):
         cached = api_client.get("/api/industry/mix", headers={"Accept-Encoding": encoding})

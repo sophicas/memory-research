@@ -1,14 +1,8 @@
+import { MixEvidence, type Mix } from "../components/MixEvidence";
 import { ProvisionalImports } from "../components/ProvisionalImports";
 import { useEffect, useState } from "react";
 import { useI18n } from "../i18n";
 
-type Mix = {
-  month: string;
-  flow: string;
-  source: string;
-  label: string;
-  usd: number;
-};
 type ProxyRow = {
   month: string;
   source: string;
@@ -213,7 +207,9 @@ export function IndustryPage() {
       ? vintages.cn8
       : vintages.national;
   const labels = ["DRAM", "NAND", "SRAM", "Flash", "Other"];
-  if (rows.some(r => r.label.toUpperCase() === "NOR")) labels.push("NOR");
+  for (const label of ["NOR","UV EPROM","Non-flash EEPROM"]) {
+    if (rows.some(r=>r.label.toUpperCase()===label.toUpperCase())) labels.push(label);
+  }
   if (rows.some(r => r.label === "Unallocated (XX)")) labels.push("Unallocated (XX)");
   const category = (label: string) =>
     labels.find((k) => k.toUpperCase() === label.toUpperCase()) ?? "Other";
@@ -221,6 +217,8 @@ export function IndustryPage() {
     key === "Flash"
       ? tr("Flash · type unspecified", "闪存 · 类型未细分")
       : key === "Unallocated (XX)" ? tr("Unallocated (XX)", "未分配（XX）")
+      : key === "Non-flash EEPROM" ? tr(key,"非闪存 EEPROM")
+      : key === "UV EPROM" ? tr(key,"紫外线可擦除 EPROM")
       : key === "Other"
         ? tr("Other / unspecified", "其他或未细分")
         : key;
@@ -368,7 +366,7 @@ export function IndustryPage() {
             {flow === "import" && (source || scope[0]) === "trade_jp_estat" && (
               <ProvisionalImports months={provisional.filter(m => months.includes(m))} />
             )}
-            <div className={`grid grid-cols-2 gap-3 text-xs ${labels.length === 7 ? "sm:grid-cols-7" : labels.length === 6 ? "sm:grid-cols-6" : "sm:grid-cols-5"}`}>
+            <div className={`grid grid-cols-2 gap-3 text-xs ${labels.length >= 7 ? "sm:grid-cols-4 lg:grid-cols-5" : labels.length === 6 ? "sm:grid-cols-6" : "sm:grid-cols-5"}`}>
               {labels.map((l, i) => (
                 <span key={l}>
                   <i
@@ -383,6 +381,9 @@ export function IndustryPage() {
                 </span>
               ))}
             </div>
+            <MixEvidence rows={mix} flow={flow} active={source || scope[0]} months={current.included}
+              names={chinese ? sourceZh : sources} provisional={provisional} fmt={fmt}
+              periods={periods} choose={setChosen} periodName={periodName}/>
             {labels.includes("Unallocated (XX)") && (
               <p className="text-xs text-slate-600">{tr(
                 "Eurostat 854232XX reports memory trade without a subtype. Its value is already included in HS 854232.",

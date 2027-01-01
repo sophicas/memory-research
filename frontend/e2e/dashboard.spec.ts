@@ -650,7 +650,12 @@ for (const zh of [false, true]) {
       flow:"export", source:"trade_eurostat_comext", label:"DRAM", usd:i === 0 ? 0 : 100,
     })).filter(r => r.month !== "2010-02");
     rows.push({...rows[0],month:"2010-01",label:"SRAM",usd:50});
-    await page.route("**/api/industry/mix", r => r.fulfill({json:{rows}}));
+    const comparison = [
+      {month:"2010-03",flow:"export",source:"trade_us_census",native_code:"8542320015",label:"DRAM",usd:80},
+      {month:"2010-03",flow:"export",source:"trade_us_census",native_code:"8542320050",label:"Unspecified ICs",usd:20},
+      {month:"2010-01",flow:"import",source:"trade_us_census",label:"Flash",usd:90}
+    ];
+    await page.route("**/api/industry/mix", r => r.fulfill({json:{rows:[...rows,...comparison]}}));
     await page.goto("/industry");
     const chart = page.getByRole("region", {name:zh?"月度结构":"Monthly mix"});
     await expect(chart.locator(":scope > div")).toHaveCount(12);
@@ -680,6 +685,17 @@ for (const zh of [false, true]) {
     await expect(quarters).toContainText("$100 · 66.7%");
     await expect(quarters).toContainText("$50 · 33.3%");
     await expect(quarters).toContainText("HS2017 → HS2022");
+    const comparisonPanel=page.locator("details").filter({hasText:zh?"按共同月份比较来源":"Compare sources over shared months"});
+    await expect(comparisonPanel.locator("summary")).toContainText("1/2");
+    await comparisonPanel.locator("summary").click();
+    await expect(comparisonPanel).toContainText("2010-03");
+    const us=comparisonPanel.getByRole("row").filter({hasText:"HTS"});
+    await expect(us).toContainText("80.0%");
+    await expect(us).toContainText("20.0%");
+    const eu=comparisonPanel.getByRole("row").filter({hasText:"CN8"});
+    await expect(eu.getByRole("cell").nth(1)).toHaveText("$100");
+    await expect(eu.getByRole("cell").nth(4)).toHaveText("100.0%");
+    await expect(eu.getByRole("cell").nth(5)).toHaveText("—");
     await expect(first).toHaveAttribute("aria-pressed","true");
     await scale.selectOption("usd");
     await expect(first).toHaveAttribute("aria-pressed","true");
@@ -698,18 +714,21 @@ for (const zh of [false, true]) {
     await page.setViewportSize({width:1440,height:900});
     if (zh) await page.addInitScript(() => localStorage.setItem("language", "zh-CN"));
     const rows = ["Unspecified ICs", "Unallocated (XX)"].map((label, i) => ({
-      source:"trade_eurostat_comext", flow:"import", month:"2026-10", label, usd:i ? 10 : 90
+      source:"trade_eurostat_comext", flow:"import", month:"2026-10", native_code:i?"854232XX":"85423290", label, usd:i ? 10 : 90
     }));
     await page.route("**/api/industry/mix", r => r.fulfill({json:{rows}}));
     await page.goto("/industry");
     await page.getByLabel(zh?"流向":"Flow",{exact:true}).selectOption("import");
-    await expect(page.getByText(/854232XX/)).toBeVisible();
+    await expect(page.locator('p').filter({hasText:/854232XX/})).toBeVisible();
     await expect(page.getByText(zh?"未分配（XX）":"Unallocated (XX)",{exact:false}).first()).toContainText("10.0%");
-    await expect(page.getByText("90.0%",{exact:true})).toBeVisible();
+    await expect(page.locator("strong").filter({hasText:"90.0%"})).toBeVisible();
     await page.getByLabel(zh?"结构汇总频率":"Group mix by").selectOption("3");
     await page.getByLabel(zh?"结构图刻度":"Mix scale").selectOption("usd");
-    await expect(page.getByText("$10",{exact:true})).toBeVisible();
-    await expect(page.getByText("$90",{exact:true})).toBeVisible();
+    await expect(page.getByText("$10",{exact:true}).first()).toBeVisible();
+    await expect(page.getByText("$90",{exact:true}).first()).toBeVisible();
+    await expect(page.getByText(zh?/混合或未细分 100/:/Mixed or unspecified 100/)).toBeVisible();
+    await page.locator("summary").filter({hasText:zh?"原始海关编码":"Native customs codes"}).click();
+    await expect(page.getByRole("row").filter({hasText:"854232XX"})).toContainText("10.0%");
   });
 }
 

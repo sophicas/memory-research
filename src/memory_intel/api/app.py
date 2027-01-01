@@ -1285,7 +1285,8 @@ def create_app(
                     SELECT month, flow, {source}, {col}, {native}, sum(usd)
                     FROM read_parquet(?, union_by_name=true) {where} GROUP BY ALL ORDER BY month
                 """, [files]).fetchall()
-                result.extend(dict(month=m,flow=f,source=s,label=detail_label(s,f,code,CN8_LABELS.get(k,k),m),usd=v)
+                result.extend(dict(month=m, flow=f, source=s, native_code=code,
+                                   label=detail_label(s, f, code, CN8_LABELS.get(k, k), m), usd=v)
                               for m,f,s,k,code,v in rows if v is not None)
             proxies = []
             equipment = (sorted(map(str, (history.parent / version).glob("panel_proxy_????-??.parquet")))

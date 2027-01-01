@@ -1,3 +1,4 @@
+import { identifiedTechnology } from "../lib/memoryTechnology";
 import { useLocation } from "react-router-dom";
 import { useOverviewState } from "../useOverviewState";
 import { ProvisionalImports } from "../components/ProvisionalImports";
@@ -42,7 +43,7 @@ function OverviewVisit() {
   const effectiveHidden = detail.length && detail.every(item=>hiddenProducts.includes(item.cn8)) ? [] :
     hiddenProducts.filter(code=>detail.some(item=>item.cn8===code));
   const check = data?.cn8_checks?.[side];
-  const identified = detail.filter(row => ["DRAM","Flash","SRAM","UV EPROM","Non-flash EEPROM"].includes(row.label))
+  const identified = detail.filter(row => identifiedTechnology(row.label))
     .reduce((sum,row) => sum + row[side], 0);
   const denominator = detail.reduce((sum,row) => sum + row[side], 0);
   const [allReports, setAllReports] = useOverviewState<boolean>("OverviewPage.allReports", false);
