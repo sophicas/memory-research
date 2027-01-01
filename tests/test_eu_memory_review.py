@@ -36,3 +36,18 @@ def test_ecb_requires_exact_month_and_quote():
                 row.replace(b"2019-01", b"2019-02")]:
         with pytest.raises(ValueError):
             rates(header + bad, ["2019-01"])
+
+
+def test_pre_2017_memory_classification_is_separate():
+    def get(query):
+        products = query["product"]
+        assert "85423210" in products
+        assert not {"85423211", "85423219"}.intersection(products)
+        return json.dumps(dict(id=list(query), size=list(map(len, query.values())),
+                               dimension={k: {"category": {"index": v}} for k,v in query.items()},
+                               value={"0": 8, str(products.index("85423210")): 8})).encode()
+
+    row, = inspect_imports(get, "US", ["2016-12"], {"2016-12": 1.2}, ["CZ"])["rows"]
+    assert row["children_eur"] == {"85423210": 8} and row["status"] == "equal"
+    with pytest.raises(ValueError, match="one CN year"):
+        inspect_imports(get, "US", ["2016-12", "2017-01"], {}, ["CZ"])

@@ -34,7 +34,13 @@ def rates(raw, months):
 
 
 def inspect_imports(get, partner, months, fx, reporters=REPORTERS):
-    query = dict(product=["854232", *SUBCODES], freq=["M"], indicators=["VALUE_IN_EUROS"],
+    # CN 85423210 preceded the 2017 split. Keep the historical line distinct.
+    # https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32013R0936
+    if not months or len({m[:4] for m in months}) != 1:
+        raise ValueError("Check one CN year at a time")
+    codes = SUBCODES if months[0] >= "2017-01" else [
+        "85423210", *(code for code in SUBCODES if code not in {"85423211", "85423219"})]
+    query = dict(product=["854232", *codes], freq=["M"], indicators=["VALUE_IN_EUROS"],
                  flow=["1"], partner=[partner], reporter=reporters, time=months)
     raw = get(query)
     payload = json.loads(raw)
@@ -45,7 +51,7 @@ def inspect_imports(get, partner, months, fx, reporters=REPORTERS):
         for month in months:
             cells = values[reporter, month]
             parent = cells.get((partner, "854232"))
-            children = {code: cells[partner, code] for code in SUBCODES if (partner, code) in cells}
+            children = {code: cells[partner, code] for code in codes if (partner, code) in cells}
             total = sum(children.values()) if children else None
             if parent is None:
                 status = "parent_missing" if children else "no_values"
