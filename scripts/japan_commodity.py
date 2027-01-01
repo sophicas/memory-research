@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import unicodedata
 
 import httpx
 import pyarrow.parquet as pq
@@ -88,18 +89,21 @@ CSV = {
 
 def pdf_cells(text):
     cells = {}
-    for line in text.splitlines():
+    for line in unicodedata.normalize("NFKC", text).splitlines():
+        line = re.sub(r"8542\s*\.\s*32\s*[-−]\s*(?=\d{3})", "8542.32-", line)
         match = re.search(r"8542\.32-(\d{3})\s+NO\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\b", line)
         if not match:
             if "8542.32-" in line:
-                raise ValueError("Unexpected PDF quantity or value columns")
+                raise ValueError("Unexpected PDF columns " + re.sub(r"\d+", "#", line)[:180])
             continue
         code = "854232" + match[1]
         if code in cells:
             raise ValueError("Repeated PDF memory code")
         cells[code] = int(match[3]) * 1000, int(match[5]) * 1000
     if not cells:
-        raise ValueError("Missing PDF memory lines")
+        sample = next((line for line in text.splitlines() if "8542" in line), text[:140])
+        raise ValueError(f"Missing PDF memory lines ({len(text)} chars) " +
+                         repr(re.sub(r"\d+", "#", sample[:160])))
     return cells
 
 
@@ -121,7 +125,14 @@ def check_year(client, year, rows):
             file_id = CSV[year, flow]
             raw = commodity_file(client, file_id)
             sources.append(dict(file=file_id, flow=flow, sha256=hashlib.sha256(raw).hexdigest()))
-            world.update(parse_values(raw, year, flow, ["854232"], 12))
+            try:
+                world.update(parse_values(raw, year, flow, ["854232"], 12))
+            except ValueError as exc:
+                if str(exc) == "Unexpected commodity file schema":
+                    header = raw.splitlines()[0][:900].decode("ascii", "replace")
+                    if "Year" in header or "HS" in header:
+                        print(year, repr(header), flush=True)
+                raise
             continue
         cumulative = Counter()
         for i in range(1, 13):

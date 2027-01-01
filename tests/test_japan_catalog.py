@@ -93,6 +93,7 @@ def test_early_commodity_pdf_uses_values_only_and_keeps_zeros():
     assert len(set(PDF.values())) == 48 and len(set(CSV.values())) == 16
     row = " 8542.32-100 NO 17 0 200 99"
     assert pdf_cells(row) == {"854232100": (0, 99000)}
+    assert pdf_cells("８５４２．３２ − １００ NO 17 0 200 99") == pdf_cells(row)
     for bad in (row+"\n"+row, row.replace("NO", "KG"), "8542.32-100 NO 4 - 44 6", ""):
         with pytest.raises(ValueError):
             pdf_cells(bad)
