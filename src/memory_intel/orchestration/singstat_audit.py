@@ -48,7 +48,7 @@ def discrepancy(market, code, test, total, parts):
                 whole_thousands=all(v == int(v) for v in [total, *parts]))
 
 
-def component_checks(rows, discrepancies=None):
+def component_checks(rows, discrepancies=None, *, legacy=False):
     by_product = defaultdict(dict)
     by_market = defaultdict(dict)
     for row in rows:
@@ -81,9 +81,17 @@ def component_checks(rows, discrepancies=None):
         outcome = balance(total, components)
         if len(components) == 1 and outcome == "exact":
             outcome = "single_reported_component"
+        # Older manifests allowed a 1% tolerance even if a component was absent.
+        # Preserve their counts only when validating an archived manifest.
+        if not legacy and len(components) == 1 and outcome in {"mismatch", "within_tolerance"}:
+            outcome = "single_component_gap"
         exports[outcome] += 1
-        if outcome == "mismatch" and discrepancies is not None:
-            discrepancies.append(discrepancy(market, hs, "exports", total, components))
+        if outcome in {"mismatch", "single_component_gap"} and discrepancies is not None:
+            item = discrepancy(market, hs, "exports", total, components)
+            if outcome == "single_component_gap":
+                item.update(missing="RE-EXPORTS" if "DOMESTIC EXPORTS" in group else "DOMESTIC EXPORTS",
+                            signed_delta_sgd=str((total - components[0]) * 1000))
+            discrepancies.append(item)
     return {"hs8": dict(products), "exports": dict(exports)}
 
 

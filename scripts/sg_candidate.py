@@ -57,7 +57,7 @@ def split(rows, month, fx):
                       valuation="CIF" if flow == "import" else "FOB", native_currency="SGD",
                       native_value=float(amount), usd=float(amount * rate), usd_per_sgd=float(rate))
         (reexports if flag == "re_export_only" else panel).append(record)
-    world = summary["mapped_hs6_checks"]
+    world = summary["inclusive_hs6_checks"]
     reasons = []
     if any(world.get(flow) != "within_one_percent" for flow in FLOWS):
         reasons.append("world")
@@ -93,7 +93,7 @@ def write_candidate(output, slices, info):
             totals[kind] += len(records)
     if not periods:
         raise ValueError("No observations")
-    manifest = dict(status="research_only", source="Enterprise Singapore via SingStat T010001",
+    manifest = dict(status="research_only", audit_version=2, source="Enterprise Singapore via SingStat T010001",
                     url="https://tablebuilder.singstat.gov.sg/table/TR/T010001",
                     licence="https://data.gov.sg/open-data-licence", retrieved=datetime.now(UTC).isoformat(),
                     metadata=info, periods=periods, totals=totals, review_months=reasons)

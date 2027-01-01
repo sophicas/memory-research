@@ -46,3 +46,9 @@ jobs:
           unzip -p sg.zip sg.tgz.gpg | gpg --batch --pinentry-mode loopback --passphrase-fd 3 --decrypt 3<<< "$KEY" > sg.tgz
           tar -xzf sg.tgz
       - run: python -m scripts.reconcile_sg "$RUNNER_TEMP/sg-private" "${{ matrix.start }}" "${{ matrix.end }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sg-investigations-${{ matrix.start }}
+          path: sg-investigations.json
+          retention-days: 14
+          if-no-files-found: error

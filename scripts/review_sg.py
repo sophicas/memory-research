@@ -61,6 +61,7 @@ def summarize(rows):
     residuals = set()
     unique = set()
     totals = defaultdict(dict)
+    extra = defaultdict(list)
     for r in rows:
         partner = r["partner_name_native"]
         code = r["product_code_native"]
@@ -80,6 +81,8 @@ def summarize(rows):
             geo = None
             unmatched.add(partner)
         category = "world" if partner.upper() == "WORLD" else "bilateral" if geo else "other"
+        if len(code) == 6 and category == "other" and partner.upper() not in SINGSTAT_REGIONS:
+            extra[flow].append(r["value"])
         if len(code) == 6 and category != "other":
             key = "WORLD" if category == "world" else geo
             if key in totals[flow]:
@@ -87,15 +90,18 @@ def summarize(rows):
             totals[flow][key] = r["value"]
         state = "missing" if r["value"] is None else "reported"
         kinds[f"{flow}/HS{len(code)}/{category}/{state}"] += 1
-    checks = {}
+    def compare(world, values):
+        if world is None or not values or None in values:
+            return "incomplete"
+        return "within_one_percent" if abs(sum(values) - world) * 100 <= world else "review"
+
+    checks, inclusive = {}, {}
     for flow, parts in totals.items():
         world = parts.pop("WORLD", None)
-        if world is None or not parts or any(v is None for v in parts.values()):
-            checks[flow] = "incomplete"
-        else:
-            checks[flow] = "within_one_percent" if abs(sum(parts.values()) - world) <= world * .01 else "review"
+        checks[flow] = compare(world, list(parts.values()))
+        inclusive[flow] = compare(world, [*parts.values(), *extra[flow]])
     return dict(counts=dict(kinds), unmatched=sorted(unmatched), regions=sorted(regions),
-                residuals=sorted(residuals), mapped_hs6_checks=checks)
+                residuals=sorted(residuals), mapped_hs6_checks=checks, inclusive_hs6_checks=inclusive)
 
 
 def window(start, end, product):
@@ -146,7 +152,7 @@ def main(start, product, end=""):
                 report = dict(month=month, hs6=hs, sha256=digests, metadata=info,
                               components=components, discrepancies=discrepancies, **summarize(rows))
                 failed |= needs_review(components)
-                checks = report["mapped_hs6_checks"]
+                checks = report["inclusive_hs6_checks"]
                 failed |= bool(report["unmatched"]) or any(checks.get(flow) != "within_one_percent" for flow in (
                     "MERCHANDISE IMPORTS", "DOMESTIC EXPORTS", "RE-EXPORTS", "MERCHANDISE EXPORTS"))
                 path.write_text(json.dumps(report, indent=2), encoding="utf8")

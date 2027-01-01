@@ -92,3 +92,45 @@ def test_replay_keeps_missing_components_distinct_from_rounding():
     assert counts["world_incomplete"] == counts["world_outside"] == 1
     rows.append(dict(rows[0], role="residual", kind="RE-EXPORTS", market="OC ASIA", native_sgd=1000))
     assert inspect_month(rows)["world_pass"] == 3
+
+
+def test_archived_single_component_within_tolerance_is_now_queued(tmp_path):
+    from scripts.reconcile_sg import replay
+    from memory_intel.orchestration.singstat_audit import component_checks
+
+    rows = [r for r in sample() if r["trade_type_native"] != "DOMESTIC EXPORTS"]
+    for r in rows:
+        if r["trade_type_native"] == "RE-EXPORTS":
+            r["value"] = 100
+        if r["trade_type_native"] == "MERCHANDISE EXPORTS":
+            r["value"] = 101
+    root = tmp_path / "archive"
+    report = write_candidate(root, [("2008-01", rows, ["digest"], .75)], {"classification": "AHTN2022"})
+    period = report["periods"][0]
+    assert period["checks"]["exports"] == {"single_component_gap": 2}
+    assert "components" in period["review"]
+    assert period["discrepancies"][0]["signed_delta_sgd"] == "1000"
+    report.pop("audit_version")
+    period["checks"] = component_checks(rows, legacy=True)
+    assert period["checks"]["exports"] == {"within_tolerance": 2}
+    (root / "manifest.json").write_text(json.dumps(report), encoding="utf8")
+    queue = []
+    assert replay(root, "2008-01", "2008-01", queue)["review_months"] == 1
+    assert len(queue) == 2 and queue[0]["missing"] == "DOMESTIC EXPORTS"
+    assert not queue[0]["exceeds_one_percent"] and "signed_delta_sgd" not in queue[0]
+
+
+def test_inclusive_world_counts_residuals_once_excludes_regions_and_hs8():
+    rows = sample() + [dict(r, partner_name_native="OC ASIA") for r in sample()[:8]]
+    for r in rows:
+        if r["partner_name_native"] == "WORLD":
+            r["value"] *= 2
+    _, report = split(rows, "2008-01", .75)
+    assert "review" in report["mapped_hs6_checks"].values()
+    assert set(report["inclusive_hs6_checks"].values()) == {"within_one_percent"}
+    assert "world" not in report["review"]
+    rows[-2]["value"] = None
+    _, report = split(rows, "2008-01", .75)
+    assert "world" not in report["review"]  # HS8 never enters the HS6 sum
+    rows[-6]["value"] = None
+    assert "world" in split(rows, "2008-01", .75)[1]["review"]

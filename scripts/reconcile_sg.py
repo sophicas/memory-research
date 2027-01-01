@@ -8,6 +8,7 @@ import sys
 import pyarrow.parquet as pq
 
 from scripts.sg_candidate import FLOWS, split, window
+from memory_intel.orchestration.singstat_audit import component_checks
 
 
 def inspect_month(rows):
@@ -61,9 +62,12 @@ def inspect_month(rows):
     return counts
 
 
-def replay(root, start, end):
+def replay(root, start, end, queue=None):
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf8"))
     periods = manifest["periods"]
+    version = manifest.get("audit_version", 1)
+    if version not in (1, 2):
+        raise ValueError("Unknown audit version")
     if (manifest["status"] != "research_only" or manifest["metadata"]["classification"] != "AHTN2022"
             or [p["month"] for p in periods] != window(start, end, "854232")):
         raise ValueError("Candidate window or provenance mismatch")
@@ -79,14 +83,26 @@ def replay(root, start, end):
                      value=None if r["native_sgd"] is None else r["native_sgd"] / 1000)
                 for r in evidence]
         rebuilt, review = split(rows, month, period["usd_per_sgd"])
-        if rebuilt != stored or review["checks"] != period["checks"]:
+        archived = component_checks(rows, legacy=True) if version == 1 else review["checks"]
+        if rebuilt != stored or archived != period["checks"]:
             raise ValueError(f"Replay mismatch in {month}")
         totals.update({kind: len(records) for kind, records in stored.items()})
         counts.update(inspect_month(evidence))
+        if review["review"]:
+            counts["review_months"] += 1
+        if queue is not None:
+            for gap in review["discrepancies"]:
+                if "missing" in gap:
+                    queue.append(dict(month=month, market=gap["market"], missing=gap["missing"],
+                                      exceeds_one_percent=gap["exceeds_one_percent"],
+                                      source_hashes=period["response_sha256"]))
     if totals != manifest["totals"]:
         raise ValueError("Candidate totals mismatch")
     return dict(months=len(periods), **counts)
 
 
 if __name__ == "__main__":
-    print("SG reconciliation", json.dumps(replay(Path(sys.argv[1]), *sys.argv[2:]), sort_keys=True))
+    queue = []
+    report = replay(Path(sys.argv[1]), *sys.argv[2:], queue=queue)
+    Path("sg-investigations.json").write_text(json.dumps(queue, indent=2), encoding="utf8")
+    print("SG reconciliation", json.dumps(report, sort_keys=True))
