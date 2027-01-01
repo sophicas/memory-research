@@ -17,7 +17,7 @@ export type Fact = {
   source_date?:string; url?:string; derived?:boolean; opening?:Fact;
 };
 
-const labels: Record<string,string> = {
+export const labels: Record<string,string> = {
   Revenue:"营收", "Gross profit":"毛利", "Gross margin":"毛利率",
   "Operating income":"营业利润", "Operating margin":"营业利润率", "Net income":"净利润",
   Capex:"资本开支", "Capex / revenue":"资本开支占营收比", Inventory:"存货",
@@ -37,12 +37,12 @@ const bases:Record<string,[string,string]> = {
   ytd:["Year to date","年初至今"], instant:["Balance sheet date","资产负债表日"],
   overview_accrual:["Capex overview","资本开支概览"], cash_flow_investing:["Investing cash flows","投资现金流"],
 };
-const basisOf=(f:Fact)=>f.metric==="Revenue (YTD)" ? "ytd" : f.basis==="quarterly" ? "quarter" : f.basis;
+export const basisOf=(f:Fact)=>f.metric==="Revenue (YTD)" ? "ytd" : f.basis==="quarterly" ? "quarter" : f.basis;
 const names=(facts:Fact[])=>[...new Set(facts.map(f=>f.company))].sort();
 const control="max-w-full border border-slate-300 px-2 py-1.5 text-xs";
 const distinct=(rows:Fact[])=>new Set(rows.map(r=>JSON.stringify([r.start,r.unit,r.value]))).size>1;
 
-function groupFacts(facts:Fact[], all:Fact[]) {
+export function groupFacts(facts:Fact[], all:Fact[]) {
   const groups=new Map<string,Fact[]>();
   for(const f of facts) {
     const key=JSON.stringify([f.company,f.source,f.scope,f.period]);
@@ -71,13 +71,13 @@ function groupFacts(facts:Fact[], all:Fact[]) {
     a[0].source.localeCompare(b[0].source) || b[0].period.localeCompare(a[0].period));
 }
 
-export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
+export function FinancialMatrix({facts,empty,focus}:{facts:Fact[];empty:string;focus?:Fact}) {
   const {chinese}=useI18n();
   const t=(en:string,zh:string)=>chinese?zh:en;
-  const [basis,setBasis]=useState("annual");
-  const [issuer,setIssuer]=useState("");
-  const [year,setYear]=useState("latest");
-  const [expanded,setExpanded]=useState("");
+  const [basis,setBasis]=useState(focus?basisOf(focus):"annual");
+  const [issuer,setIssuer]=useState(focus?.company??"");
+  const [year,setYear]=useState(focus?.period.slice(0,4)??"latest");
+  const [expanded,setExpanded]=useState(focus?JSON.stringify([focus.company,focus.source,focus.scope,focus.period]):"");
   const scoped=useMemo(()=>facts.filter(f=>basisOf(f)===basis && (!issuer||issuer===f.company)),[facts,basis,issuer]);
   const groups=useMemo(()=>groupFacts(scoped,facts),[scoped,facts]);
   const years=[...new Set(scoped.map(f=>f.period.slice(0,4)))].sort().reverse();

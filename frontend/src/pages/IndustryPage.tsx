@@ -1,3 +1,5 @@
+import { useSearchParams } from "react-router-dom";
+import { lazy, Suspense } from "react";
 import { FinancialMatrix, type Fact } from "../components/FinancialMatrix";
 import { MixEvidence, type Mix } from "../components/MixEvidence";
 import { ProvisionalImports } from "../components/ProvisionalImports";
@@ -100,7 +102,12 @@ function Spark({ points }: { points: Series["points"] }) {
   );
 }
 
+const CompanyPreview = lazy(() => import("../components/CompanyPreview"));
+
 export function IndustryPage() {
+  const [params] = useSearchParams();
+  const preview = params.get("companies");
+  const companiesOnly = preview === "peers" || preview === "profile";
   const { chinese } = useI18n();
   const tr = (a: string, b: string) => (chinese ? b : a);
   const fmt = (v: number) =>
@@ -133,7 +140,7 @@ export function IndustryPage() {
     };
     Promise.allSettled([
       load("/api/context").then(setContext),
-      load("/api/industry/mix").then((data) => {
+      companiesOnly ? Promise.resolve() : load("/api/industry/mix").then((data) => {
         setMix(data.rows);
         setProvisional(data.provisional_jp_imports || []);
         setVintages({ cn8: data.cn8_vintage, national: data.national_vintage });
@@ -146,7 +153,7 @@ export function IndustryPage() {
       }
     });
     return () => controller.abort();
-  }, []);
+  }, [companiesOnly]);
   const empty = loading
     ? tr("Loading…", "加载中…")
     : tr(
@@ -243,6 +250,13 @@ export function IndustryPage() {
       title: r.cluster + " · " + r.value + " " + r.metric,
     })),
   ].sort((a, b) => b.date.localeCompare(a.date));
+  if (companiesOnly) {
+    return <Suspense fallback={<p>{tr("Loading companies…","正在加载企业数据…")}</p>}>
+      {context?.financials?.length
+        ? <CompanyPreview facts={context.financials} mode={preview}/>
+        : <p role="status">{error ? tr("Company data could not be loaded.","无法加载企业数据。") : empty}</p>}
+    </Suspense>;
+  }
   return (
     <div className="space-y-5 text-sm text-[#344e65]">
       <header className="border-b border-[#ccd6df] pb-4">
