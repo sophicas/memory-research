@@ -19,5 +19,7 @@ if __name__ == "__main__":
     report = compare(args.previous, args.current, output)
     print(json.dumps(report, indent=2))
     print("Private audit", output)
+    if report["disclosures"]["history_losses"]:
+        raise SystemExit("Taiwan disclosure history missing. Inspect the revision report.")
     if report["lost_trade_records"]:
         raise SystemExit("Historical records missing. Inspect the revision report.")

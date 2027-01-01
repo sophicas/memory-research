@@ -366,7 +366,21 @@ To compare two extracted dashboard data roots offline, run
 `python scripts/compare_releases.py <previous-data-root> <current-data-root>`.
 Each root needs the active national and context pointers and their associated
 files. A new private folder under `data/audit/revisions/` holds the summary,
-HS6 and native-code Parquet changes, and financial changes in JSON Lines.
+HS6 and native-code Parquet changes, and separate financial and disclosure
+changes in JSON Lines. Financial records with a changed scope have no
+numerical delta. Refilings and changed supporting evidence with unchanged
+amounts are flagged separately.
+
+The disclosure comparison reads each available disclosures/active.json.
+It matches issuer ID, basis, dates and metric, then checks currency, source,
+scope and units before computing a delta. The summary distinguishes retained
+Taiwan records from a new TPEx response and reports the latest Phison month.
+The offline command and staged candidate check reject lost Taiwan records,
+changed reporting bases, regressed source dates and corrections without the
+prior value in the revision chain. The weekly historical comparison reports
+such losses for review because the pinned archives predate retention.
+Absent manifests on both sides provide no coverage evidence. Malformed
+manifests or ambiguous records fail validation.
 
 National matches require the same month, reporter, partner, flow and product.
 A new historical observation is an addition. A missing observation is a

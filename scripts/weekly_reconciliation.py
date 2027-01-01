@@ -90,6 +90,7 @@ def run(root, baseline, previous=None):
             SELECT origin,destination,hs6,month,gap_usd FROM read_parquet(?)
             WHERE comparison='same_revision' ORDER BY gap_usd DESC,month,origin,destination LIMIT 10
         """, [str(output / "review_signals.parquet")]).fetchall()
+    disclosures_audit = revisions["disclosures"]
     lines = [
         "## Weekly trade reconciliation",
         f"Archives {history.name} and {national.name} cover {summary['first']} through {summary['last']}.",
@@ -102,6 +103,12 @@ def run(root, baseline, previous=None):
         f"National records added {revisions['panel'].get('added', 0):,}. "
         f"Financial records absent from the candidate {revisions['financials'].get('removed', 0):,}.",
         "Retain the prior financial snapshot until missing observations are reviewed.",
+        f"Disclosure rows removed {disclosures_audit['counts'].get('removed', 0):,}, "
+        f"revised {disclosures_audit['counts'].get('revised', 0):,}, "
+        f"retained from earlier snapshots {disclosures_audit['retained']:,}.",
+        f"Taiwan history losses requiring review {disclosures_audit['history_losses']:,}.",
+        f"Phison monthly revenue in the candidate is {disclosures_audit['phison_status']} "
+        f"({disclosures_audit['phison_latest'] or 'no period'}).",
         "The US comparison uses archived World controls. The separate Japan step checks current e-Stat totals.",
         "EU World totals are unverified. The VM-only CN8 panel is outside this audit.",
         "", "### Weekly review signals", *[f"- {k} {v:,}" for k, v in sorted(changes.items())],

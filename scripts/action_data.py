@@ -255,6 +255,7 @@ def main():
             from memory_intel.orchestration.revisions import check_release
             summary = check_release(args.baseline, root, root / "audit/revisions" / vintage,
                                     candidate_vintage=vintage)
+            print("Disclosure changes", summary["disclosures"], flush=True)
             for kind in ("panel", "detail", "financials"):
                 print("Release changes", kind, summary[kind], flush=True)
         (folder.parent / "active.txt").write_text(vintage)
