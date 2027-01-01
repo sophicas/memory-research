@@ -522,6 +522,28 @@ annual and quarterly review thresholds as the issuer watch. Missing values
 have unknown age. These are coverage indicators, not publication deadlines.
 Legacy comparison snapshots require a new successful watch before staging.
 
+### Equipment spending and filing checks
+
+[Lam Research's 2026 Form 10-K](https://www.sec.gov/Archives/edgar/data/707549/000070754926000037/lrcx-20260628.htm)
+combines capital expenditure and intangible assets. Keep this broader measure
+and the cash left after it in separate series. They do not fill equipment-only
+CapEx, FCF or intensity gaps. Applied Materials uses ordinary CapEx. Match
+each fiscal quarter to the cash flow statement and subtract consecutive
+cumulative amounts only under the existing date and concept checks.
+
+Run `python scripts/reconcile_financials.py CONTEXT.json CONTROLS.csv`
+against a local candidate. The CSV header is
+`company,source,basis,metric,start,period,unit,scope,expected,precision,reference`.
+Use exact ISO dates, source labels, nominal amounts and the original HTTPS
+filing link. Set precision to the reporting increment in nominal units
+(1000000 for amounts rounded to millions, 0 for exact values). Differences
+up to half that increment are within rounding tolerance. For differences
+between rounded totals, allow for both rounding errors. The script exits
+nonzero for missing, ambiguous, unverified or mismatching controls. A match
+only establishes numerical agreement within that scope. Review accounting
+tags, amendments, cash definitions and the source documents independently.
+Keep local control files and results outside Git.
+
 ### Korean consolidated accounts
 
 The opt-in context refresh requests Samsung Electronics and SK hynix from

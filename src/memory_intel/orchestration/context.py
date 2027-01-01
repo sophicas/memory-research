@@ -176,6 +176,10 @@ def parse_twse(rows, meta):
     return result
 
 
+LAM_PURCHASES = "Capex including intangibles"
+LAM_RESIDUAL = "Cash flow after Capex including intangibles"
+
+
 def _cash_quarters(entries, reported, label):
     """Yield standalone cash flows only from unambiguous consecutive YTD periods."""
     spans = {"Q1": (84, 98), "Q2": (175, 189), "Q3": (266, 280), "FY": (364, 371)}
@@ -222,7 +226,7 @@ def _cash_quarters(entries, reported, label):
         if not 84 <= (date.fromisoformat(current["end"]) - first).days + 1 <= 98:
             continue
         value = current["val"] - prior["val"]
-        if label == "Capex" and min(value, prior["val"]) < 0:
+        if label in {"Capex", LAM_PURCHASES} and min(value, prior["val"]) < 0:
             continue
         inputs = [dict(start=start, period=r["end"], filing=r["accn"], form=r["form"],
                        source_date=r["filed"], value=r["val"]) for r in (current, prior)]
@@ -247,6 +251,9 @@ def parse_sec(company, payload, meta):
         "NetCashProvidedByUsedInOperatingActivities": "Operating cash flow",
         "PaymentsToAcquirePropertyPlantAndEquipment": "Capex",
     }
+    if company == "Lam Research":
+        # Combined line in Lam's consolidated cash flow statement. Never add to PP&E.
+        flows["PaymentsToAcquireProductiveAssets"] = LAM_PURCHASES
     balances = {
         "InventoryNet": "Inventory", "CashAndCashEquivalentsAtCarryingValue": "Cash",
         "LongTermDebtNoncurrent": "Noncurrent long-term debt",
@@ -266,7 +273,7 @@ def parse_sec(company, payload, meta):
         entries = [dict(row, concept=tag) for tag in tags
                    for row in facts.get(tag, {}).get("units", {}).get(currency, [])]
         entries.sort(key=lambda r: (r.get("filed") or "", r.get("accn") or ""))
-        cash = label in {"Operating cash flow", "Capex"} and annual_form == "10-K"
+        cash = label in {"Operating cash flow", "Capex", LAM_PURCHASES} and annual_form == "10-K"
         annual_ends = set()
         for form, basis, low, high in [(annual_form, "annual", 350, 380),
                                        ("10-Q", "quarterly", 80, 100)]:
@@ -311,7 +318,8 @@ def parse_sec(company, payload, meta):
         periods.setdefault((row["basis"], row["start"], row["period"], row["filing"]), {})[row["metric"]] = row
     for metrics in periods.values():
         for left, right, label in [("Gross profit", "Revenue", "Gross margin"),
-                                   ("Operating cash flow", "Capex", "FCF")]:
+                                   ("Operating cash flow", "Capex", "FCF"),
+                                   ("Operating cash flow", LAM_PURCHASES, LAM_RESIDUAL)]:
             if left not in metrics or right not in metrics:
                 continue
             def chain(metric):
@@ -319,7 +327,7 @@ def parse_sec(company, payload, meta):
             if chain(left) != chain(right):
                 continue
             a, b = metrics[left]["value"], metrics[right]["value"]
-            if label == "Gross margin" and b <= 0:
+            if (label == "Gross margin" and b <= 0) or (label != "Gross margin" and b < 0):
                 continue
             evidence = {k: v for k, v in metrics[left].items() if k not in {"prior_filings", "concept", "cumulative_inputs"}}
             if chain(left):

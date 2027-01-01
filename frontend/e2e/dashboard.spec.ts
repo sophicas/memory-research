@@ -924,6 +924,8 @@ for(const zh of [false,true]){
         filing:"q2",concept:"PaymentsToAcquireProductiveAssets",cumulative_inputs:[
           {start:"2025-01-01",period:"2025-06-30",form:"10-Q",filing:"q2",source_date:"2025-08-08",value:30},
           {start:"2025-01-01",period:"2025-03-31",form:"10-Q",filing:"q1",source_date:"2025-05-05",value:18}]},
+      {...base,company:"Lam Research",metric:"Capex including intangibles",value:15,
+        concept:"PaymentsToAcquireProductiveAssets"},
       {...base,basis:"instant",metric:"Total equity",value:81}];
     await page.route("**/api/context",r=>r.fulfill({json:{financials}}));
     await page.route("**/api/industry/mix",r=>r.fulfill({json:{rows:[]}}));
@@ -933,6 +935,9 @@ for(const zh of [false,true]){
     await expect(table).not.toContainText("60 %");
     await expect(table).toContainText(zh?"待核查":"Review");
     await expect(table).not.toContainText("12 USD");
+    await table.getByRole("button",{name:/Lam Research/}).click();
+    await expect(table).toContainText(zh?"泛林将资本开支":"Lam combines capital expenditures");
+    await expect(table).not.toContainText(zh?"亚马逊":"Amazon");
     await table.getByRole("button",{name:/Issuer A/}).click();
     await expect(table).toContainText("0 USD");
     await expect(table).toContainText("2024-07-01 – 2025-06-30");

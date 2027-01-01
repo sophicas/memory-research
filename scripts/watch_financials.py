@@ -12,7 +12,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from memory_intel.ingestion.registry import build_default_registry
-from memory_intel.orchestration.context import SEC_ISSUERS, parse_sec
+from memory_intel.orchestration.context import LAM_PURCHASES, LAM_RESIDUAL, SEC_ISSUERS, parse_sec
 
 
 def snapshot(company, payload):
@@ -38,7 +38,7 @@ def outside_window(key, facts):
 
 def check(client, cik, company, old, agent):
     headers = {"User-Agent": agent}
-    if old.get("facts") and old.get("concept_version") == 2:
+    if old.get("facts") and old.get("concept_version") == 3:
         for name, header in (("etag", "If-None-Match"), ("modified", "If-Modified-Since")):
             if old.get(name):
                 headers[header] = old[name]
@@ -72,7 +72,7 @@ def check(client, cik, company, old, agent):
         if prior and not prior.keys() & facts.keys():
             raise ValueError("No comparable facts")
         status = "baseline" if not prior else "changed" if any(changes.values()) else "unchanged"
-        return {"facts": facts, "full_history": True, "cash_quarters": True, "concept_version": 2, "etag": response.headers.get("etag"),
+        return {"facts": facts, "full_history": True, "cash_quarters": True, "concept_version": 3, "etag": response.headers.get("etag"),
                 "modified": response.headers.get("last-modified")}, dict(status=status, **changes)
     raise RuntimeError("SEC unavailable")
 
@@ -84,6 +84,8 @@ def metric_coverage(facts, company):
     balances = {"Inventory", "Cash", "Noncurrent long-term debt"}
     expected = {"Revenue", "Gross profit", "Operating income", "Net income", "Capex",
                 "Operating cash flow", "FCF", "R&D"} | balances
+    if company == "Lam Research":
+        expected.update((LAM_PURCHASES, LAM_RESIDUAL))
     periods = defaultdict(lambda: defaultdict(set))
     for key in facts:
         basis, end, start, metric, unit = key.split("|")

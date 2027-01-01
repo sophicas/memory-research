@@ -16,6 +16,8 @@ const labels: Record<string,string> = {
   Revenue:"营收", "Gross profit":"毛利", "Gross margin":"毛利率",
   "Operating income":"营业利润", "Operating margin":"营业利润率", "Net income":"净利润",
   Capex:"资本开支", "Capex / revenue":"资本开支占营收比", Inventory:"存货",
+  "Capex including intangibles":"资本开支（含无形资产）",
+  "Cash flow after Capex including intangibles":"扣除含无形资产资本开支后的现金流",
   "Inventory growth":"期内存货增长率", "Inventory days":"存货周转天数", Cash:"现金", "Noncurrent long-term debt":"非流动长期债务",
   "Operating cash flow":"经营现金流", FCF:"自由现金流", "R&D":"研发支出",
   "Total assets":"总资产", "Total liabilities":"总负债", "Total equity":"权益总额",
@@ -143,7 +145,11 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
                 <td>{i>=rows.length?t("Opening inventory","期初存货"):label(r.metric)} {r.derived||r.calculated||["FCF","Gross margin"].includes(r.metric) ? t("(calculated)","（计算）") : ""}</td>
                 <td>{format(r,true)}</td><td>{r.start && r.start+" – "}{r.period}</td>
                 <td>{r.form} {r.filing||"—"}
-                  {!r.derived && r.concept==="PaymentsToAcquireProductiveAssets" && <div className="max-w-xs whitespace-normal">
+                  {r.metric.endsWith("including intangibles") && <div className="max-w-xs whitespace-normal">
+                    {t("Lam combines capital expenditures and intangible assets. The remaining cash flow subtracts this combined amount from operating cash flow. Compare separately from equipment purchases.",
+                       "泛林将资本开支与无形资产合并列示。剩余现金流为经营现金流减去该合计金额。请与单独的设备购置支出分开比较。")}
+                  </div>}
+                  {!r.derived && r.metric==="Capex" && r.concept==="PaymentsToAcquireProductiveAssets" && <div className="max-w-xs whitespace-normal">
                     {t("Gross cash purchases of property and equipment. Amazon’s own free cash flow deducts purchases net of sale proceeds and incentives.",
                        "购置物业及设备的现金支出总额。亚马逊披露的自由现金流按扣除出售所得与激励款后的购置净额计算。")}
                   </div>}
