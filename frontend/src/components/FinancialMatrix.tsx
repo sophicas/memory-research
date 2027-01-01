@@ -143,6 +143,10 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
                 <td>{i>=rows.length?t("Opening inventory","期初存货"):label(r.metric)} {r.derived||r.calculated||["FCF","Gross margin"].includes(r.metric) ? t("(calculated)","（计算）") : ""}</td>
                 <td>{format(r,true)}</td><td>{r.start && r.start+" – "}{r.period}</td>
                 <td>{r.form} {r.filing||"—"}
+                  {!r.derived && r.concept==="PaymentsToAcquireProductiveAssets" && <div className="max-w-xs whitespace-normal">
+                    {t("Gross cash purchases of property and equipment. Amazon’s own free cash flow deducts purchases net of sale proceeds and incentives.",
+                       "购置物业及设备的现金支出总额。亚马逊披露的自由现金流按扣除出售所得与激励款后的购置净额计算。")}
+                  </div>}
                   {!r.derived && r.context?.startsWith("Prior") && <div className="text-slate-600">
                     {t("Comparative figure","比较期数据")} · {r.context}
                   </div>}

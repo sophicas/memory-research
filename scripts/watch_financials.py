@@ -38,7 +38,7 @@ def outside_window(key, facts):
 
 def check(client, cik, company, old, agent):
     headers = {"User-Agent": agent}
-    if old.get("facts") and old.get("cash_quarters"):
+    if old.get("facts") and old.get("concept_version") == 2:
         for name, header in (("etag", "If-None-Match"), ("modified", "If-Modified-Since")):
             if old.get(name):
                 headers[header] = old[name]
@@ -72,9 +72,48 @@ def check(client, cik, company, old, agent):
         if prior and not prior.keys() & facts.keys():
             raise ValueError("No comparable facts")
         status = "baseline" if not prior else "changed" if any(changes.values()) else "unchanged"
-        return {"facts": facts, "full_history": True, "cash_quarters": True, "etag": response.headers.get("etag"),
+        return {"facts": facts, "full_history": True, "cash_quarters": True, "concept_version": 2, "etag": response.headers.get("etag"),
                 "modified": response.headers.get("last-modified")}, dict(status=status, **changes)
     raise RuntimeError("SEC unavailable")
+
+
+def metric_coverage(facts, company):
+    """Match flow intervals exactly. Balance-sheet observations only need an end date."""
+    from collections import defaultdict
+
+    balances = {"Inventory", "Cash", "Noncurrent long-term debt"}
+    expected = {"Revenue", "Gross profit", "Operating income", "Net income", "Capex",
+                "Operating cash flow", "FCF", "R&D"} | balances
+    periods = defaultdict(lambda: defaultdict(set))
+    for key in facts:
+        basis, end, start, metric, unit = key.split("|")
+        periods[basis][metric].add((start, end))
+    coverage = {}
+    today = datetime.now(UTC).date()
+    for basis in (["annual"] if company == "ASML" else ["annual", "quarterly"]):
+        threshold = 465 if basis == "annual" else 165
+        metrics = periods[basis]
+        revenue = metrics["Revenue"]
+        latest = max((end for _, end in revenue), default=None)
+        detail = {}
+        for metric in sorted(expected | metrics.keys()):
+            observed = metrics[metric]
+            last = max((end for _, end in observed), default=None)
+            if metric in balances:
+                expected_dates = {("", end) for _, end in revenue}
+            else:
+                expected_dates = revenue
+            missing = sorted(expected_dates - observed)
+            status = ("missing" if not last else "no_revenue_reference" if not latest
+                      else "behind" if last < latest else "interval_mismatch"
+                      if any(end == latest for _, end in missing) else "matched")
+            age = (today - date.fromisoformat(last)).days if last else None
+            detail[metric] = dict(latest=last, status=status, observed=len(observed),
+                                  age_days=age, stale=age > threshold if age is not None else None,
+                                  comparable=len(expected_dates) - len(missing),
+                                  gaps=[dict(start=start or None, end=end) for start, end in missing])
+        coverage[basis] = dict(revenue_end=latest, stale_after_days=threshold, metrics=detail)
+    return coverage
 
 
 def watch(client, registry, previous):
@@ -96,6 +135,7 @@ def watch(client, registry, previous):
             # Fiscal period end plus one reporting interval and a filing grace period.
             threshold = 465 if company == "ASML" else 165
             report[company] = dict(result, count=len(facts), latest=latest, age_days=age,
+                                   coverage=metric_coverage(facts, company),
                                    stale=age > threshold, stale_after_days=threshold)
             if result.get("missing"):
                 report[company]["error"] = "previously observed facts missing"

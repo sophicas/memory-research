@@ -197,7 +197,7 @@ def _cash_quarters(entries, reported, label):
     def stable(rows):
         # Comparative figures can appear in later filings. A changed cumulative
         # amount makes cross-filing subtraction unsafe without a bridge.
-        if not rows or len({(r["end"], r["val"]) for r in rows}) != 1:
+        if not rows or len({(r["end"], r["val"], r["concept"]) for r in rows}) != 1:
             return None
         if any(not r.get("accn") or not r.get("filed") or not r.get("fy") or
                r["filed"] < r["end"] or not math.isfinite(r["val"]) for r in rows):
@@ -211,6 +211,8 @@ def _cash_quarters(entries, reported, label):
         current = stable(rows)
         prior = stable(buckets.get((start, previous[fp])))
         if not current or not prior or current["end"] in reported:
+            continue
+        if current["concept"] != prior["concept"]:
             continue
         if current["fy"] != prior["fy"] or current["filed"] <= prior["filed"]:
             continue
@@ -254,6 +256,13 @@ def parse_sec(company, payload, meta):
         if company == "Alphabet" and label == "Revenue":
             # Prefer total revenue on same-accession ties. Keep the selected concept for audits.
             tags.append("Revenues")
+        elif company == "Amazon" and label == "Capex":
+            # Amazon tags gross cash purchases of property and equipment with the
+            # broader productive-assets concept. Exclude net purchases and leases.
+            tags.insert(0, "PaymentsToAcquireProductiveAssets")
+        elif company == "ASML" and label == "Revenue":
+            # Legacy consolidated US GAAP net sales. Never sum product and service tags.
+            tags = ["SalesRevenueNet", "Revenues", field]
         entries = [dict(row, concept=tag) for tag in tags
                    for row in facts.get(tag, {}).get("units", {}).get(currency, [])]
         entries.sort(key=lambda r: (r.get("filed") or "", r.get("accn") or ""))
@@ -277,7 +286,8 @@ def parse_sec(company, payload, meta):
                     continue
                 filings = intervals.setdefault((start, end), {})
                 prior = filings.get(row["accn"])
-                if prior and prior["concept"] == row["concept"] and prior["val"] != row["val"]:
+                if prior and prior["val"] != row["val"] and (
+                        prior["concept"] == row["concept"] or company != "Alphabet" or label != "Revenue"):
                     raise ValueError("Conflicting values for one SEC filing and fiscal interval")
                 filings[row["accn"]] = row
             for start, end in sorted(intervals, key=lambda k: k[1], reverse=True):

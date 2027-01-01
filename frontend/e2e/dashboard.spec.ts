@@ -921,7 +921,7 @@ for(const zh of [false,true]){
       {...base,period:"2024-06-30",start:"2023-07-01",metric:"Inventory",value:12},
       {...base,basis:"ytd",value:99},{...base,basis:"quarterly",value:15},
       {...base,basis:"quarterly",start:"2025-04-01",metric:"Capex",value:12,calculated:true,
-        filing:"q2",cumulative_inputs:[
+        filing:"q2",concept:"PaymentsToAcquireProductiveAssets",cumulative_inputs:[
           {start:"2025-01-01",period:"2025-06-30",form:"10-Q",filing:"q2",source_date:"2025-08-08",value:30},
           {start:"2025-01-01",period:"2025-03-31",form:"10-Q",filing:"q1",source_date:"2025-05-05",value:18}]},
       {...base,basis:"instant",metric:"Total equity",value:81}];
@@ -952,6 +952,7 @@ for(const zh of [false,true]){
     await expect(table).toContainText("15 USD");
     await expect(table.getByText(zh?"计算值":"Calculated",{exact:true})).toBeVisible();
     await table.getByRole("button",{name:/Issuer A/}).click();
+    await expect(table).toContainText(zh?"扣除出售所得与激励款":"net of sale proceeds and incentives");
     await table.getByText(zh?"单季计算":"Quarter calculation",{exact:true}).click();
     await expect(table.getByText(/30 USD.*2025-06-30/)).toBeVisible();
     await expect(table.getByText(/− 18 USD.*2025-03-31/)).toBeVisible();

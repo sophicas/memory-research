@@ -498,6 +498,30 @@ for an unchanged comparison against the accepted snapshot. Update the pinned
 archive, digest and member path together when the accepted baseline changes.
 Only Antigravity deploys candidates.
 
+### Issuer-specific SEC comparisons
+
+Amazon’s [annual cash flow statement](https://www.sec.gov/Archives/edgar/data/1018724/000101872426000004/amzn-20251231.htm)
+shows gross property and equipment purchases separately from sale proceeds
+and incentives. Only Amazon can use PaymentsToAcquireProductiveAssets as a
+fallback for that line. The dashboard subtracts gross purchases in its FCF
+calculation. Amazon uses net purchases in its own reconciliation. Check the
+reported quarterly and annual amounts before accepting a new vintage.
+Do not apply the same mapping to other issuers without verifying their
+cash flow statements. Never subtract cumulative values across a tag change.
+
+ASML accepts legacy SalesRevenueNet and Revenues in EUR on Form 20-F.
+Check against total net sales in the [2017 filing](https://www.sec.gov/Archives/edgar/data/937966/000093796618000007/a2017integratedreportbased.htm).
+Both issuer rules reject conflicting duplicate values within an accession.
+Prior accessions remain available for review.
+
+The watch report includes coverage by issuer, frequency and metric. Inspect
+latest dates, age, matched counts and missing revenue intervals. A matched
+latest period may still have historical gaps. Flow dates must match both
+ends. Balance sheet dates match only the end. The age warnings use the same
+annual and quarterly review thresholds as the issuer watch. Missing values
+have unknown age. These are coverage indicators, not publication deadlines.
+Legacy comparison snapshots require a new successful watch before staging.
+
 ### Korean consolidated accounts
 
 The opt-in context refresh requests Samsung Electronics and SK hynix from

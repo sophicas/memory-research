@@ -188,3 +188,64 @@ def test_stage_counts_prior_value_change_separately():
                if r.get("prior_filings") else r for r in rows]
     _, changes = merge(dict(vintage="old", financials=rows), updated, "new")
     assert changes["evidence_changed"] == 1 and not changes["revised"]
+
+
+def test_amazon_productive_assets_are_issuer_specific_and_never_summed():
+    row = dict(form="10-K", start="2025-01-01", end="2025-12-31",
+               accn="first", filed="2026-02-01", val=90)
+    gross = "PaymentsToAcquireProductiveAssets"
+    cash = "NetCashProvidedByUsedInOperatingActivities"
+    fields = {gross: {"units": {"USD": [row]}}, cash: {"units": {"USD": [dict(row, val=120)]}}}
+    payload = {"facts": {"us-gaap": fields}}
+    assert [r["metric"] for r in monitor.parse_sec("Micron", payload, {})] == ["Operating cash flow"]
+    facts = monitor.parse_sec("Amazon", payload, {})
+    capex, = [r for r in facts if r["metric"] == "Capex"]
+    assert capex["value"] == 90 and capex["concept"] == gross
+    assert next(r["value"] for r in facts if r["metric"] == "FCF") == 30
+    direct = "PaymentsToAcquirePropertyPlantAndEquipment"
+    fields[direct] = {"units": {"USD": [row]}}
+    assert [r["concept"] for r in monitor.parse_sec("Amazon", payload, {}) if r["metric"] == "Capex"] == [direct]
+    fields[direct]["units"]["USD"] = [dict(row, val=91)]
+    with pytest.raises(ValueError, match="Conflicting"):
+        monitor.parse_sec("Amazon", payload, {})
+
+
+def test_cash_quarters_do_not_cross_concept_change():
+    first = dict(form="10-Q", start="2025-01-01", end="2025-03-31", fy=2025, fp="Q1",
+                 accn="first", filed="2025-04-01", val=10)
+    second = dict(first, fp="Q2", end="2025-06-30", accn="second", filed="2025-07-01", val=30)
+    entries = [second]
+    fields = {"PaymentsToAcquireProductiveAssets": {"units": {"USD": entries}},
+              "PaymentsToAcquirePropertyPlantAndEquipment": {"units": {"USD": [first]}}}
+    payload = {"facts":{"us-gaap":fields}}
+    assert len(monitor.parse_sec("Amazon", payload, {})) == 1
+    del fields["PaymentsToAcquirePropertyPlantAndEquipment"]
+    entries.append(first)
+    assert sorted(r["value"] for r in monitor.parse_sec("Amazon", payload, {})) == [10, 20]
+
+
+def test_asml_prior_net_sales_keep_eur_and_concept():
+    row = dict(form="20-F", start="2016-01-01", end="2016-12-31", accn="old", filed="2017-02-01", val=80)
+    fields = {"SalesRevenueNet":{"units":{"EUR":[row],"USD":[dict(row,val=999)]}},
+              "Revenues":{"units":{"EUR":[dict(row, accn="later", filed="2018-02-01",val=81)]}}}
+    result, = monitor.parse_sec("ASML", {"facts":{"us-gaap":fields}}, {})
+    assert (result["unit"], result["value"], result["concept"]) == ("EUR", 81, "Revenues")
+    assert result["prior_filings"][0]["concept"] == "SalesRevenueNet"
+
+
+def test_metric_gaps_require_comparable_fiscal_intervals():
+    facts = ["quarterly|2025-03-31|2025-01-01|Revenue|USD",
+             "quarterly|2025-06-30|2025-04-01|Revenue|USD",
+             "quarterly|2025-03-31|2025-01-01|Capex|USD",
+             "quarterly|2025-06-30|2025-04-02|Operating cash flow|USD",
+             "quarterly|2025-06-30||Inventory|USD",
+             "annual|2024-12-31|2024-01-01|Revenue|USD"]
+    coverage = monitor.metric_coverage(facts, "Amazon")
+    q = coverage["quarterly"]["metrics"]
+    assert q["Inventory"]["status"] == "matched" and q["Inventory"]["comparable"] == 1
+    assert q["Operating cash flow"]["status"] == "interval_mismatch"
+    assert q["Capex"]["status"] == "behind" and q["Capex"]["comparable"] == 1
+    assert q["Capex"]["gaps"] == [dict(start="2025-04-01", end="2025-06-30")]
+    assert coverage["annual"]["metrics"]["Capex"]["status"] == "missing"
+    assert q["FCF"]["stale"] is None
+    assert "quarterly" not in monitor.metric_coverage(facts, "ASML")
