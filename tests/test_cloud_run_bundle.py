@@ -271,3 +271,65 @@ def test_post_extension_scan_allows_package_and_rejects_private_paths(tmp_path):
             verify_public_paths(tmp_path)
         path.unlink()
     verify_public_paths(tmp_path)
+
+
+def test_bundle_financial_reference_is_pinned_and_covers_disclosures(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    import pytest
+    from scripts import prepare_cloud_run_bundle as bundle
+
+    source = tmp_path / "source"
+    _make_minimal_source(source)
+    data = source / "data"
+    disclosures = data / "disclosures"
+    disclosures.mkdir()
+    record = dict(company="Nanya Technology", company_id="TW:2408", period="2026-09-30",
+                  metric="Total assets", basis="instant", unit="TWD", currency="TWD",
+                  value=300, source="TWSE MOPS", vintage="v", retrieved="2026-11-01",
+                  url="https://openapi.twse.com.tw/", source_date="2026-11-01", usd=999)
+    (disclosures / "active.json").write_text(json.dumps(dict(
+        schema_version=1, data_label="REAL_PARTIAL", records=[record], coverage=[], vintage="v")))
+    target = tmp_path / "bundle"
+    with pytest.raises(ValueError, match="Missing USD conversions"):
+        prepare_bundle(source, target)
+    assert not target.exists()
+    ref = tmp_path / "rates.json"
+    ref.write_text(json.dumps({"TWD": {"2026-09-30": 0.03}}))
+    with pytest.raises(ValueError, match="Unapproved"):
+        prepare_bundle(source, target, financial_fx=ref)
+    monkeypatch.setattr(bundle, "FX_SHA256", hashlib.sha256(ref.read_bytes()).hexdigest())
+    prepare_bundle(source, target, financial_fx=ref)
+    assert (target / "data/financial_fx.json").read_bytes() == ref.read_bytes()
+    assert not (data / "financial_fx.json").exists()
+    record.pop("source_date")
+    (disclosures / "active.json").write_text(json.dumps(dict(
+        schema_version=1, data_label="REAL_PARTIAL", records=[record], coverage=[], vintage="v")))
+    with pytest.raises(ValueError, match="lost before USD verification"):
+        prepare_bundle(source, tmp_path / "bad", financial_fx=ref)
+    prepare_bundle(target, tmp_path / "next")
+    assert (tmp_path / "next/data/financial_fx.json").read_bytes() == ref.read_bytes()
+
+
+def test_bundle_financial_embedded_precedence_and_gaps(tmp_path):
+    import json
+    import pytest
+    source = tmp_path / "source"
+    _make_minimal_source(source)
+    folder = source / "data/context"
+    folder.mkdir()
+    (folder / "active.txt").write_text("v20270101_010203")
+    path = folder / "v20270101_010203.json"
+    row = dict(company="Example", metric="Cash", period="2026-12-31",
+               value=10, basis="instant", unit="EUR")
+    def write(day):
+        path.write_text(json.dumps(dict(financials=[row], financial_fx={"EUR": {day: 1.2}})))
+    write("2026-12-24")
+    with pytest.raises(ValueError, match="Missing USD conversions"):
+        prepare_bundle(source, tmp_path / "bundle")
+    write("2026-12-31")
+    (source / "financial_fx.json").write_text("unapproved")
+    target = prepare_bundle(source, tmp_path / "bundle")
+    assert not (target / "financial_fx.json").exists()
+    assert not (target / "data/financial_fx.json").exists()
+    assert (target / "data/context" / path.name).read_bytes() == path.read_bytes()

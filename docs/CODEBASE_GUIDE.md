@@ -133,6 +133,25 @@ Japan uses distinct [export](https://www.customs.go.jp/yusyutu/2026_01_01/data/j
 
 ### Cloud Run Bundle & Deploy
 
+The builder recomputes USD coverage across the active context and disclosure
+records. It stops before creating the output if any monetary fact lacks a
+finite USD comparison. New contexts with embedded rates need no extra file.
+For older snapshots, the builder preserves the approved data/financial_fx.json
+if present. To supply the file externally, use `--financial-fx` or set
+`MEMORY_FINANCIAL_FX` before staging. For production 00045, use the checked
+reference below while the artifact remains available.
+
+```bash
+FX_DIR=$(mktemp -d)
+gh run download 53169513428 --repo sophicas/memory-research --name financial-fx --dir "$FX_DIR"
+export MEMORY_FINANCIAL_FX="$FX_DIR/financial_fx.json"
+```
+
+The builder checks the SHA-256 pin before copying the file. An expired
+artifact can be replaced by a retained copy with the same digest. A later
+reference needs a new coverage review and digest update. Keep the original
+production data and rollback bundle unchanged.
+
 ```bash
 python3 scripts/prepare_cloud_run_bundle.py --output /tmp/memory-intel-cloudrun-bundle-ui
 # Ensure vendor/ contains Linux Python 3.13 wheels before --no-build deploy

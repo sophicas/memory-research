@@ -7,6 +7,10 @@ backups, credentials, and local tooling are rejected or excluded.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import math
+import re
 import os
 import shutil
 import stat
@@ -46,7 +50,56 @@ def _normalize_permissions(root: Path) -> None:
             os.chmod(base / filename, file_mode)
 
 
-def prepare_bundle(source: Path, output: Path, *, precompute=False) -> Path:
+# Validated financial-fx artifact from run 53169513428, quoted through 2026-12-24.
+FX_SHA256 = "9e28ec19aee083694fed037edc568e1e106da6fee23adb88c35d9e703ea12fac"
+
+
+def financial_reference(data: Path, reference: Path | None) -> bytes | None:
+    """Check the same merged facts used by /api/context before publishing."""
+    pointer = data / "context/active.txt"
+    if not pointer.is_file() and not (data / "disclosures/active.json").is_file():
+        return None
+    from memory_intel.financial_fx import apply_financial_fx
+    from memory_intel.orchestration.disclosures import load_disclosures, merge_financials
+
+    context = {}
+    if pointer.is_file():
+        version = pointer.read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", version):
+            raise ValueError("Invalid active financial context")
+        context = json.loads((pointer.parent / (version + ".json")).read_text(encoding="utf8"))
+    records = load_disclosures(data)["records"]
+    manifest = data / "disclosures/active.json"
+    if manifest.is_file():
+        original = json.loads(manifest.read_text(encoding="utf8"))
+        if not isinstance(original.get("records"), list) or len(original["records"]) != len(records):
+            raise ValueError("Disclosure records were lost before USD verification")
+    facts = merge_financials(context.get("financials", []), records)
+    monetary = [r for r in facts if r.get("value") is not None and r.get("unit") not in ("USD", "%", "days")]
+    if not monetary:
+        return None
+    rates = context.get("financial_fx")
+    raw = None
+    if not rates:
+        path = reference or data / "financial_fx.json"
+        if path.is_file():
+            raw = path.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != FX_SHA256:
+                raise ValueError("Unapproved financial FX reference")
+            rates = json.loads(raw)
+    # A previously computed amount is not evidence of a reproducible conversion.
+    for row in monetary:
+        row.pop("usd", None)
+        row.pop("fx", None)
+    apply_financial_fx(dict(financials=monetary, financial_fx=rates or {}))
+    missing = [r for r in monetary if not math.isfinite(r.get("usd", math.nan))]
+    if missing:
+        raise ValueError(f"Missing USD conversions for {len(missing)} financial observations. "
+                         "Check the active period coverage or supply --financial-fx for legacy context.")
+    return raw
+
+
+def prepare_bundle(source: Path, output: Path, *, precompute=False, financial_fx=None) -> Path:
     source = source.resolve()
     output = output.resolve()
     if output == source or source in output.parents:
@@ -58,7 +111,7 @@ def prepare_bundle(source: Path, output: Path, *, precompute=False) -> Path:
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
         raise ValueError("Missing required promoted data: " + ", ".join(missing))
-    import re
+    reference = financial_reference(data, financial_fx)
 
     # Only include promoted CN8 files. Never package a local subscription panel.
     if any((data / "history").rglob("panel_comtrade*.parquet")):
@@ -99,7 +152,7 @@ def prepare_bundle(source: Path, output: Path, *, precompute=False) -> Path:
                         raise ValueError("Comtrade rows cannot enter a public bundle")
     output.mkdir(parents=True)
     for child in source.iterdir():
-        if child.name in EXCLUDED_ROOTS or child.name.startswith(".env") or "handoff" in child.name.lower():
+        if child.name == "financial_fx.json" or child.name in EXCLUDED_ROOTS or child.name.startswith(".env") or "handoff" in child.name.lower():
             continue
         target = output / child.name
         if child.is_dir():
@@ -108,6 +161,8 @@ def prepare_bundle(source: Path, output: Path, *, precompute=False) -> Path:
             shutil.copy2(child, target)
     bundle_data = output / "data"
     bundle_data.mkdir()
+    if reference is not None:
+        (bundle_data / "financial_fx.json").write_bytes(reference)
     for name in sorted(ALLOWED_DATA):
         src = data / name
         if src.is_dir():
@@ -153,11 +208,13 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--prepare-history", action="store_true",
                         help="Precompute public trade history and route selection for cold starts")
+    parser.add_argument("--financial-fx", type=Path, default=os.getenv("MEMORY_FINANCIAL_FX"),
+                        help="Pinned financial_fx.json for snapshots without embedded rates")
     args = parser.parse_args()
-    if args.prepare_history:
-        import sys
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-    bundle = prepare_bundle(args.source, args.output, precompute=args.prepare_history)
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    bundle = prepare_bundle(args.source, args.output, precompute=args.prepare_history,
+                            financial_fx=args.financial_fx)
     if args.prepare_history:
         from memory_intel.api.prepared_overview import prepare_overview
         prepare_overview(bundle, bundle / "data")
