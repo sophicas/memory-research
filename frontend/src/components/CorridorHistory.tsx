@@ -24,7 +24,7 @@ interface History {
     reporter_first:string; reporter_last:string; pair_first:string|null; pair_last:string|null;
     pair_months:number}[];
   rows: Observation[];
-  memory_detail?: {month:string; origin:string; code:string; label:string; usd:number}[];
+  memory_detail?: {source_id?:string; month:string; origin:string; code:string; label:string; usd:number}[];
   provisional_jp_imports?: string[];
   cn8_vintage?: string;
 }
@@ -221,8 +221,12 @@ function CorridorWindow({route, standalone, query, chinese, selected, fullRange,
   const gap = exports && !crossesBreak ? ((imports / exports - 1)*100).toFixed(1)+"%" : tr("Unavailable","暂无");
   const prior = data.previous;
   const displayed = new Map<string,Pair>();
-  const chips = new Map<string,Pair>();
-  const titles = new Map<string,string>();
+  type Breakdown = {
+    amounts: Pair;
+    months: [Set<string>,Set<string>];
+    codes: Map<string,Pair>;
+  };
+  const groups = new Map<string,Breakdown>();
   const add = (map:Map<string,Pair>,code:string,from:string,value:number)=>{
     const pair:Pair = map.get(code) ?? [null,null];
     const side = from===origin ? 0 : 1;
@@ -237,12 +241,33 @@ function CorridorWindow({route, standalone, query, chinese, selected, fullRange,
   }
   for (const r of whole ? data.memory_detail ?? [] : chipsByMonth.get(month) ?? []) {
     if (!detailKeys.has(r.month+r.origin)) continue;
-    add(chips,r.code,r.origin,r.usd);
-    titles.set(r.code,r.label);
+    const label = r.label === "FLASH" ? "Flash" : r.label;
+    let group = groups.get(label);
+    if (!group) {
+      group = {amounts:[null,null], months:[new Set(),new Set()], codes:new Map()};
+      groups.set(label,group);
+    }
+    const side = r.origin === origin ? 0 : 1;
+    group.amounts[side] = (group.amounts[side] ?? 0) + r.usd;
+    group.months[side].add(r.month);
+    const source = r.source_id === "trade_eurostat_comext" ? "EU CN8"
+      : r.source_id === "trade_jp_estat" ? "JP MOF"
+      : r.source_id === "trade_us_census" ? "US HTS/B"
+      : r.source_id || (r.code.length===8 ? "EU CN8" : r.code.length===9 ? "JP MOF" : "US HTS/B");
+    add(group.codes,source+" "+r.code,r.origin,r.usd);
+  }
+  function percentDifference({amounts:[a,b],months:[left,right]}:Breakdown) {
+    if (a===null || b===null || a+b===0 || left.size!==right.size) return "—";
+    for (const period of left) {
+      const versions = revisions.get(period);
+      if (!right.has(period) || versions?.size!==1 || versions.has("?")) return "—";
+    }
+    const delta = Math.round(2000*(a-b)/(a+b))/10;
+    return (delta>0 ? "+" : "") + delta.toFixed(1) + "%";
   }
   const discrepancy = [0,1].some(side=>{
     const parent=displayed.get("854232")?.[side];
-    const sum=Array.from(chips.values()).reduce((sum,row)=>sum+(row[side]??0),0);
+    const sum=Array.from(groups.values()).reduce((sum,row)=>sum+(row.amounts[side]??0),0);
     return parent!=null && Math.abs(sum-parent)>0.05;
   });
   const techZh:Record<string,string> = {"Flash":"闪存","FLASH":"闪存","Other RAM":"其他 RAM","Other ROM":"其他 ROM",
@@ -360,16 +385,42 @@ function CorridorWindow({route, standalone, query, chinese, selected, fullRange,
       </tr>)}</tbody>
     </table>
     {!displayed.size && <div>{tr("No reports for this month","本月无申报")}</div>}
-    {chips.size>0 ? <details>
+    {groups.size>0 ? <details>
       <summary className="cursor-pointer text-teal-200">{tr("Memory ICs · customs detail","存储芯片 · 海关明细")}</summary>
-      <table className="w-full text-right text-[10px]">
-        <thead><tr><th className="text-left">{tr("Native code","原始编码")}</th><th>{forward}</th><th>{reverse}</th></tr></thead>
-        <tbody>{Array.from(chips,([code,[a,b]])=>{
-          const label=titles.get(code)!;
-          return <tr key={code}><td className="text-left">{chinese?techZh[label]??label:label} · {code.length===8?"EU CN8":code.length===9?"JP MOF":"US HTS/B"} {code}</td>
-            <td>{money(a)}</td><td>{money(b)}</td></tr>;
+      <p className="my-1 text-slate-300">{tr("Outbound USD to the other country","向对方出口的金额（美元）")}</p>
+      <table aria-label={tr("Memory by type","按存储类型汇总")} className="w-full table-fixed text-right text-[10px] tabular-nums">
+        <thead><tr className="border-b border-white/20">
+          <th scope="col" className="w-[31%] text-left">{tr("Type","类型")}</th>
+          <th scope="col" className="text-[#5ce3cf]">{origin}</th>
+          <th scope="col" className="text-[#91baff]">{destination}</th>
+          <th scope="col" className="w-[21%]">{tr("Diff. %","差异 %")}</th>
+        </tr></thead>
+        <tbody>{Array.from(groups,([label,group])=>{
+          const [a,b]=group.amounts;
+          return <tr key={label} className="border-b border-white/10">
+            <th scope="row" className="py-1 text-left font-medium text-white [overflow-wrap:anywhere]">{chinese?techZh[label]??label:label}</th>
+            <td>{money(a)}</td><td>{money(b)}</td>
+            <td className={a!==null && b!==null && a!==b ? (a>b?"text-[#5ce3cf]":"text-[#91baff]") : ""}>{percentDifference(group)}</td>
+          </tr>;
         })}</tbody>
       </table>
+      <p className="mt-1 text-[10px] text-slate-300">
+        {tr("Difference","差异")} = ({origin} − {destination}) ÷ {tr("average","两者均值")} × 100%.
+        {" "}{tr("Compare matching months only. Missing values or a zero average give —.",
+          "仅比较月份一致的金额。缺报或均值为零时显示 —。")}
+      </p>
+      <details className="my-1">
+        <summary className="cursor-pointer py-1 text-teal-200">{tr("Native customs codes","原始海关编码")}</summary>
+        <table className="w-full text-right text-[10px]">
+          <thead><tr><th className="text-left">{tr("Native code","原始编码")}</th><th>{origin}</th><th>{destination}</th></tr></thead>
+          <tbody>{Array.from(groups,([label,group])=>Array.from(group.codes,([code,[a,b]])=>
+            <tr key={label+code}>
+              <td className="text-left [overflow-wrap:anywhere]">{chinese?techZh[label]??label:label} · {code}</td>
+              <td className="whitespace-nowrap">{money(a)}</td><td className="whitespace-nowrap">{money(b)}</td>
+            </tr>))}
+          </tbody>
+        </table>
+      </details>
       {discrepancy && <p>{tr("Detail differs from HS6. Coverage may be partial.","明细与 HS6 不符，覆盖可能不完整。")}</p>}
       <p>{tr("Included in HS6. HBM is not isolated.","已计入 HS6，无法单列 HBM。")}</p>
     </details> : displayed.has("854232") && <p className="text-[10px] text-slate-300/80 pt-1">

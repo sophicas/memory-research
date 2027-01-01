@@ -120,6 +120,8 @@ test('globe shows the leading route once and exposes its coverage on hover', asy
   await expect(globe).toHaveAttribute("data-selected-pair","CHN-KOR");
   await expect(card.getByText("Mirror",{exact:true})).toBeVisible();
   await card.getByText("Memory ICs · customs detail").click();
+  await expect(card.getByText("DRAM · EU CN8 85423231")).toBeHidden();
+  await card.getByText("Native customs codes").click();
   await expect(card.getByText("DRAM · EU CN8 85423231")).toBeVisible();
   await month.press("Home");
   await expect(card.getByText("No reports for this month")).toBeVisible();
@@ -764,5 +766,43 @@ for (const zh of [false,true]) {
     attempt++;
     await card.getByRole("combobox",{name:zh?"经济体 B":"Country B"}).selectOption("JP");
     await expect(empty).toBeVisible();
+  });
+}
+
+for (const zh of [false,true]) {
+  test("memory types combine customs codes and preserve unknowns " + (zh?"ZH":"EN"), async ({page})=>{
+    await page.setViewportSize({width:320,height:760});
+    if (zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+    const month="2025-01";
+    await page.route("**/api/overview/history?*", route=>route.fulfill({json:{
+      vintage:"v20250101_000000",periods:[month],products:["854232"],
+      rows:["KOR","USA"].map((origin,i)=>({month,origin,destination:i?"KOR":"USA",hs6:"854232",
+        revision:"HS2022",exporter_usd:null,importer_usd:i?15:36,value_usd:i?15:36})),
+      memory_detail:[
+        ["KOR","002","DRAM",10],["KOR","024","DRAM",20],["USA","023","DRAM",15],
+        ["KOR","041","SRAM",0],["USA","040","SRAM",0],["KOR","051","Unspecified ICs",5],
+        ["KOR","061","Flash",1],["USA","060","Flash",0]
+      ].map(([origin,suffix,label,usd])=>({month,origin,code:"8542320"+suffix,source_id:"trade_us_census",label,usd}))
+    }}));
+    await page.goto("/corridor/KOR-USA?hs6=854232");
+    await page.getByText(zh?"存储芯片 · 海关明细":"Memory ICs · customs detail").click();
+    const table=page.getByRole("table",{name:zh?"按存储类型汇总":"Memory by type"});
+    const cells=(name:string)=>table.getByRole("row").filter({hasText:name}).getByRole("cell");
+    await expect(cells("DRAM")).toHaveText(["$30","$15","+66.7%"]);
+    await expect(cells("SRAM")).toHaveText(["$0","$0","—"]);
+    await expect(cells(zh?"未细分":"Unspecified")).toHaveText(["$5","—","—"]);
+    await expect(cells(zh?"闪存":"Flash")).toHaveText(["$1","$0","+200.0%"]);
+    await page.getByText(zh?"原始海关编码":"Native customs codes").click();
+    await expect(page.getByText("DRAM · US HTS/B 8542320024")).toBeVisible();
+    await page.getByRole("link",{name:zh?"交换 A 和 B":"Swap A and B"}).click();
+    await page.getByText(zh?"存储芯片 · 海关明细":"Memory ICs · customs detail").click();
+    await expect(cells("DRAM")).toHaveText(["$15","$30","-66.7%"]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+    const toggle=page.getByRole("button",{name:zh?"切换导航菜单":"Toggle navigation menu"});
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded","true");
+    await page.keyboard.press("Escape");
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute("aria-expanded","false");
   });
 }

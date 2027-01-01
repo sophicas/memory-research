@@ -463,7 +463,7 @@ export function TradePage() {
       {/* 15 Composable Filters Panel */}
       <div className="rounded-sm border border-[#dde2e8] bg-white p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#edf0f4]">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#051c2c]">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#051c2c]">
             <Filter className="h-3.5 w-3.5 text-[#334e68]" aria-hidden="true" />
             <span>{tr("Filters", "筛选")}</span>
             {data?.counting && <CountingRule value={searchParams.get("counting")==="declarations"?"declarations":"routes"}

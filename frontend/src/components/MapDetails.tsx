@@ -124,7 +124,7 @@ export function MapDetails({
     <aside
       role={onClose ? "region" : "tooltip"}
       className={
-        (onClose ? "pointer-events-auto w-[330px] max-h-[calc(100%-4rem)] overflow-y-auto overscroll-contain " : "pointer-events-none w-[270px] ") + "absolute z-10 top-3 max-w-[72%] rounded-md border border-white/20 bg-[#0b2034] px-3 py-2.5 text-[11px] text-[#c0d4e6] shadow-md tabular-nums " +
+        (onClose ? "pointer-events-auto w-[350px] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-4rem)] overflow-y-auto overscroll-contain " : "pointer-events-none w-[270px] max-w-[72%] ") + "absolute z-10 top-3 rounded-md border border-white/20 bg-[#0b2034] px-3 py-2.5 text-[11px] text-[#c0d4e6] shadow-md tabular-nums " +
         (detail.right ? "right-3" : "left-3 mt-9")
       }
     >

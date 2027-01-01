@@ -287,11 +287,11 @@ export function MethodologyPage() {
             </h2>
             <p className="text-[11px] text-[#64748b] mt-0.5">{data.glossary.note}</p>
           </div>
-          <div className="flex items-center gap-2 text-xs">
-            <select
+          <div className="flex flex-wrap max-w-full items-center gap-2 text-xs">
+            <select aria-label={tr("Glossary domain","术语领域")}
               value={domainFilter}
               onChange={(e) => setDomainFilter(e.target.value)}
-              className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42]"
+              className="max-w-full max-sm:w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42]"
             >
               <option value="">{tr("All Domains", "全部领域")}</option>
               {domains.map((d) => (
@@ -300,14 +300,15 @@ export function MethodologyPage() {
                 </option>
               ))}
             </select>
-            <div className="relative">
+            <div className="relative max-w-full max-sm:w-full">
               <Search className="h-3.5 w-3.5 text-[#64748b] absolute left-2.5 top-2" aria-hidden="true" />
               <input
                 type="text"
+                aria-label={tr("Search glossary","搜索术语")}
                 placeholder={tr("Search EN / 中文…", "搜索英文 / 中文…")}
                 value={glossarySearch}
                 onChange={(e) => setGlossarySearch(e.target.value)}
-                className="rounded-sm border border-[#c2cbd6] bg-white pl-8 pr-2.5 py-1.5 text-[#132a42]"
+                className="max-w-full max-sm:w-full rounded-sm border border-[#c2cbd6] bg-white pl-8 pr-2.5 py-1.5 text-[#132a42]"
               />
             </div>
           </div>

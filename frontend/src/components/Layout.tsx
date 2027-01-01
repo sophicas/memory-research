@@ -29,6 +29,18 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
   const { t, chinese, toggle } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuButton = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (!mobileOpen) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileOpen(false);
+        menuButton.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [mobileOpen]);
 
   const labelUpper = (health?.data_label ?? "").toUpperCase();
   const showSynthetic = !healthLoading && health?.is_synthetic === true;
@@ -78,20 +90,21 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
 
       {/* Executive Deep Navy-Slate Header Bar */}
       <header className="no-print bg-[#051c2c] text-white border-b border-[#102a43] px-3 lg:px-5 h-14 flex items-center justify-between gap-2 xl:gap-3">
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
+            ref={menuButton} aria-expanded={mobileOpen} aria-controls={mobileOpen ? "mobile-navigation" : undefined}
             onClick={() => setMobileOpen((v) => !v)}
-            className="xl:hidden p-1.5 rounded-sm border border-white/20 text-slate-200 hover:bg-white/10"
+            className="xl:hidden grid place-items-center size-11 shrink-0 p-1.5 rounded-sm border border-white/20 text-slate-200 hover:bg-white/10"
             aria-label={tr("Toggle navigation menu", "切换导航菜单")}
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
-          <div className="whitespace-nowrap">
+          <div className="min-w-0 sm:whitespace-nowrap">
             <div className="font-editorial text-[14px] xl:text-[15px] tracking-tight text-white leading-tight">
               {t.app.title}
             </div>
-            <div className="text-[10px] uppercase tracking-[0.09em] text-slate-300/90 leading-tight mt-0.5">
+            <div className="hidden min-[420px]:block text-[10px] uppercase tracking-[0.09em] text-slate-300/90 leading-tight mt-0.5">
               {t.app.subtitle}
               <span className="hidden 2xl:inline code-mono tracking-normal normal-case text-slate-400">
                 {" "}• {window.location.host}
@@ -130,17 +143,17 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
             onClick={toggle}
             aria-label="English / 中文"
             aria-pressed={chinese}
-            className="inline-flex items-center gap-1 rounded-sm border border-white/20 px-2 py-1 text-xs"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-sm border border-white/20 px-2 py-1 text-xs sm:min-h-0"
           >
-            <Languages className="h-3 w-3" />
+            <Languages className="hidden sm:block h-3 w-3" />
             {chinese ? "EN" : "中文"}
           </button>
           <NavLink
-            to="/operator"
+            to="/operator" onClick={()=>setMobileOpen(false)}
             title={tr("Operator Console (testing / admin)", "操作台（测试 / 管理）")}
             aria-label={tr("Operator Console", "操作台")}
             className={({ isActive }) =>
-              `inline-flex items-center justify-center rounded-sm border p-1.5 transition-colors ${
+              `inline-flex max-sm:size-11 items-center justify-center rounded-sm border p-1.5 transition-colors ${
                 isActive
                   ? "border-[#2251ff] bg-[#2251ff]/20 text-white"
                   : "border-white/20 text-slate-300 hover:bg-white/10 hover:text-white"
@@ -155,7 +168,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
       {/* Mobile Drawer Nav */}
       {mobileOpen && (
         <nav
-          aria-label={tr("Mobile navigation", "移动端导航")}
+          id="mobile-navigation" aria-label={tr("Mobile navigation", "移动端导航")}
           className="no-print xl:hidden border-b border-[#dde2e8] bg-white px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-2"
         >
           {NAV_ITEMS.map((item) => (
@@ -165,7 +178,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
               end={item.end}
               onClick={() => setMobileOpen(false)}
               className={({ isActive }) =>
-                `px-3 py-2 rounded-sm text-xs font-medium border ${
+                `flex items-center min-h-11 px-3 py-2 rounded-sm text-xs font-medium border ${
                   isActive
                     ? "bg-[#f1f4f8] text-[#051c2c] border-[#2251ff]"
                     : "text-[#486581] bg-white border-[#dde2e8] hover:text-[#051c2c]"
