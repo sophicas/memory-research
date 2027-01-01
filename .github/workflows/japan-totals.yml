@@ -6,6 +6,10 @@ on:
         description: Successful national release run
         type: string
         required: true
+      partner_fields_only:
+        description: Check Japanese HS 854232 export fields for all partners in complete years only
+        type: boolean
+        default: false
       france_fields:
         description: Inspect monthly and annual Japanese memory export fields for France (2017–2020)
         type: boolean
@@ -49,6 +53,7 @@ jobs:
       - name: Verify native monthly totals
         env:
           JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
+          CHECK_JP_PARTNERS: ${{ inputs.partner_fields_only }}
           CHECK_FRANCE_FIELDS: ${{ inputs.france_fields }}
           YEAR: ${{ inputs.year }}
         run: python -m scripts.review_japan "$YEAR"

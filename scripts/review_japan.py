@@ -99,7 +99,7 @@ def review(folder, year, client, registry):
     report = {"year": year, "files": [], "comparisons": []}
     observed = defaultdict(dict)
     products = PRODUCTS + PROXIES
-    cells = fetch_cells(registry, client, [f"{year}-{i:02}" for i in range(1, last + 1)], products)
+    fields_only = os.getenv("CHECK_JP_PARTNERS") == "true"
     for i in range(1, last + 1):
         month = f"{year}-{i:02}"
         rows = pq.read_table(folder / f"panel_JP_{month}.parquet",
@@ -116,22 +116,30 @@ def review(folder, year, client, registry):
             if row["hs6"] not in products or row["partner"] in partners:
                 raise ValueError("Unexpected product or duplicate archived partner")
             partners[row["partner"]] = int(row["native_value"])
-    if os.getenv("CHECK_FRANCE_FIELDS") == "true" and year <= 2020:
+    if fields_only or (os.getenv("CHECK_FRANCE_FIELDS") == "true" and year <= 2020):
         from scripts.japan_fields import inspect_fields
         from memory_intel.ingestion.japan_trade import trade_tables
 
         months = [f"{year}-{i:02}" for i in range(1, 13)]
-        archived = {m: observed[m, "export", "854232"].get("FR") for m in months}
+        archive = defaultdict(dict)
+        for month in months:
+            for partner, yen in observed[month, "export", "854232"].items():
+                archive[partner][month] = yen
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             try:
                 bootstrap(root, months)
                 meta = root / "estat_metadata" / (trade_tables(year)[0] + ".json")
-                report["france"] = inspect_fields(
+                fields = inspect_fields(
                     json.loads(meta.read_text(encoding="utf8")), registry.create_adapter("trade_jp_estat"),
-                    partial(fetch, client), year, archived)
+                    partial(fetch, client), year, archive if fields_only else archive["FR"],
+                    all_partners=fields_only)
             except Exception as exc:
-                raise RuntimeError("France field check failed: " + type(exc).__name__) from None
+                raise RuntimeError("Japan field check failed: " + type(exc).__name__) from None
+        if fields_only:
+            return dict(year=year, **fields)
+        report["france"] = fields
+    cells = fetch_cells(registry, client, [f"{year}-{i:02}" for i in range(1, last + 1)], products)
     for flow, file_id in [("export", export), ("import", imports)]:
         raw = commodity_file(client, file_id)
         print(year, flow, file_id, len(raw), flush=True)
@@ -161,12 +169,26 @@ def main():
     folder, = Path("national").glob("v*")
     failed = False
     with httpx.Client(timeout=90) as client:
-        for year in sorted(FILES, reverse=True) if sys.argv[1] == "all" else [int(sys.argv[1])]:
+        years = sorted(FILES, reverse=True) if sys.argv[1] == "all" else [int(sys.argv[1])]
+        if os.getenv("CHECK_JP_PARTNERS") == "true":
+            if os.getenv("CHECK_FRANCE_FIELDS") == "true":
+                raise ValueError("Select one field review mode")
+            years = [y for y in years if FILES[y][2] == 12]
+            if not years:
+                raise ValueError("Field review requires a full year")
+        for year in years:
             report = review(folder, year, client, registry)
             encoded = json.dumps(report, indent=2, ensure_ascii=False)
             if os.environ["JAPAN_ESTAT_APP_ID"] in encoded:
                 raise ValueError("Unsafe diagnostics")
             Path(f"comparison-{year}.json").write_text(encoded, encoding="utf8")
+            if "partners" in report:
+                failed |= not report["partners"] or bool(report["archive_only"])
+                for partner in report["partners"].values():
+                    failed |= any(not r["agrees"] for r in partner["months"])
+                    failed |= any(r["agrees"] is False for r in partner["annual"].values())
+                print(year, "partners", len(report["partners"]), flush=True)
+                continue
             counts = Counter(r["status"] for r in report["comparisons"])
             print(year, dict(counts), "exact", sum(r["exact"] for r in report["comparisons"]))
             if "france" in report:

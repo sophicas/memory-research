@@ -156,6 +156,20 @@ def test_france_fields_distinguish_zero_missing_and_annual(monkeypatch):
     assert report["annual"]["854232929"] == dict(annual_yen=22000, agrees=True)
     assert report["annual"]["854232921"]["agrees"] is None
     assert not report["months"][1]["agrees"]
+    axes[-1]["CLASS"].append({"@code": "50103", "@name": "103_韓国"})
+    def all_fields(url, params, headers):
+        assert "cdCat03" not in params and "cdCat01" not in params
+        return get(url, dict(params, cdCat03="50210"), headers)
+
+    entries.append(dict(cell("854232929", 1, "5"), **{"@cat03": "50103"}))
+    batch = inspect_fields(meta, adapter, all_fields, 2019,
+                           {"FR": {"2019-01": 0}, "KR": {"2019-01": 5000}, "DE": {"2019-01": 0}},
+                           all_partners=True)
+    assert batch["archive_only"] == ["DE"]
+    assert batch["partners"]["FR"]["months"][0] == jan
+    assert batch["partners"]["KR"]["months"][0]["agrees"]
+    assert batch["partners"]["KR"]["months"][1]["observed_yen"] is None
+    entries.pop()
     entries.append(entries[0])
     with pytest.raises(ValueError, match="Duplicate"):
         inspect()
