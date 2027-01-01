@@ -8,6 +8,8 @@ import duckdb
 from fastapi.testclient import TestClient
 
 from scripts.rehearse_japan import MONTHS, digest
+from scripts.compare_japan_live import controls, fingerprint
+from scripts.compare_cn8_live import VINTAGE as LIVE_EU
 from memory_intel.api.route_metrics import corridor_detail
 from memory_intel.orchestration.history_panel import prepare_history
 from memory_intel.orchestration.national import active_national
@@ -57,11 +59,25 @@ def check_extension(folder, report):
     return expected
 
 
+# Rehearsal 53128646275 compared all 2,446 affected declarations with live API values.
+# Require the actual production Parquet to match the rehearsal at full precision too.
+EU_DIGEST = "daaeab2ee5bf0797dce153d968df38861137c36aa64be9dbc74a30c0292aba89"
+
+
+def verify_eu(base):
+    version = (base / "history/active.txt").read_text().strip()
+    if version not in (EU, LIVE_EU):
+        raise ValueError("Unknown EU history")
+    if fingerprint(controls(base)) != EU_DIGEST:
+        raise ValueError("EU-Japan declarations differ at full precision")
+    return version
+
+
 def stage(base, extension, target):
     old = active_national(base)
     report = json.loads((extension.parent / "rehearsal.json").read_text())
-    if (old.name != BASE or report["base"] != BASE or report["history"] != EU
-            or (base / "history/active.txt").read_text().strip() != EU):
+    version = verify_eu(base)
+    if old.name != BASE or report["base"] != BASE or report["history"] != EU:
         raise ValueError("Incompatible history vintages")
     files = check_extension(extension, report)
     original = json.loads((old / "manifest.json").read_text())
@@ -72,7 +88,7 @@ def stage(base, extension, target):
     history = target / "history"
     history.mkdir()
     shutil.copy2(base / "history/active.txt", history)
-    shutil.copytree(base / "history" / EU, history / EU)
+    shutil.copytree(base / "history" / version, history / version)
     national = target / "national" / VINTAGE
     national.mkdir(parents=True)
     for path in old.glob("*.parquet"):

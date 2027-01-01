@@ -102,3 +102,25 @@ def test_live_comparison_scopes_japan_and_distinguishes_missing_weight():
     expected[key]["kg"] = 0
     with pytest.raises(ValueError):
         review(expected, get)
+
+
+def test_rehearsal_and_live_history_must_match_at_full_precision(tmp_path, monkeypatch):
+    from scripts import stage_japan as stage
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    history = tmp_path / "history"
+    rows = [dict(month="2014-05", reporter="DE", partner="JP", hs6="854232", flow="import",
+                 revision="HS2012", euros=10, usd=12.001, kg=None)]
+    for version in (stage.EU, stage.LIVE_EU):
+        folder = history / version
+        folder.mkdir(parents=True)
+        (history / "active.txt").write_text(version)
+        path = folder / "panel_test.parquet"
+        pq.write_table(pa.Table.from_pylist(rows), path)
+        if version == stage.EU:
+            monkeypatch.setattr(stage, "EU_DIGEST", stage.fingerprint(stage.controls(tmp_path)))
+        assert stage.verify_eu(tmp_path) == version
+    rows[0]["usd"] = 12.002
+    pq.write_table(pa.Table.from_pylist(rows), path)
+    with pytest.raises(ValueError, match="precision"):
+        stage.verify_eu(tmp_path)
