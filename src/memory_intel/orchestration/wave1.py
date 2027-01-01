@@ -86,6 +86,7 @@ _SINGSTAT_TRADE_TYPE_MAP: dict[str, tuple[str, str, str, str]] = {
     "DOMESTIC EXPORTS": ("export", "direct_only", "FOB", "fob"),
     "RE-EXPORTS": ("re_export", "re_export_only", "FOB", "fob"),
     "IMPORTS": ("import", "unspecified", "CIF", "cif"),
+    "MERCHANDISE IMPORTS": ("import", "unspecified", "CIF", "cif"),
 }
 
 _RE_YYYY_MM = re.compile(r"^([0-9]{4})-(0[1-9]|1[0-2])$")

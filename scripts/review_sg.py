@@ -1,5 +1,5 @@
 """Read-only SingStat trade diagnostics. Keep values in memory, output coverage only."""
-from collections import Counter
+from collections import Counter, defaultdict
 import hashlib
 import json
 from pathlib import Path
@@ -11,43 +11,32 @@ from scripts.action_data import PRODUCTS, PROXIES, months
 from scripts.watch_publications import fetch
 from memory_intel.ingestion.base import check_global_gate
 from memory_intel.ingestion.registry import build_default_registry
-from memory_intel.orchestration.national import historical_fx, resolve_partner
-from memory_intel.orchestration.wave1 import parse_singstat_period, period_to_singstat_time_filter
+from memory_intel.orchestration.national import historical_fx, resolve_partner, singstat_rows
+from memory_intel.orchestration.wave1 import parse_singstat_period
 
 
 def sample(adapter, get, month, hs, max_pages=8):
-    cursor = None
-    seen = set()
-    rows, digests = [], []
-    for page in range(max_pages):
-        request = adapter.build_request(resource_id="T010001", time_filter=period_to_singstat_time_filter(month),
-                                        search_hs6=hs, cursor=cursor)
-        raw = get(*request)
-        data = json.loads(raw.decode("utf-8-sig"))["Data"]
-        parsed = adapter.parse(raw)
-        matches = [r for r in parsed if r["product_code_native"].startswith(hs)]
-        print(month, hs, page + 1, len(raw), len(parsed), len(matches),
-              Counter(r["trade_type_native"] for r in matches), flush=True)
-        if len(parsed) != len(data["rows"]) or len(matches) != len(parsed) or not matches:
-            raise ValueError("Empty or unfiltered SingStat response")
-        if any(parse_singstat_period(r["period_native"]) != month or r["currency"] != "SGD"
-               or r["unit_measurement"].lower() not in ("thousand dollars", "thousand sgd") for r in matches):
-            raise ValueError("Unexpected SingStat month or units")
-        rows.extend(matches)
+    digests = []
+
+    def capture(*args):
+        raw = get(*args)
         digests.append(hashlib.sha256(raw).hexdigest())
-        if data.get("isMore") is False:
-            return rows, digests
-        cursor = data.get("nextCursor")
-        if data.get("isMore") is not True or not cursor or cursor in seen:
-            raise ValueError("Invalid SingStat continuation")
-        seen.add(cursor)
-    raise ValueError("SingStat page limit")
+        return raw
+
+    rows = list(singstat_rows(adapter, capture, month, hs, max_pages, print))
+    if not rows:
+        raise ValueError("Empty or unfiltered SingStat response")
+    if any(parse_singstat_period(r["period_native"]) != month or r["currency"] != "SGD"
+           or r["unit_measurement"].lower() not in ("thousand dollars", "thousand sgd") for r in rows):
+        raise ValueError("Unexpected SingStat month or units")
+    return rows, digests
 
 
 def summarize(rows):
     kinds = Counter()
     unmatched = set()
     unique = set()
+    totals = defaultdict(dict)
     for r in rows:
         partner = r["partner_name_native"]
         code = r["product_code_native"]
@@ -60,9 +49,21 @@ def summarize(rows):
         if not geo:
             unmatched.add(partner)
         category = "world" if partner.upper() == "WORLD" else "bilateral" if geo else "other"
+        if len(code) == 6 and category != "other":
+            key = "WORLD" if category == "world" else geo
+            if key in totals[flow]:
+                raise ValueError("Multiple SingStat names for one economy")
+            totals[flow][key] = r["value"]
         state = "missing" if r["value"] is None else "reported"
         kinds[f"{flow}/HS{len(code)}/{category}/{state}"] += 1
-    return dict(counts=dict(kinds), unmatched=sorted(unmatched))
+    checks = {}
+    for flow, parts in totals.items():
+        world = parts.pop("WORLD", None)
+        if world is None or not parts or any(v is None for v in parts.values()):
+            checks[flow] = "incomplete"
+        else:
+            checks[flow] = "within_one_percent" if abs(sum(parts.values()) - world) <= world * .01 else "review"
+    return dict(counts=dict(kinds), unmatched=sorted(unmatched), mapped_hs6_checks=checks)
 
 
 def main(month, product):
@@ -81,19 +82,7 @@ def main(month, product):
         if (month, "SGD") not in rates:
             raise ValueError("Missing SGD exchange rate")
         for hs in PRODUCTS + PROXIES if product == "all" else [product]:
-            try:
-                rows, digests = sample(adapter, get, month, hs)
-            except (KeyError, ValueError):
-                # Test alternate documented search formats on a single page, never
-                # accept a diagnostic page as a complete product.
-                url, params, headers = adapter.build_request(
-                    time_filter=period_to_singstat_time_filter(month), limit=100)
-                for term in (hs, hs[:4] + " " + hs[4:], hs[:4], "MEMORIES"):
-                    body = get(url, dict(params, search=term, searchoption="contains"), headers)
-                    matches = adapter.parse(body, hs_prefixes=(hs,))
-                    print("diagnostic", term, len(matches),
-                          Counter(r["trade_type_native"] for r in matches), flush=True)
-                raise
+            rows, digests = sample(adapter, get, month, hs)
             report = dict(month=month, hs6=hs, sha256=digests, **summarize(rows))
             Path(f"sg-review-{hs}.json").write_text(json.dumps(report, indent=2), encoding="utf8")
 

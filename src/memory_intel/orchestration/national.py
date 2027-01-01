@@ -79,23 +79,10 @@ def hub_month(adapter, get, month, products, *, max_pages=8, progress=None, worl
                             amount=r["value"] * r["value_scale"],
                         )
         return
-    cursor, seen = None, set()
-    pages = 0
-    while True:
-        if pages >= max_pages:
-            raise ValueError(f"Incomplete SingStat month {month}: page limit {max_pages} reached")
-        pages += 1
-        raw = get(
-            *adapter.build_request(
-                resource_id="T010001", cursor=cursor, time_filter=period_to_singstat_time_filter(month)
-            )
-        )
-        data = json.loads(raw)["Data"]
-        if progress:
-            progress(f"SG {month} page {pages}/{max_pages} bytes={len(raw)}")
-        for r in adapter.parse(raw, hs_prefixes=tuple(products)):
+    for hs in dict.fromkeys(products):
+        for r in singstat_rows(adapter, get, month, hs, max_pages, progress):
             kind = r["trade_type_native"]
-            if kind not in ("IMPORT", "IMPORTS", "DOMESTIC EXPORTS", "RE-EXPORTS") or r["value"] is None:
+            if kind not in ("IMPORT", "IMPORTS", "MERCHANDISE IMPORTS", "DOMESTIC EXPORTS", "RE-EXPORTS") or r["value"] is None:
                 continue
             if (
                 parse_singstat_period(r["period_native"]) != month
@@ -103,7 +90,7 @@ def hub_month(adapter, get, month, products, *, max_pages=8, progress=None, worl
                 or r["unit_measurement"].lower() not in ("thousand dollars", "thousand sgd")
             ):
                 raise ValueError("Unexpected SingStat period or scale")
-            imp = kind.startswith("IMPORT")
+            imp = kind in ("IMPORT", "IMPORTS", "MERCHANDISE IMPORTS")
             yield dict(
                 month=month,
                 source_id=adapter.source_id,
@@ -117,10 +104,34 @@ def hub_month(adapter, get, month, products, *, max_pages=8, progress=None, worl
                 currency="SGD",
                 amount=r["value"] * 1000,
             )
-        if not data.get("isMore"):
+
+
+def singstat_rows(adapter, get, month, hs, max_pages=8, progress=None):
+    """Search a single HS6, then discard unrelated matches before normalization."""
+    cursor, seen = None, set()
+    pages = 0
+    while True:
+        if pages >= max_pages:
+            raise ValueError(f"Incomplete SingStat month {month}: page limit {max_pages} reached")
+        pages += 1
+        raw = get(
+            *adapter.build_request(
+                resource_id="T010001", cursor=cursor, search_hs6=hs, time_filter=period_to_singstat_time_filter(month)
+            )
+        )
+        data = json.loads(raw)["Data"]
+        if progress:
+            progress(f"SG {month} {hs} page {pages}/{max_pages} bytes={len(raw)}")
+        rows = adapter.parse(raw)
+        if not isinstance(data.get("rows"), list) or len(rows) != len(data["rows"]):
+            raise ValueError("Malformed SingStat page")
+        for row in rows:
+            if re.fullmatch(hs + r"(?:[0-9]{2})?", row["product_code_native"]):
+                yield row
+        if data.get("isMore") is False:
             break
         cursor = data.get("nextCursor")
-        if not cursor or cursor in seen:
+        if data.get("isMore") is not True or not isinstance(cursor, str) or not cursor.strip() or cursor in seen:
             raise ValueError("Incomplete SingStat pagination")
         seen.add(cursor)
 

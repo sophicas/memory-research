@@ -36,3 +36,28 @@ def test_unfiltered_response_is_rejected():
     adapter = build_default_registry().create_adapter("trade_sg_singstat")
     with pytest.raises(ValueError, match="unfiltered"):
         sample(adapter, lambda *_: fixture([dict(hs6Products="100100")]), "2025-01", "854232")
+
+
+def test_official_import_label_and_broad_search_do_not_duplicate():
+    from memory_intel.orchestration.national import hub_month
+    from memory_intel.orchestration.wave1 import normalize_singstat_records
+
+    adapter = build_default_registry().create_adapter("trade_sg_singstat")
+    base = dict(period="2025 Jan", market="China", tradeType="MERCHANDISE IMPORTS", value="7")
+    raw = fixture([dict(base, hs6Products="854232"), dict(base, hs6Products="854231"),
+                   dict(base, hs6Products="854232", tradeType="MERCHANDISE EXPORTS")])
+    rows = list(hub_month(adapter, lambda *_: raw, "2025-01", ["854232"]))
+    assert [(r["flow"], r["amount"], r["valuation"]) for r in rows] == [("import", 7000, "CIF")]
+    wave = normalize_singstat_records(adapter.parse(raw, hs_prefixes=("854232",)),
+                                      vintage_id="test", raw_artifact_id="fixture")
+    assert len(wave) == 1
+
+
+def test_world_comparison_excludes_child_records():
+    adapter = build_default_registry().create_adapter("trade_sg_singstat")
+    base = dict(period="2025 Jan", market="China", tradeType="MERCHANDISE IMPORTS",
+                hs6Products="854232", value="12")
+    rows = adapter.parse(fixture([base, dict(base, market="WORLD"), dict(base, hs8Products="85423201")]))
+    assert summarize(rows)["mapped_hs6_checks"]["MERCHANDISE IMPORTS"] == "within_one_percent"
+    rows[0]["value"] = 9
+    assert summarize(rows)["mapped_hs6_checks"]["MERCHANDISE IMPORTS"] == "review"
