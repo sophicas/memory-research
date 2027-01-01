@@ -139,10 +139,13 @@ def test_official_xx_must_match_each_gap_before_use():
             cell("HK", "854232", 3), cell("HK", RESIDUAL, 3),
             cell("ID", "854232", 0), cell("ID", RESIDUAL, 0),
             cell("CN", "854232", 4), cell("CN", RESIDUAL, 2),
-            cell("US", "854232", 2), cell("US", RESIDUAL, 4)]
+            cell("US", "854232", 2), cell("US", RESIDUAL, 4),
+            cell("JP", "854232", 2), cell("JP", RESIDUAL, 0), cell("JP", "85423231", 2)]
     stats, out = reconcile(rows)
-    assert stats == dict(shortfall=1, missing_detail=1, xx_zero=1, xx_mismatch=2)
-    assert [r["partner"] for r in out] == ["TW", "HK"]
+    assert stats == dict(shortfall=1, missing_detail=2, xx_zero_with_numeric=1, xx_mismatch=2)
+    assert [r["partner"] for r in out] == ["TW", "HK", "ID", "JP"]
+    assert out[2]["case"] == "missing_detail" and out[2]["euros"] == 0
+    assert out[3]["case"] == "xx_zero_with_numeric"
     assert all(r["cn8"] == RESIDUAL and "hs6" not in r for r in out)
     with pytest.raises(ValueError, match="duplicate"):
         reconcile(rows + rows)

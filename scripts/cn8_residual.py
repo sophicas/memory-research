@@ -44,10 +44,10 @@ def reconcile(rows):
             stats["exact_numeric" if cells and not gap else "unexplained"] += 1
         elif gap != Decimal(str(extra["euros"])):
             stats["xx_mismatch"] += 1
-        elif not gap:
-            stats["xx_zero"] += 1
         else:
-            status = "shortfall" if cells else "missing_detail"
+            # An explicitly reported XX zero can be the only child of a zero
+            # declaration. With other children it closes no gap but is evidence.
+            status = ("shortfall" if gap else "xx_zero_with_numeric") if cells else "missing_detail"
             stats[status] += 1
             item = dict(extra, cn8=RESIDUAL, case=status)
             del item["hs6"]
@@ -89,10 +89,11 @@ def main():
                                 label=labels.get(RESIDUAL), updated=body.get("updated"), flags=flags))
             if month == dates[0]:
                 print("Eurostat extension", labels.get(RESIDUAL), dict(stats), flush=True)
-    actual = Counter((r["month"], r["reporter"], r["partner"], r["case"]) for r in records)
+    actual = Counter((r["month"], r["reporter"], r["partner"], r["case"]) for r in records
+                     if r["case"] != "xx_zero_with_numeric")
     amount = sum(Decimal(str(r["euros"])) * rates[r["month"]] for r in records)
     passed = (actual == expected and len(actual) == 821 and sum(counts.values()) == trace["parents"]
-              and not set(counts) - {"exact_numeric", "shortfall", "missing_detail"}
+              and not set(counts) - {"exact_numeric", "shortfall", "missing_detail", "xx_zero_with_numeric"}
               and all(s["label"] for s in sources)
               and round(amount, 2) == Decimal(str(trace["checks"]["shortfall"])))
     result = dict(status="verified_unallocated" if passed else "review", counts=counts,
