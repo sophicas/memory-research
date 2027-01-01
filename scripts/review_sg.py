@@ -2,12 +2,13 @@
 from collections import Counter, defaultdict
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 
 import httpx
 
-from scripts.action_data import PRODUCTS, PROXIES, months
+from scripts.action_data import PRODUCTS, PROXIES
 from scripts.watch_publications import fetch
 from memory_intel.ingestion.base import check_global_gate
 from memory_intel.ingestion.registry import build_default_registry
@@ -73,7 +74,11 @@ def summarize(rows):
 
 
 def window(start, end, product):
-    dates = months(end or start, start)
+    end = end or start
+    if start > end or any(not re.fullmatch(r"20[0-9]{2}-(?:0[1-9]|1[0-2])", d) for d in (start, end)):
+        raise ValueError("Invalid SingStat date range")
+    dates = [f"{y}-{m:02}" for y in range(int(start[:4]), int(end[:4]) + 1)
+             for m in range(1, 13) if start <= f"{y}-{m:02}" <= end]
     if len(dates) * (len(PRODUCTS + PROXIES) if product == "all" else 1) > 168:
         raise ValueError("Split SingStat review into shorter batches")
     return dates
@@ -103,9 +108,10 @@ def main(start, product, end=""):
         for month in dates:
             for hs in PRODUCTS + PROXIES if product == "all" else [product]:
                 rows, digests = sample(adapter, get, month, hs)
-                components = component_checks(rows)
+                discrepancies = []
+                components = component_checks(rows, discrepancies)
                 report = dict(month=month, hs6=hs, sha256=digests, metadata=info,
-                              components=components, **summarize(rows))
+                              components=components, discrepancies=discrepancies, **summarize(rows))
                 failed |= needs_review(components)
                 checks = report["mapped_hs6_checks"]
                 failed |= bool(report["unmatched"]) or any(checks.get(flow) != "within_one_percent" for flow in (

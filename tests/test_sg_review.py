@@ -145,3 +145,29 @@ def test_check_export_components_and_detail_without_filling_missing():
     rows[-1]["value"] = float("nan")
     with pytest.raises(ValueError):
         component_checks(rows)
+
+
+def test_early_singstat_periods_do_not_change_us_census_range():
+    from scripts.review_sg import window
+    from scripts.action_data import months
+
+    assert len(window("2003-01", "2016-12", "854232")) == 168
+    with pytest.raises(ValueError):
+        months("2011-01", "2003-01")
+    for bad in ("2003-00", "2004-13", "200301"):
+        with pytest.raises(ValueError):
+            window(bad, "2016-12", "854232")
+
+
+def test_small_residual_above_one_percent_is_retained():
+    from memory_intel.orchestration.singstat_audit import component_checks, needs_review
+
+    records = [dict(trade_type_native=flow, partner_name_native="Japan",
+                    product_code_native=code, value=amount)
+               for flow, amount in (("DOMESTIC EXPORTS", 6), ("RE-EXPORTS", 2),
+                                    ("MERCHANDISE EXPORTS", 9))
+               for code in ("854232", "85423200")]
+    gaps = []
+    assert needs_review(component_checks(records, gaps))
+    assert gaps == [dict(market="JAPAN", hs6="854232", test="exports", components=2,
+                         delta_sgd="1000", exceeds_one_percent=True, whole_thousands=True)]

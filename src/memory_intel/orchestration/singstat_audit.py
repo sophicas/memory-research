@@ -39,7 +39,16 @@ def balance(total, parts):
     return "mismatch"
 
 
-def component_checks(rows):
+def discrepancy(market, code, test, total, parts):
+    # Preserve only the size of the reconciliation residual. Never impute an
+    # unpublished component or treat a small residual as proof of rounding.
+    gap = abs(total - sum(parts))
+    return dict(market=market, hs6=code, test=test, components=len(parts),
+                delta_sgd=str(gap * 1000), exceeds_one_percent=gap > total / 100,
+                whole_thousands=all(v == int(v) for v in [total, *parts]))
+
+
+def component_checks(rows, discrepancies=None):
     by_product = defaultdict(dict)
     by_market = defaultdict(dict)
     for row in rows:
@@ -60,15 +69,21 @@ def component_checks(rows):
             by_market[market, code][flow] = value
 
     products, exports = Counter(), Counter()
-    for (_, _, hs), parts in by_product.items():
-        products[balance(parts.get(hs), [v for code, v in parts.items() if code != hs])] += 1
-    for group in by_market.values():
+    for (market, flow, hs), parts in by_product.items():
+        children = [v for code, v in parts.items() if code != hs]
+        status = balance(parts.get(hs), children)
+        products[status] += 1
+        if status == "mismatch" and discrepancies is not None:
+            discrepancies.append(discrepancy(market, hs, flow, parts[hs], children))
+    for (market, hs), group in by_market.items():
         total = group.get("MERCHANDISE EXPORTS")
         components = [group[k] for k in ("DOMESTIC EXPORTS", "RE-EXPORTS") if k in group]
         outcome = balance(total, components)
         if len(components) == 1 and outcome == "exact":
             outcome = "single_reported_component"
         exports[outcome] += 1
+        if outcome == "mismatch" and discrepancies is not None:
+            discrepancies.append(discrepancy(market, hs, "exports", total, components))
     return {"hs8": dict(products), "exports": dict(exports)}
 
 
