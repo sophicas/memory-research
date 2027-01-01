@@ -53,3 +53,12 @@ test("skip inventory comparisons across the flash separation only for affected i
       : {"Capex / revenue":0});
   }
 });
+
+test("WDC historical inventory comparisons require compatible filing dates",()=>{
+  const company="Western Digital";
+  const group=[revenue,gross,capex,close].map(row=>({...row,company,source_date:"2025-04-30"}));
+  for(const source_date of [undefined,"2024-01-30","2025-01-30"]){
+    expect(run([{...open,company,source_date}],group)).toEqual({"Capex / revenue":0});
+  }
+  expect(run([{...open,company,source_date:"2025-03-31"}],group)["Inventory growth"]).toBe(50);
+});

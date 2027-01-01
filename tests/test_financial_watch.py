@@ -311,3 +311,32 @@ def test_orphan_income_quarter_in_unrelated_annual_filing_does_not_override_matc
     q4, = [r for r in monitor.parse_sec("Microsoft", payload, {})
            if r["basis"]=="quarterly" and r["metric"]=="Gross profit"]
     assert q4["value"] == 5 and q4["calculated"]
+
+
+@pytest.mark.parametrize("tag", ["GrossProfit", "PaymentsToAcquirePropertyPlantAndEquipment"])
+def test_reported_quarters_match_their_own_annual_filing_across_years(tag):
+    # The latest annual filing must neither displace nor authorize an older Q4.
+    def year(y):
+        annual = dict(start=f"{y}-01-01", end=f"{y}-12-31", accn=str(y), form="10-K",
+                      filed=f"{y+1}-02-01", fp="FY", fy=y, val=100)
+        return [annual, dict(annual, start=f"{y}-10-01", val=y-2000)]
+
+    facts = year(2023) + year(2024)
+    facts.append(dict(facts[1], accn="2024", fy=2024, filed="2025-02-01", val=999))
+    payload = {"facts":{"us-gaap":{tag:{"units":{"USD":facts}}}}}
+    rows = monitor.parse_sec("Western Digital", payload, {})
+    assert sorted((r["period"], r["value"]) for r in rows if r["basis"] == "quarterly") == [
+        ("2023-12-31", 23), ("2024-12-31", 24)]
+
+
+def test_wdc_cumulative_cash_cannot_bridge_pre_and_post_separation_filings():
+    facts = [
+        dict(start="2024-06-29", end="2024-12-27", accn="second", form="10-Q",
+             filed="2025-01-31", fp="Q2", fy=2025, val=10),
+        dict(start="2024-06-29", end="2025-03-28", accn="third", form="10-Q",
+             filed="2025-04-30", fp="Q3", fy=2025, val=20),
+    ]
+    tag = "NetCashProvidedByUsedInOperatingActivities"
+    payload = {"facts":{"us-gaap":{tag:{"units":{"USD":facts}}}}}
+    assert monitor.parse_sec("Western Digital", payload, {}) == []
+    assert monitor.parse_sec("Microsoft", payload, {})[0]["value"] == 10

@@ -10,6 +10,13 @@ function date(text?: string) {
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,10) === text ? ms : NaN;
 }
 
+// Earlier WDC periods can be restated in later filings after the flash separation.
+export function filingSide(row:Fact) {
+  const filed=date(row.source_date);
+  if (!Number.isFinite(filed) || filed<date(row.period)) return "unknown";
+  return filed<date(flashSeparation) ? "before" : "after";
+}
+
 // An annual filing may contain both a reported quarter and a calculated residual.
 export function sameFlowEvidence(a: Fact, b: Fact) {
   const left=a.cumulative_inputs, right=b.cumulative_inputs;
@@ -57,6 +64,10 @@ export function cycleMetrics(facts: Fact[]) {
       if (!open || open.value==null || open.value<0) continue;
       // Opening and closing inventory may cover different businesses after the spin-off.
       if (flashIssuer(r.company) && open.period < flashSeparation && close.period >= flashSeparation) continue;
+      if (r.company==="Western Digital" && open.period<flashSeparation && open.filing!==close.filing) {
+        const side=filingSide(open);
+        if (side==="unknown" || side!==filingSide(close)) continue;
+      }
       if (open.value>0) add("Inventory growth",100*(close.value-open.value)/open.value,open);
       const gross = matched(group.filter(f=>f.metric==="Gross profit"));
       if (gross && gross.value!=null && r.value>gross.value)

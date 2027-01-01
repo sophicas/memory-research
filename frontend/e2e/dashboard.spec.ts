@@ -1037,6 +1037,7 @@ for(const zh of [false,true]){
     await page.goto("/industry");
     const table=page.getByRole("table",{name:zh?"财务历史":"Financial history"});
     await expect(table.getByRole("button",{name:/Western Digital/})).toContainText(zh?"分拆前":"Before separation");
+    await expect(table.getByRole("button",{name:/Western Digital/})).toContainText(zh?"核对披露口径":"Check filing scope");
     const button=table.getByRole("button",{name:/Sandisk/});
     await expect(button).toContainText(zh?"跨分拆日":"Spans separation");
     await button.click();

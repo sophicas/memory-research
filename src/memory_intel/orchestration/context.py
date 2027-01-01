@@ -183,7 +183,7 @@ LAM_PURCHASES = "Capex including intangibles"
 LAM_RESIDUAL = "Cash flow after Capex including intangibles"
 
 
-def _flow_quarters(entries, reported, label, *, cash):
+def _flow_quarters(entries, reported, label, *, cash, company):
     """Use consecutive YTD cash flows or annual less nine months for income statements."""
     spans = {"Q1": (84, 98), "Q2": (175, 189), "Q3": (266, 280), "FY": (364, 371)}
     previous = {"Q2": "Q1", "Q3": "Q2", "FY": "Q3"} if cash else {"FY": "Q3"}
@@ -224,6 +224,10 @@ def _flow_quarters(entries, reported, label, *, cash):
         if current["fy"] != prior["fy"] or current["filed"] <= prior["filed"]:
             continue
         if current["accn"] == prior["accn"]:
+            continue
+        # WDC began presenting flash as discontinued operations after the spin-off.
+        # Filing dates bracket a possible change in scope even with the same XBRL tag.
+        if company == "Western Digital" and prior["filed"] < "2025-02-21" <= current["filed"]:
             continue
         first = date.fromisoformat(prior["end"]) + timedelta(days=1)
         if not 84 <= (date.fromisoformat(current["end"]) - first).days + 1 <= 98:
@@ -278,7 +282,6 @@ def parse_sec(company, payload, meta):
         entries.sort(key=lambda r: (r.get("filed") or "", r.get("accn") or ""))
         domestic_flow = field in flows and annual_form == "10-K"
         cash = label in {"Operating cash flow", "Capex", LAM_PURCHASES}
-        annual_ends = set()
         annual_filings = set()
         for form, basis, low, high in [(annual_form, "annual", 350, 380),
                                        ("10-Q", "quarterly", 80, 100)]:
@@ -286,9 +289,8 @@ def parse_sec(company, payload, meta):
             for row in entries:
                 # Accept an explicit fourth-quarter flow in an annual filing.
                 q4 = (domestic_flow and basis == "quarterly" and row.get("form") in {"10-K", "10-K/A"}
-                      and row.get("end") in annual_ends
-                      and (cash or (row.get("fp") == "FY" and row.get("fy") and row.get("accn")
-                                    and (row["end"], row["fy"], row["accn"]) in annual_filings)))
+                      and row.get("fp") == "FY" and row.get("fy") and row.get("accn")
+                      and (row["end"], row["fy"], row["accn"], row["concept"]) in annual_filings)
                 if not q4 and row.get("form") not in (form, form + "/A"):
                     continue
                 end = row["end"]
@@ -305,19 +307,20 @@ def parse_sec(company, payload, meta):
                     raise ValueError("Conflicting values for one SEC filing and fiscal interval")
                 filings[row["accn"]] = row
             for start, end in sorted(intervals, key=lambda k: k[1], reverse=True):
+                filings = intervals[start, end]
                 if basis == "annual":
-                    annual_ends.add(end)
-                    annual_filings.update((end, f.get("fy"), f.get("accn")) for f in filings.values())
+                    annual_filings.update((end, f.get("fy"), f.get("accn"), f["concept"])
+                                          for f in filings.values() if f.get("fp") == "FY")
                 versions = [dict(filing=r["accn"], source_date=r.get("filed"), form=r["form"],
                                  concept=r["concept"], value=r["val"])
-                            for r in intervals[start, end].values()]
+                            for r in filings.values()]
                 # Comparative disclosures are evidence, never extra analytical observations.
                 result.append({**meta, **versions[-1], "company": company, "period": end,
                                "start": start, "metric": label, "unit": currency, "basis": basis,
                                "scope": "consolidated issuer results", "prior_filings": versions[:-1]})
         if domestic_flow:
             reported = {r["period"] for r in result if r["metric"] == label and r["basis"] == "quarterly"}
-            for quarter in _flow_quarters(entries, reported, label, cash=cash):
+            for quarter in _flow_quarters(entries, reported, label, cash=cash, company=company):
                 result.append(dict(meta, **quarter, company=company, metric=label, unit=currency,
                                    basis="quarterly", scope="consolidated issuer results"))
     # Both legs must have the same interval and filing chain.
