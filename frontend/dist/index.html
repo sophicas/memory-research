@@ -3,11 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      // Let the browser fetch the first view while the application bundle loads.
+      if (location.pathname === "/") {
+        for (const href of ["/api/overview/history?compact=true&leaders_only=true&counting=routes", "/api/geo/world"]) {
+          const link = document.createElement("link");
+          Object.assign(link, {rel: "preload", as: "fetch", crossOrigin: "anonymous", href});
+          document.head.append(link);
+        }
+      }
+    </script>
     <title>Global Memory Industry Intelligence</title>
-    <script type="module" crossorigin src="/assets/index-aWBDf-Qb.js"></script>
+    <script type="module" crossorigin src="/assets/index-C4mOCEnc.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-Rj5Z3Vq8.css">
   </head>
   <body class="bg-[#f7f8fa] text-[#051c2c] antialiased">
-    <div id="root"></div>
+    <div id="root"></div>
   </body>
 </html>

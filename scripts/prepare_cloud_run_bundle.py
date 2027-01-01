@@ -158,6 +158,10 @@ def main() -> int:
         import sys
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     bundle = prepare_bundle(args.source, args.output, precompute=args.prepare_history)
+    if args.prepare_history:
+        from memory_intel.api.prepared_overview import prepare_overview
+        prepare_overview(bundle, bundle / "data")
+        verify_public_paths(bundle)
     print(bundle)
     return 0
 

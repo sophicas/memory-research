@@ -213,6 +213,22 @@ def test_prepared_history_matches_aliases_mirrors_zeros_and_rejects_stale_cache(
     prepared = target / "prepared"
     assert not (prepared / "untrusted.txt").exists()
     files = [str(target / folder.name / "panel_2024-01.parquet")]
+    from memory_intel.api.prepared_overview import prepare_overview, read_overview
+    from fastapi.testclient import TestClient
+    from memory_intel.api.app import create_app
+    repo = Path(__file__).resolve().parents[1]
+    prepare_overview(repo, bundle / "data")
+    assert read_overview(repo, bundle / "data")
+    with TestClient(create_app(repo_root=repo, data_dir=bundle / "data")) as client:
+        url = "/api/overview/history?compact=true&leaders_only=true"
+        assert client.get(url).json()["kpis"]["total_trade_usd"] == 7
+        assert client.get(url + "&counting=declarations").json()["kpis"]["total_trade_usd"] == 15
+    pointer = target / "active.txt"
+    pointer.write_text("v20270101_000001")
+    assert read_overview(repo, bundle / "data") is None
+    pointer.write_text(folder.name)
+    (prepared / "overview.json.gz").write_bytes(b"bad")
+    assert read_overview(repo, bundle / "data") is None
     fast = HistoryPanel(prepared=prepared)
     reference = HistoryPanel()
     for mode in ("routes", "declarations"):

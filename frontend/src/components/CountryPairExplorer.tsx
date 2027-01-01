@@ -1,6 +1,7 @@
+import { REPORTING_COUNTRIES, RouteSource } from "./RouteSource";
 import { ZeroConflicts, type DeclarationPair } from "./ZeroConflicts";
 import { useEffect, useMemo, useState } from "react";
-import { EChartBox } from "./EChartBox";
+import { EChartBox } from "./DeferredChart";
 import { useI18n } from "../i18n";
 import { formatCountryOption, HS6_NAMES, iso2ToFlag, iso2ToName } from "../lib/countryLabels";
 
@@ -12,15 +13,9 @@ type HistoryResponse = {
   partners: [string, number | null, number | null][];
 };
 
-const DEFAULT_COUNTRIES = [
-  "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR",
-  "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO",
-  "SE", "SI", "SK", "US", "JP",
-];
-
 const COMMON_PARTNERS = [
-  ...DEFAULT_COUNTRIES,
-  "CN", "TW", "KR", "JP", "US", "HK", "SG", "MY", "VN", "TH", "PH", "ID",
+  ...REPORTING_COUNTRIES,
+  "CN", "TW", "KR", "HK", "SG", "MY", "VN", "TH", "PH", "ID",
   "IN", "GB", "CH", "CA", "MX", "BR", "IL", "AU", "AE", "TR", "NO",
 ];
 
@@ -38,8 +33,8 @@ function fmtCompactUsd(v: number | null): string {
 export function CountryPairExplorer() {
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
-  const [reporter, setReporter] = useState("NL");
-  const [partner, setPartner] = useState("");
+  const [countryA, setCountryA] = useState("NL");
+  const [countryB, setCountryB] = useState("");
   const [hs6, setHs6] = useState("854232");
   const [flow, setFlow] = useState<"import" | "export" | "both">("both");
   const [chartType, setChartType] = useState<"line" | "area" | "bar">("line");
@@ -54,8 +49,8 @@ export function CountryPairExplorer() {
     setImportData(null);
     setExportData(null);
     const fetchOne = async (f: "import" | "export") => {
-      const q = new URLSearchParams({ country: reporter, hs6, flow: f });
-      if (partner) q.set("partner", partner);
+      const q = new URLSearchParams({ country: countryA, hs6, flow: f });
+      if (countryB) q.set("partner", countryB);
       const r = await fetch("/api/history/pair?" + q, { signal: ctrl.signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return (await r.json()) as HistoryResponse;
@@ -67,6 +62,7 @@ export function CountryPairExplorer() {
       needExp ? fetchOne("export") : Promise.resolve(null),
     ])
       .then(([imp, exp]) => {
+        if (ctrl.signal.aborted) return;
         setImportData(imp);
         setExportData(exp);
         setPartnerList((imp ?? exp)?.countries.filter(code => /^[A-Z]{2}$/.test(code)) ?? []);
@@ -81,7 +77,7 @@ export function CountryPairExplorer() {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [reporter, partner, hs6, flow]);
+  }, [countryA, countryB, hs6, flow]);
 
   const partnerOptions = useMemo(() => {
     const base = new Set([...COMMON_PARTNERS, ...partnerList]);
@@ -127,12 +123,12 @@ export function CountryPairExplorer() {
   };
 
   const importPartnerShares = useMemo(
-    () => (partner || flow === "export" ? [] : computeShares(importData?.partners)),
-    [partner, flow, importData]
+    () => (countryB || flow === "export" ? [] : computeShares(importData?.partners)),
+    [countryB, flow, importData]
   );
   const exportPartnerShares = useMemo(
-    () => (partner || flow === "import" ? [] : computeShares(exportData?.partners)),
-    [partner, flow, exportData]
+    () => (countryB || flow === "import" ? [] : computeShares(exportData?.partners)),
+    [countryB, flow, exportData]
   );
 
   const rangeLabel =
@@ -196,11 +192,21 @@ export function CountryPairExplorer() {
               "出口为 A → B，进口为 B → A。出口申报缺失时采用进口方记录。"
             )}
           </p>
+          <div className="mt-2 flex items-center gap-2">
+            <strong className="text-xs">{countryA} ↔ {countryB || tr("All", "全部")}</strong>
+            {countryB && <button type="button" className="rounded border px-2 py-1 text-xs"
+              onClick={() => { setCountryA(countryB); setCountryB(countryA); }}>
+              {tr("Swap A and B", "交换 A 和 B")}
+            </button>}
+          </div>
           {!loading && <div className="flex gap-1 flex-wrap mt-1">
-            {Array.from(new Set([...(exportData?.sources ?? []), ...(importData?.sources ?? [])]
-              .map(([id, basis, side]) => [id.replace(/^trade_/, ""), basis,
-                side === "import" ? tr("Import fill","进口补缺") : tr("Export","出口申报")].join(" · "))))
-              .map(text => <span key={text} className="rounded bg-slate-100 px-2 py-1 text-[10px]">{text}</span>)}
+            {[exportData, importData].flatMap((result, i) => {
+              const other = countryB || tr("All", "全部");
+              const direction = i === 0 ? countryA + " → " + other : other + " → " + countryA;
+              return result?.sources.map(([source, basis, side]) =>
+                <RouteSource key={[direction, source, basis, side].join("/")}
+                  {...{direction, source, basis, side}}/>) ?? [];
+            })}
           </div>}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -233,8 +239,8 @@ export function CountryPairExplorer() {
             {tr("Country A", "经济体 A")}
           </span>
           <select
-            value={reporter}
-            onChange={(e) => { if (partner === e.target.value) setPartner(reporter); setReporter(e.target.value); }}
+            value={countryA}
+            onChange={(e) => { if (countryB === e.target.value) setCountryB(countryA); setCountryA(e.target.value); }}
             className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42]"
           >
             {partnerOptions.map((code) => (
@@ -250,12 +256,12 @@ export function CountryPairExplorer() {
             {tr("Country B", "经济体 B")}
           </span>
           <select
-            value={partner}
-            onChange={(e) => setPartner(e.target.value)}
+            value={countryB}
+            onChange={(e) => setCountryB(e.target.value)}
             className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42]"
           >
             <option value="">🌐 {tr("All observed partners", "全部有记录的伙伴")}</option>
-            {partnerOptions.filter(code => code !== reporter).map((code) => (
+            {partnerOptions.filter(code => code !== countryA).map((code) => (
               <option key={code} value={code}>
                 {formatCountryOption(code, chinese)}
               </option>
@@ -333,7 +339,7 @@ export function CountryPairExplorer() {
         </div>
       </div>
 
-      {partner && !loading && <ZeroConflicts chinese={chinese}
+      {countryB && !loading && <ZeroConflicts chinese={chinese}
         rows={[...(exportData?.zero_conflicts ?? []), ...(importData?.zero_conflicts ?? [])]}/>}
       {loading && periods.length === 0 ? (
         <div className="h-[250px] grid place-items-center text-xs text-[#64748b]">
@@ -379,7 +385,7 @@ export function CountryPairExplorer() {
       )}
 
       {/* Partner % Share Breakdown when All Partners is selected */}
-      {!partner && (exportPartnerShares.length > 0 || importPartnerShares.length > 0) && (
+      {!countryB && (exportPartnerShares.length > 0 || importPartnerShares.length > 0) && (
         <div className="pt-3 border-t border-[#edf0f4] space-y-3">
           <div className="flex items-baseline justify-between gap-2">
             <h3 className="text-xs font-semibold text-[#051c2c]">
@@ -405,7 +411,7 @@ export function CountryPairExplorer() {
                       <button
                         key={`${panel.key}-${row.code}`}
                         type="button"
-                        onClick={() => setPartner(row.code)}
+                        onClick={() => setCountryB(row.code)}
                         className="text-left group"
                       >
                         <div className="flex items-center justify-between gap-2 mb-0.5">

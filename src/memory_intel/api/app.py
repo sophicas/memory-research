@@ -111,6 +111,12 @@ class _CompressedJSON:
     def __init__(self, body: bytes):
         self.gzip = gzip.compress(body, compresslevel=4, mtime=0)
 
+    @classmethod
+    def from_gzip(cls, body: bytes):
+        payload = cls.__new__(cls)
+        payload.gzip = body
+        return payload
+
     def response(self, request: Request, media_type: str = "application/json") -> Response:
         accepted = request.headers.get("accept-encoding", "").lower()
         headers = {"Vary": "Accept-Encoding"}
@@ -1519,6 +1525,15 @@ def create_app(
         cached = _overview_history_cache.get(cache_key)
         if cached is not None:
             return cached.response(request)
+
+        if (not local_preview and compact and leaders_only and counting == "routes"
+                and not any((hs6, corridor, date_from, date_to))):
+            from memory_intel.api.prepared_overview import read_overview
+            prepared = read_overview(root, resolved_data)
+            if prepared is not None:
+                payload = _CompressedJSON.from_gzip(prepared)
+                _overview_history_cache[cache_key] = payload
+                return payload.response(request)
 
         files = sorted(str(p) for p in panel_dir.glob("panel_*.parquet")) + national_files + subscription_files
         if not files:

@@ -508,6 +508,10 @@ for (const zh of [false, true]) {
     await card.getByRole("combobox",{name:zh?"经济体 B":"Country B"}).selectOption("JP");
     await expect(card).toContainText(zh?"进口补缺":"Import fill");
     await expect(card).toContainText("-$12");
+    await expect(card.locator('[title="trade_jp_estat"]').filter({hasText:"CIF"})).toContainText("US → JP");
+    await expect(card.locator('[title="trade_jp_estat"]').filter({hasText:"FOB"})).toContainText("JP → US");
+    await card.getByRole("button",{name:zh?"交换 A 和 B":"Swap A and B"}).click();
+    await expect(card.getByRole("combobox",{name:zh?"经济体 A":"Country A"})).toHaveValue("JP");
     if (zh) await expect(page.getByLabel("起始月份").first()).toContainText("年");
   });
 }
@@ -611,5 +615,27 @@ for (const zh of [false, true]) {
     await expect(page.getByText(/854232XX/)).toBeVisible();
     await expect(page.getByText(zh?"未分配（XX）":"Unallocated (XX)",{exact:false}).first()).toContainText("10.0%");
     await expect(page.getByText("90.0%",{exact:true})).toBeVisible();
+  });
+}
+
+for (const zh of [false, true]) {
+  test("trade route preserves importer evidence " + (zh ? "ZH" : "EN"), async ({page}) => {
+    if (zh) await page.addInitScript(() => localStorage.setItem("language", "zh-CN"));
+    await page.route("**/api/trade/history*", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.counting = new URL(route.request().url()).searchParams.get("counting") || "routes";
+      data.rows = [{...data.rows[0], flow_code:"import", reporter_code_native:"JP",
+        partner_code_native:"US", source_id:"trade_jp_estat", valuation_basis:"CIF"}];
+      await route.fulfill({json:data});
+    });
+    await page.goto("/trade");
+    const row = page.locator("main table tbody tr").first();
+    await expect(row.locator("td").nth(1)).toHaveText(/US.*→.*JP/);
+    await expect(row.locator('[title="trade_jp_estat"]')).toContainText(zh?"CIF · 进口补缺":"CIF · Import fill");
+    await page.getByRole("combobox",{name:zh?"统计口径":"Counting"}).selectOption("declarations");
+    await expect(row.locator("td").nth(1)).toContainText("JP");
+    await expect(row.locator("td").nth(2)).toContainText("US");
+    await expect(row).toContainText("trade_jp_estat");
   });
 }

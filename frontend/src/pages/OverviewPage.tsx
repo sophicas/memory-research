@@ -13,7 +13,7 @@ import { TradeSummary } from "../components/TradeSummary";
 import { fmtUsd, fmtUsdMillions } from "../lib/format";
 import { formatFlowLabel } from "../lib/labels";
 import { ChartChoices } from "../components/ChartControls";
-import { EChartBox } from "../components/EChartBox";
+import { EChartBox } from "../components/DeferredChart";
 import { WorldMap, preloadWorld } from "../components/WorldMap";
 import type { OverviewResponse } from "../types";
 

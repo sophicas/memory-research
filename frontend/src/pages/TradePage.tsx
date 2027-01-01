@@ -1,3 +1,4 @@
+import { REPORTING_COUNTRIES, RouteSource } from "../components/RouteSource";
 import { iso2ToName, formatCountryOption } from "../lib/countryLabels";
 import { economyName } from "../economyNames";
 import { CountingRule } from "../components/CountingRule";
@@ -76,8 +77,8 @@ export function TradePage() {
   const [selectedRow, setSelectedRow] = useState<TradeObservation | null>(null);
   const [compareMode, setCompareMode] = useState<"line" | "area" | "bar" | "indexed">("line");
 
-  const routes = data?.counting === "routes" && !searchParams.has("reporter") && !searchParams.has("partner");
-  const countries = [...new Set([...(data?.facets?.reporters ?? []), ...(data?.facets?.partners ?? [])])].sort();
+  const routes = data ? data.counting === "routes" : searchParams.get("counting") !== "declarations";
+  const countries = [...new Set([...REPORTING_COUNTRIES, ...(data?.facets?.reporters ?? []), ...(data?.facets?.partners ?? [])])].sort();
   const endpoint = (row: TradeObservation, first: boolean) => {
     const fromReporter = first !== (routes && row.flow_code === "import");
     const code = fromReporter ? row.reporter_code_native : row.partner_code_native;
@@ -151,38 +152,58 @@ export function TradePage() {
         ),
         cell: (info) => <span className="code-mono text-slate-700">{info.getValue()}</span>,
       }),
-      columnHelper.accessor("reporter_name_native", {
-        header: () => (
-          <button
-            type="button"
-            onClick={() => toggleSort(routes ? "origin" : "reporter_name_native")}
-            className="inline-flex items-center gap-1 hover:text-sky-700"
-          >
-            {routes ? tr("Origin", "起运地") : tr("Reporter", "报告经济体")} <ArrowUpDown className="h-3 w-3" />
-          </button>
-        ),
-        cell: (info) => endpoint(info.row.original, true),
-      }),
-      columnHelper.accessor("partner_name_native", {
-        header: () => (
-          <button
-            type="button"
-            onClick={() => toggleSort(routes ? "destination" : "partner_name_native")}
-            className="inline-flex items-center gap-1 hover:text-sky-700"
-          >
-            {routes ? tr("Destination", "目的地") : tr("Partner", "贸易伙伴")} <ArrowUpDown className="h-3 w-3" />
-          </button>
-        ),
-        cell: (info) => endpoint(info.row.original, false),
-      }),
-      columnHelper.accessor("flow_code", {
-        header: routes ? tr("Evidence", "申报依据") : tr("Flow", "流向"),
-        cell: (info) => (
-          <span className="code-mono text-[11px] uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-            {routes ? (info.getValue() === "import" ? tr("Import fill", "进口补缺") : tr("Export", "出口申报")) : formatFlowLabel(info.getValue(), chinese)}
-          </span>
-        ),
-      }),
+      ...(routes ? [
+        columnHelper.display({
+          id: "route",
+          header: () => <div className="flex items-center gap-2">
+            <button type="button" onClick={() => toggleSort("origin")}>{tr("Origin", "起运地")} ↕</button>
+            <span>→</span>
+            <button type="button" onClick={() => toggleSort("destination")}>{tr("Destination", "目的地")} ↕</button>
+          </div>,
+          cell: ({row}) => <div className="flex items-center gap-3">
+            {endpoint(row.original, true)}<span className="text-slate-500">→</span>{endpoint(row.original, false)}
+          </div>,
+        }),
+        columnHelper.display({
+          id: "evidence",
+          header: tr("Source · Basis · Evidence", "来源 · 口径 · 申报依据"),
+          cell: ({row: {original: r}}) => <RouteSource source={r.source_id}
+            basis={r.valuation_basis ?? r.incoterm_basis} side={r.flow_code}/>,
+        }),
+      ] : [
+        columnHelper.accessor("reporter_name_native", {
+          header: () => (
+            <button
+              type="button"
+              onClick={() => toggleSort("reporter_name_native")}
+              className="inline-flex items-center gap-1 hover:text-sky-700"
+            >
+              {tr("Reporter", "报告经济体")} <ArrowUpDown className="h-3 w-3" />
+            </button>
+          ),
+          cell: (info) => endpoint(info.row.original, true),
+        }),
+        columnHelper.accessor("partner_name_native", {
+          header: () => (
+            <button
+              type="button"
+              onClick={() => toggleSort("partner_name_native")}
+              className="inline-flex items-center gap-1 hover:text-sky-700"
+            >
+              {tr("Partner", "贸易伙伴")} <ArrowUpDown className="h-3 w-3" />
+            </button>
+          ),
+          cell: (info) => endpoint(info.row.original, false),
+        }),
+        columnHelper.accessor("flow_code", {
+          header: tr("Flow", "流向"),
+          cell: (info) => (
+            <span className="code-mono text-[11px] uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+              {formatFlowLabel(info.getValue(), chinese)}
+            </span>
+          ),
+        }),
+      ]),
       columnHelper.accessor("product_code_native", {
         header: tr("HS Code", "HS 编码"),
         cell: (info) => (
@@ -215,7 +236,7 @@ export function TradePage() {
           </div>
         ),
       }),
-      columnHelper.accessor("valuation_basis", {
+      ...(!routes ? [columnHelper.accessor("valuation_basis", {
         header: tr("Basis", "口径"),
         cell: (info) => (
           <span className="code-mono uppercase text-[11px] text-slate-600">
@@ -226,7 +247,7 @@ export function TradePage() {
       columnHelper.accessor("source_id", {
         header: tr("Source", "来源"),
         cell: (info) => <span className="code-mono text-[11px] text-slate-600">{info.getValue()}</span>,
-      }),
+      })] : []),
       columnHelper.accessor("quality_status", {
         header: tr("Status", "状态"),
         cell: (info) => <StatusBadge status={info.getValue()} />,
