@@ -175,6 +175,7 @@ def countries():
 
 
 # Japan Customs chapter 85, 8542.32. Import and export schedules differ.
+# Historical code hierarchy and annual sources in docs/japan-memory-schedules.md.
 # https://www.customs.go.jp/yusyutu/2026_01_01/data/j_85.htm
 # https://www.customs.go.jp/tariff/2026_04_01/data/j_85.htm
 JP_MEMORY = {
@@ -202,7 +203,9 @@ def memory_label(source, flow, code, description, month=None):
     text = unicodedata.normalize("NFKC", str(description or "")).upper()
     if source == "trade_jp_estat":
         mapped = JP_MEMORY.get(flow, {}).get(str(code))
-        if mapped and (month is None or month >= "2022-01"):
+        if mapped and (month is None or (
+            "2007-01" <= month <= "2026-12" and re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", month)
+        )):
             return mapped
         for term, tag in (
             ("ダイナミック", "DRAM"),

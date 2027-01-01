@@ -37,23 +37,26 @@ def test_jp_schedule(flow, suffix, text, expected):
     assert memory_label("trade_jp_estat", flow, "854232" + suffix, text) == expected
 
 
-def test_existing_shards_in_both_views(tmp_path):
+@pytest.mark.parametrize("month,revision", [
+    ("2007-01", "HS2007"), ("2012-01", "HS2012"), ("2017-01", "HS2017"), ("2026-05", "HS2022"),
+])
+def test_existing_shards_in_both_views(tmp_path, month, revision):
     base = tmp_path / "national" / V
     base.mkdir(parents=True)
     (base.parent / "active.txt").write_text(V)
     (base / "manifest.json").write_text("{}")
     common = dict(
-        source_id="trade_jp_estat", month="2026-05", flow="export", reporter="JP", partner="US"
+        source_id="trade_jp_estat", month=month, flow="export", reporter="JP", partner="US"
     )
     pd.DataFrame(
         [
             dict(common, native_code="854232" + k, label="Unspecified ICs", usd=v)
             for k, v in [("911", 80), ("100", 20)]
         ]
-    ).to_parquet(base / "detail_JP_2026-05.parquet")
+    ).to_parquet(base / f"detail_JP_{month}.parquet")
     pd.DataFrame(
-        [dict(common, hs6="854232", usd=100.0, euros=None, kg=None, revision="HS2022")]
-    ).to_parquet(base / "panel_JP_2026-05.parquet")
+        [dict(common, hs6="854232", usd=100.0, euros=None, kg=None, revision=revision)]
+    ).to_parquet(base / f"panel_JP_{month}.parquet")
     (tmp_path / "history").mkdir()
     (tmp_path / "history/active.txt").write_text(V)
     app = create_app(

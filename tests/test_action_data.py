@@ -77,12 +77,17 @@ def test_deep_history_windows_and_resume(tmp_path):
         job.validate_resume(tmp_path, job.windows("2022-01", "2026-10"))
 
 
-def test_early_japan_requires_label_evidence():
+def test_japanese_schedule_boundaries_and_archived_labels():
     from memory_intel.orchestration.national import detail_label, memory_label
     args = ("trade_jp_estat", "export", "854232911")
-    assert memory_label(*args, "", "2017-01") == "Unspecified ICs"
+    for month in ("2006-12", "2010-13", "2027-01"):
+        assert memory_label(*args, "", month) == "Unspecified ICs"
     assert memory_label(*args, "ダイナミック", "2017-01") == "DRAM"
-    assert detail_label(*args, "Unspecified ICs", "2017-01") == "Unspecified ICs"
+    for month in ("2007-01", "2011-12", "2012-01", "2016-12", "2017-01", "2021-12"):
+        assert detail_label(*args, "Unspecified ICs", month) == "DRAM"
+        assert detail_label(args[0], "import", args[2], "Unspecified ICs", month) == "Unspecified ICs"
+        assert detail_label(args[0], "import", "854232031", "", month) == "Flash"
+        assert detail_label(args[0], "export", "854232919", "", month) == "Other RAM"
     assert detail_label(*args, "Unspecified ICs", "2022-01") == "DRAM"
 
 
