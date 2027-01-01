@@ -97,3 +97,16 @@ def test_range_limits():
     assert window("2025-01", "", "all") == ["2025-01"]
     with pytest.raises(ValueError):
         window("2017-01", "2026-10", "all")
+
+
+def test_singstat_market_codes_match_geography():
+    from pathlib import Path
+    from memory_intel.orchestration.wave1 import SINGSTAT_MARKETS
+    from memory_intel.orchestration.national import resolve_partner
+
+    iso = json.loads((Path(__file__).resolve().parents[1] / "config/geography/iso3166.json").read_text())
+    for label, (code, alpha3) in SINGSTAT_MARKETS.items():
+        assert iso[code] == alpha3
+        assert resolve_partner(dict(reporter="SG", partner_name=label, partner_native=label)) == code
+    assert SINGSTAT_MARKETS["CONGO"][0] == "CG"
+    assert SINGSTAT_MARKETS["CONGO, THE DEMOCRATIC REPUBLIC OF THE"][0] == "CD"

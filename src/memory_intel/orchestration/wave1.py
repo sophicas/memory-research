@@ -88,6 +88,20 @@ SINGSTAT_REGIONS = frozenset({
     "EUROPEAN UNION", "GCC", "LATIN AMERICA", "MIDDLE EAST", "NAFTA", "SOUTH ASIA",
 })
 SINGSTAT_MARKETS = {
+    # SingStat country codes distinguish Congo (CG) from DR Congo (CD).
+    # https://www.singstat.gov.sg/-/media/files/survey-forms/sianote.pdf
+    "CONGO": ("CG", "COG"),
+    "CONGO, THE DEMOCRATIC REPUBLIC OF THE": ("CD", "COD"),
+    "COTE D'IVOIRE": ("CI", "CIV"),
+    "FRENCH GUIANA": ("GF", "GUF"),
+    "GUINEA BISSAU": ("GW", "GNB"),
+    "IRAN (ISLAMIC REPUBLIC OF)": ("IR", "IRN"),
+    "MACEDONIA": ("MK", "MKD"),
+    "PITCAIRN": ("PN", "PCN"),
+    "ST. HELENA": ("SH", "SHN"),
+    "SWAZILAND": ("SZ", "SWZ"),
+    "US MINOR OUTLYING ISLANDS": ("UM", "UMI"),
+    "VATICAN (HOLY SEE)": ("VA", "VAT"),
     "BAHAMAS": ("BS", "BHS"),
     "COCOS (KEELING) ISLANDS": ("CC", "CCK"),
     "RUSSIAN FEDERATION": ("RU", "RUS"),
