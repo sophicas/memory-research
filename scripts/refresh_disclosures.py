@@ -9,6 +9,7 @@ manifest, log or raw artifact.
 from __future__ import annotations
 
 import argparse
+import calendar
 import html
 import json
 import math
@@ -16,6 +17,7 @@ import os
 import re
 import sys
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -95,29 +97,53 @@ def fetch_twse(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[lis
     return rows, coverage
 
 
-def _sk_period(slug: str, published: str) -> tuple[str | None, str | None]:
-    s = slug.lower()
-    m = re.search(r"q([1-4])[-_](20\d{2})", s)
-    if m:
-        q = int(m.group(1))
-        year = int(m.group(2))
-        if q == 4:
-            return f"{year:04d}-12-31", "annual"
-        month = q * 3
-        return f"{year:04d}-{month:02d}-{__import__('calendar').monthrange(year, month)[1]:02d}", "quarter"
-    m = re.search(r"(?:^|-)4q(\d{2})", s)
-    if m:
-        return f"{2000 + int(m.group(1)):04d}-12-31", "annual"
-    m = re.search(r"fy(\d{2,4})", s)
-    if m:
-        year = int(m.group(1)) if len(m.group(1)) == 4 else 2000 + int(m.group(1))
-        return f"{year:04d}-12-31", "annual"
-    # The issuer uses a few long-form fourth-quarter slugs. Their publication
-    # year is an acceptable period only when the title explicitly says 4Q.
-    if "fourth-quarter" in s or "4q" in s:
-        year = int(published[:4])
-        return f"{year:04d}-12-31", "annual"
-    return None, None
+def _sk_period(label: str, published: str) -> tuple[str | None, str | None]:
+    """A dated fiscal label or slug, never the publication year by itself."""
+    match = re.search(r"(?<![a-z0-9])(?:(?:([1-4])q|q([1-4]))|fy)[ _-]*(20[0-9]{2}|[0-9]{2})(?![0-9])",
+                      label.lower())
+    if not match:
+        return None, None
+    year = 2000 + int(match[3][-2:])
+    q = match[1] or match[2]
+    month = int(q or 4) * 3
+    return f"{year}-{month:02d}-{calendar.monthrange(year, month)[1]}", "quarter" if q else "annual"
+
+
+def _sk_cells(table):
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, flags=re.I | re.S):
+        yield [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", c))).strip()
+               for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, flags=re.I | re.S)]
+
+
+def _sk_table(table, published):
+    # The issuer sometimes puts the unit in a full-width row above the period.
+    rows = list(_sk_cells(table))
+    heading = " ".join(cell for row in rows[:2] for cell in row)
+    if not re.search(r"Unit\s*:\s*(?:Billion KRW|KRW Billion)\b", heading, re.I):
+        return
+    for cells in rows[:2]:
+        if len(cells) < 2:
+            continue
+        if not re.fullmatch(r"(?:fy|[1-4]q|q[1-4])[ _-]*(?:20)?[0-9]{2}", cells[1], re.I):
+            if not cells[1] and re.search(r"Unit\s*:", cells[0], re.I):
+                continue
+            return
+        period, basis = _sk_period(cells[1], published)
+        if period:
+            break
+    else:
+        return
+    labels = {"revenues": "Revenue", "revenue": "Revenue", "operating profit": "Operating income",
+              "net income": "Net income"}
+    for cells in rows:
+        if len(cells) < 2 or cells[0].lower() not in labels:
+            continue
+        text = cells[1].replace("−", "-").strip()
+        if text.startswith("(") and text.endswith(")"):
+            text = "-" + text[1:-1].strip()
+        if not re.fullmatch(r"-?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]{1,9})?", text):
+            continue
+        yield period, basis, labels[cells[0].lower()], int(Decimal(text.replace(",", "")) * 10**9)
 
 
 def fetch_skhynix(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[list[dict], dict]:
@@ -132,28 +158,26 @@ def fetch_skhynix(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[
         content = post.get("content", {}).get("rendered", "")
         if "<table" not in content.lower():
             continue
-        period, basis = _sk_period(str(post.get("slug", "")), str(post.get("date", "")))
-        if not period:
+        published = str(post.get("date") or "")[:10]
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", published):
             continue
         for table in re.findall(r"<table[^>]*>(.*?)</table>", content, flags=re.I | re.S):
-            unit_match = re.search(r"Unit\s*:\s*([^<]+)", table, flags=re.I)
-            unit_text = re.sub(r"\s+", " ", html.unescape(unit_match.group(1))).strip() if unit_match else ""
-            if "billion" not in unit_text.lower() or "krw" not in unit_text.lower():
-                continue
-            for row_html in re.findall(r"<tr[^>]*>(.*?)</tr>", table, flags=re.I | re.S):
-                cells = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", c))).strip() for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row_html, flags=re.I | re.S)]
-                if len(cells) < 2:
+            for period, basis, metric, value in _sk_table(table, published):
+                if period > published:
                     continue
-                label = cells[0].lower()
-                metric = next((metric for needle, metric in (("revenues", "Revenue"), ("revenue", "Revenue"), ("operating profit", "Operating income"), ("net income", "Net income")) if needle in label), None)
-                if metric is None:
-                    continue
-                value = _num(re.sub(r"[^0-9.\-]", "", cells[1]))
-                if value is None:
-                    continue
-                source_date = str(post.get("date", ""))[:10] or retrieved[:10]
-                records.append({"company": "SK hynix", "company_id": "KR:00164779", "period": period, "basis": basis, "metric": metric, "unit": "KRW", "value": value * 1_000_000_000, "currency": "KRW", "source": "SK hynix newsroom", "url": _clean_url(str(post.get("link", SK_URL))), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": str(post.get("id")), "scope": "consolidated issuer results"})
-    deduped = list({(x["period"], x["metric"]): x for x in reversed(records)}.values())
+                records.append(dict(company="SK hynix", company_id="KR:00164779", period=period,
+                                    basis=basis, metric=metric, unit="KRW", value=value, currency="KRW",
+                                    source="SK hynix newsroom", url=_clean_url(str(post.get("link", SK_URL))),
+                                    retrieved=retrieved, vintage=published, source_date=published,
+                                    filing=str(post.get("id")), scope="consolidated issuer results"))
+    by_period = {}
+    for row in sorted(records, key=lambda r: r["source_date"]):
+        key = (row["period"], row["basis"], row["metric"])
+        old = by_period.get(key)
+        if old and old["source_date"] == row["source_date"] and old["value"] != row["value"]:
+            raise ValueError("Conflicting SK hynix earnings for the same reporting period")
+        by_period[key] = row
+    deduped = list(by_period.values())
     return deduped, {"company": "SK hynix", "company_id": "KR:00164779", "source": "SK hynix newsroom", "status": "reported" if deduped else "unavailable", "reason": "Official issuer newsroom HTTP 200; records parsed from reported KRW tables" if deduped else "No parseable reported table", "record_count": len(deduped)}
 
 

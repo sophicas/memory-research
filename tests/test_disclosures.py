@@ -149,3 +149,43 @@ def test_refresh_keeps_tpex_history_and_monthly_twse_distinct(monkeypatch, tmp_p
     assert all(r["source_date"] is None for r in output["records"] if r["company_id"] == "TW:2408")
     phison = next(c for c in output["coverage"] if c.get("company_id") == "TW:8299")
     assert phison["status"] == "unavailable" and phison["retained_count"] == 1
+
+
+def test_sk_hynix_annual_and_q4_tables_survive_in_either_order(tmp_path):
+    import httpx
+    from scripts.refresh_disclosures import fetch_skhynix
+
+    annual = """<table><tr><th>Unit: Billion KRW</th><th>FY25</th><th>YoY</th></tr>
+      <tr><th>FY24</th><th>Change</th></tr>
+      <tr><td>Revenues</td><td>1,234.5</td><td>200</td></tr></table>"""
+    quarter = """<table><tr><th colspan="6">Unit: Billion KRW</th></tr>
+      <tr><th></th><th><strong>4Q25</strong></th><th>QoQ</th></tr>
+      <tr><td>Revenue</td><td>42.1</td><td>38</td></tr>
+      <tr><td>Operating Profit</td><td>0</td></tr>
+      <tr><td>Net Income</td><td>(2.3)</td></tr></table>"""
+    for content in [annual + quarter, quarter + annual]:
+        post = dict(slug="announces-fy25-results", date="2026-01-28T00:00:00", id=1,
+                    content={"rendered":content})
+        with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=[post]))) as c:
+            rows, coverage = fetch_skhynix(c, tmp_path, "2026-12-01")
+        assert coverage["record_count"] == 4
+        assert {r["period"] for r in rows} == {"2025-12-31"}
+        assert {(r["basis"], r["metric"]):r["value"] for r in rows} == {
+            ("annual", "Revenue"):1234500000000, ("quarter", "Revenue"):42100000000,
+            ("quarter", "Operating income"):0, ("quarter", "Net income"):-2300000000}
+
+
+def test_sk_hynix_rejects_ambiguous_columns_and_units():
+    from scripts.refresh_disclosures import _sk_table
+    assert _sk_period("fourth-quarter-results", "2026-01-28") == (None, None)
+    assert _sk_period("4q24", "2025-01-28") == ("2024-12-31", "quarter")
+    html = """<tr><td>Unit: Billion KRW</td><th>3Q26</th><td>YoY</td></tr>
+              <tr><td>2Q26</td><td>3Q25</td></tr>
+              <tr><td>Net Income</td><td>−1.5</td></tr>"""
+    def read(text):
+        return list(_sk_table(text, "2026-10-28"))
+    assert read(html) == [("2026-09-30", "quarter", "Net income", -1500000000)]
+    assert not read(html.replace("3Q26","QoQ"))
+    assert not read(html.replace("3Q26","3Q26 vs 3Q25"))
+    assert not read(html.replace("Billion", "Million"))
+    assert not read(html.replace("−1.5", "3.5%"))

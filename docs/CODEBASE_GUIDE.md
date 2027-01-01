@@ -667,6 +667,14 @@ magnitude from operating cash flow for FCF. The source link targets the
 current report. The calculation displays both filing numbers. The report
 code and receipt number do not establish an original publication date.
 
+The [SK hynix newsroom](https://news.skhynix.com/en/) releases for FY2024 and FY2025
+each include an annual table and a separate fourth-quarter table. Read the
+period from the first amount column in each KRW billion table. Keep the
+reporting basis in the uniqueness key because both periods end in December.
+Do not infer a period from the publication year or treat comparison columns
+as new filings. A Q4 newsroom value and a calculated OpenDART Q4 value are
+two sources for comparison and must never be added together.
+
 ### Kioxia annual history
 
 With EDINET configured, context refresh uses [Kioxia IR announcements](https://www.kioxia-holdings.com/ja-jp/ir/news.html)
