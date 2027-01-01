@@ -1,5 +1,11 @@
 name: Reconcile sealed Singapore research candidates
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      trace:
+        description: Compare missing components with native HS6 and HS4 searches
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -10,6 +16,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - start: '2007-11'
@@ -50,5 +57,14 @@ jobs:
         with:
           name: sg-investigations-${{ matrix.start }}
           path: sg-investigations.json
+          retention-days: 14
+          if-no-files-found: error
+      - if: inputs.trace
+        run: python -m scripts.trace_sg
+      - if: inputs.trace
+        uses: actions/upload-artifact@v6
+        with:
+          name: sg-trace-${{ matrix.start }}
+          path: sg-trace.json
           retention-days: 14
           if-no-files-found: error

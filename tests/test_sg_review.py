@@ -184,3 +184,41 @@ def test_empty_product_is_diagnosed_not_filled_as_zero():
     assert diagnostic["period_matches"] == 1 and diagnostic["matching_parents"] == 0
     assert len(diagnostic["sha256"]) == 1
     assert "value" not in diagnostic
+
+
+def test_native_trace_requires_matching_hash_and_broader_search():
+    import hashlib
+    from scripts.trace_sg import trace
+
+    adapter = build_default_registry().create_adapter("trade_sg_singstat")
+    rows = [dict(period="2009 Mar", market="Canada", tradeType=flow, hs6Products="854232 - IC",
+                 value="321") for flow in ("Domestic Exports", "Merchandise Exports")]
+    raw = fixture(rows)
+    case = dict(month="2009-03", market="CANADA", missing="RE-EXPORTS",
+                source_hashes=[hashlib.sha256(raw).hexdigest()])
+    calls = []
+
+    def get(url, params, headers):
+        calls.append(params["search"])
+        if params["search"] == "854232":
+            return raw
+        if "cursor" not in params:
+            return fixture([dict(rows[0], hs6Products="854231 - Other")], more=True)
+        return fixture(rows)
+
+    result = trace(adapter, get, case)
+    assert result["status"] == "absent_matching_response"
+    assert calls == ["854232", "8542", "8542"]
+    assert "value" not in json.dumps(result)
+    assert trace(adapter, get, dict(case, source_hashes=[]))["status"] == "absent_current_response_changed"
+    rows.append(dict(rows[0], tradeType="Re-Exports", hs8Products="85423200 - Memory", value=None))
+    assert trace(adapter, get, case)["status"] == "search_disagreement"
+    assert trace(adapter, lambda *_: fixture(rows), case)["status"] == "raw_component_present"
+
+
+def test_native_trace_rejects_partial_response():
+    from scripts.trace_sg import raw_slice
+
+    adapter = build_default_registry().create_adapter("trade_sg_singstat")
+    with pytest.raises(ValueError, match="continuation"):
+        raw_slice(adapter, lambda *_: fixture([], True), "2010-01", "8542")
