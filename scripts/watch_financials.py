@@ -38,7 +38,7 @@ def outside_window(key, facts):
 
 def check(client, cik, company, old, agent):
     headers = {"User-Agent": agent}
-    if old.get("facts") and old.get("concept_version") == 3:
+    if old.get("facts") and old.get("concept_version") == 4:
         for name, header in (("etag", "If-None-Match"), ("modified", "If-Modified-Since")):
             if old.get(name):
                 headers[header] = old[name]
@@ -72,7 +72,7 @@ def check(client, cik, company, old, agent):
         if prior and not prior.keys() & facts.keys():
             raise ValueError("No comparable facts")
         status = "baseline" if not prior else "changed" if any(changes.values()) else "unchanged"
-        return {"facts": facts, "full_history": True, "cash_quarters": True, "concept_version": 3, "etag": response.headers.get("etag"),
+        return {"facts": facts, "full_history": True, "cash_quarters": True, "concept_version": 4, "etag": response.headers.get("etag"),
                 "modified": response.headers.get("last-modified")}, dict(status=status, **changes)
     raise RuntimeError("SEC unavailable")
 

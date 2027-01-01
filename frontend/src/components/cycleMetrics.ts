@@ -7,6 +7,14 @@ function date(text?: string) {
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,10) === text ? ms : NaN;
 }
 
+// An annual filing may contain both a reported quarter and a calculated residual.
+export function sameFlowEvidence(a: Fact, b: Fact) {
+  const left=a.cumulative_inputs, right=b.cumulative_inputs;
+  if (!left && !right) return true;
+  return !!left && !!right && left.length===2 && right.length===2 &&
+    left.every((x,i)=>x.filing===right[i].filing && x.start===right[i].start && x.period===right[i].period);
+}
+
 // A fiscal year's closing balance can also open the next first quarter.
 const key = (f:Fact, end=f.period) => JSON.stringify([f.company,f.source,f.scope,end]);
 export function cycleMetrics(facts: Fact[]) {
@@ -32,7 +40,7 @@ export function cycleMetrics(facts: Fact[]) {
       if (!(r.basis==="annual" ? days>=364 && days<=371 :
           ["quarter","quarterly"].includes(r.basis) && days>=84 && days<=98)) continue;
       const matched = (rows: Fact[], instant=false) => unique(rows) &&
-        rows.find(f=>f.filing===r.filing && f.unit===r.unit && (instant ? !f.start : f.start===r.start));
+        rows.find(f=>f.filing===r.filing && f.unit===r.unit && (instant ? !f.start : f.start===r.start && sameFlowEvidence(f,r)));
       const add = (metric:string, value:number, opening?:Fact) => {
         if (Number.isFinite(value) && ![...group,...result].some(f=>f.metric===metric))
           result.push({...r,metric,value,unit:metric==="Inventory days"?"days":"%",derived:true,opening});

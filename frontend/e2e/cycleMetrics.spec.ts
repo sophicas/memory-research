@@ -31,3 +31,14 @@ test("Flow ratios require matching periods, currencies and filings",()=>{
   expect(run([open],[revenue,{...revenue,value:201},gross,close,capex])).toEqual({});
   expect(run([open],[revenue,gross,capex,close].map(f=>({...f,period:"2024-06-30"})))).toEqual({});
 });
+
+
+test("Quarter ratios require compatible cumulative inputs",()=>{
+  const inputs=[{filing:"Q1",form:"10-K",start:"2023-04-01",period:"2024-03-31",value:300},
+    {filing:"prior",form:"10-Q",start:"2023-04-01",period:"2023-12-31",value:100}];
+  const rev={...revenue,cumulative_inputs:inputs};
+  const profit={...gross,cumulative_inputs:inputs.map(x=>({...x,value:x.value/2}))};
+  expect(run([open],[rev,profit,capex,close])).toEqual({"Inventory days":22.75,"Inventory growth":50});
+  const other=inputs.map(x=>({...x,filing:"changed"}));
+  expect(run([open],[rev,{...profit,cumulative_inputs:other},close])).toEqual({"Inventory growth":50});
+});

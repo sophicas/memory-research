@@ -11,6 +11,7 @@ import duckdb
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from memory_intel.orchestration.disclosures import load_disclosures
+from memory_intel.orchestration.company_coverage import company_coverage
 from memory_intel.orchestration.history_panel import HistoryPanel
 from memory_intel.orchestration.local_preview import subscription_panel
 from memory_intel.orchestration.national import active_national
@@ -64,16 +65,12 @@ def audit(root, vintage):
         records += json.loads((pointer.parent / (version + ".json")).read_text(encoding="utf8"))[
             "financials"
         ]
-    names = [r["company"].lower() for r in records if r.get("value") is not None]
-    missing = [
-        name
-        for name in ("Kioxia", "Samsung", "SK hynix", "Micron", "Western Digital", "Sandisk")
-        if not any(name.lower() in n and "/" not in n for n in names)
-    ]
+    financial = company_coverage(records)
     return dict(
         vintage=vintage,
         world_failures=gaps,
-        missing_companies=missing,
+        missing_companies=financial["missing_required"],
+        absent_tracked_issuers=financial["absent"],
         comtrade=metadata["coverage"],
         reporters={
             r: dict(rows=n, months=m, kg_estimated_pct=k, unmatched_pct=u, matched_same_revision_pct=v)

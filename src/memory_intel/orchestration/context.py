@@ -183,10 +183,10 @@ LAM_PURCHASES = "Capex including intangibles"
 LAM_RESIDUAL = "Cash flow after Capex including intangibles"
 
 
-def _cash_quarters(entries, reported, label):
-    """Yield standalone cash flows only from unambiguous consecutive YTD periods."""
+def _flow_quarters(entries, reported, label, *, cash):
+    """Use consecutive YTD cash flows or annual less nine months for income statements."""
     spans = {"Q1": (84, 98), "Q2": (175, 189), "Q3": (266, 280), "FY": (364, 371)}
-    previous = {"Q2": "Q1", "Q3": "Q2", "FY": "Q3"}
+    previous = {"Q2": "Q1", "Q3": "Q2", "FY": "Q3"} if cash else {"FY": "Q3"}
     buckets = {}
     for row in entries:
         fp = row.get("fp")
@@ -276,15 +276,19 @@ def parse_sec(company, payload, meta):
         entries = [dict(row, concept=tag) for tag in tags
                    for row in facts.get(tag, {}).get("units", {}).get(currency, [])]
         entries.sort(key=lambda r: (r.get("filed") or "", r.get("accn") or ""))
-        cash = label in {"Operating cash flow", "Capex", LAM_PURCHASES} and annual_form == "10-K"
+        domestic_flow = field in flows and annual_form == "10-K"
+        cash = label in {"Operating cash flow", "Capex", LAM_PURCHASES}
         annual_ends = set()
+        annual_filings = set()
         for form, basis, low, high in [(annual_form, "annual", 350, 380),
                                        ("10-Q", "quarterly", 80, 100)]:
             intervals = {}
             for row in entries:
                 # Accept an explicit fourth-quarter flow in an annual filing.
-                q4 = (cash and basis == "quarterly" and row.get("form") in {"10-K", "10-K/A"}
-                      and row.get("end") in annual_ends)
+                q4 = (domestic_flow and basis == "quarterly" and row.get("form") in {"10-K", "10-K/A"}
+                      and row.get("end") in annual_ends
+                      and (cash or (row.get("fp") == "FY" and row.get("fy") and row.get("accn")
+                                    and (row["end"], row["fy"], row["accn"]) in annual_filings)))
                 if not q4 and row.get("form") not in (form, form + "/A"):
                     continue
                 end = row["end"]
@@ -303,6 +307,7 @@ def parse_sec(company, payload, meta):
             for start, end in sorted(intervals, key=lambda k: k[1], reverse=True):
                 if basis == "annual":
                     annual_ends.add(end)
+                    annual_filings.update((end, f.get("fy"), f.get("accn")) for f in filings.values())
                 versions = [dict(filing=r["accn"], source_date=r.get("filed"), form=r["form"],
                                  concept=r["concept"], value=r["val"])
                             for r in intervals[start, end].values()]
@@ -310,16 +315,16 @@ def parse_sec(company, payload, meta):
                 result.append({**meta, **versions[-1], "company": company, "period": end,
                                "start": start, "metric": label, "unit": currency, "basis": basis,
                                "scope": "consolidated issuer results", "prior_filings": versions[:-1]})
-        if cash:
+        if domestic_flow:
             reported = {r["period"] for r in result if r["metric"] == label and r["basis"] == "quarterly"}
-            for quarter in _cash_quarters(entries, reported, label):
+            for quarter in _flow_quarters(entries, reported, label, cash=cash):
                 result.append(dict(meta, **quarter, company=company, metric=label, unit=currency,
                                    basis="quarterly", scope="consolidated issuer results"))
     # Both legs must have the same interval and filing chain.
     periods = {}
     for row in result:
         periods.setdefault((row["basis"], row["start"], row["period"], row["filing"]), {})[row["metric"]] = row
-    for metrics in periods.values():
+    for _, metrics in sorted(periods.items(), key=lambda item: item[0][2]):
         for left, right, label in [("Gross profit", "Revenue", "Gross margin"),
                                    ("Operating cash flow", "Capex", "FCF"),
                                    ("Operating cash flow", LAM_PURCHASES, LAM_RESIDUAL)]:

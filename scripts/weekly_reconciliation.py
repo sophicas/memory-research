@@ -8,6 +8,7 @@ from scripts.action_data import audit as audit_national, windows
 from scripts.audit_pairs import audit
 from scripts.stage_japan import MONTHS, VINTAGE
 from memory_intel.orchestration.revisions import check_release
+from memory_intel.orchestration.company_coverage import REQUIRED, company_coverage
 
 
 def compare_signals(db, current, observations, previous=None):
@@ -100,12 +101,15 @@ def run(root, baseline, previous=None, *, archives=Path("archives")):
         raise ValueError("US World reconciliation incomplete")
     context = json.loads(active("context").with_suffix(".json").read_text(encoding="utf8"))
     disclosures = json.loads((root / "disclosures/active.json").read_text(encoding="utf8"))
-    companies = {r["company"].lower() for r in context["financials"] + disclosures["records"]
-                 if r.get("value") is not None and "/" not in r["company"]}
-    required = ["Kioxia", "Samsung", "SK hynix", "Micron", "Western Digital", "Sandisk"]
-    missing = [name for name in required if not any(name.lower() in c for c in companies)]
+    financial = company_coverage(context["financials"] + disclosures["records"])
+    required = list(REQUIRED)
+    missing = financial["missing_required"]
     if missing:
         raise ValueError(f"Missing company values for {missing}")
+    issuer_rows = financial["issuers"]
+    no_quarters = sum("quarterly" in r["no_revenue_bases"] for r in issuer_rows.values())
+    holes = sum(len(s["gaps"]) for r in issuer_rows.values()
+                for s in r["metrics"]["Revenue"] if s["basis"] == "quarterly")
     revisions = check_release(baseline, root, output / "revisions")
     with duckdb.connect(config={"threads": 2, "memory_limit": "512MB"}) as db:
         cn8 = historical_cn8(db, archives, history)
@@ -134,6 +138,10 @@ def run(root, baseline, previous=None, *, archives=Path("archives")):
         f"National records added {revisions['panel'].get('added', 0):,}. "
         f"Financial records absent from the candidate {revisions['financials'].get('removed', 0):,}.",
         "Retain the prior financial snapshot until missing observations are reviewed.",
+        f"Company coverage includes {len(issuer_rows)} tracked issuers. "
+        f"{len(financial['absent'])} have no usable values and {no_quarters} lack quarterly revenue.",
+        f"Quarterly revenue has {holes} internal gaps across separate source series. "
+        "These are discontinuities, not counts of missing quarters. See weekly.json for interval checks.",
         f"Disclosure rows removed {disclosures_audit['counts'].get('removed', 0):,}, "
         f"revised {disclosures_audit['counts'].get('revised', 0):,}, "
         f"retained from earlier snapshots {disclosures_audit['retained']:,}.",
@@ -157,7 +165,8 @@ def run(root, baseline, previous=None, *, archives=Path("archives")):
     (output / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf8")
     (output / "weekly.json").write_text(json.dumps(dict(changes=changes, revisions=revisions,
         historical_cn8=cn8, national_vintage=national.name, jp_memory_only_months=MONTHS,
-        required_companies=required, missing_eu_months=meta["missing"], grouped=grouped), indent=2))
+        required_companies=required, company_coverage=financial,
+        missing_eu_months=meta["missing"], grouped=grouped), indent=2))
 
 
 if __name__ == "__main__":

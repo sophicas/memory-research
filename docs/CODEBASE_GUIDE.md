@@ -639,6 +639,33 @@ history aborts the refresh before replacing the active file. This protects
 newly observed periods and cannot restore prior months missing from all
 available snapshots.
 
+### Financial interval checks
+
+The encrypted weekly.json report includes company_coverage for configured
+filing issuers. Annual, quarterly, cumulative, monthly and closing balance
+observations stay separate. The six required manufacturers retain their
+presence check. A combined Sandisk and Western Digital label cannot satisfy
+either company. Other missing issuers remain visible without blocking trade
+checks. A known issuer with monthly revenue alone has no quarterly coverage.
+
+The gap count measures discontinuities between observed quarterly revenue
+intervals within a source, scope and unit. It cannot detect missing years
+before or after the observed range. Each annual or quarterly revenue interval
+lists flow metrics without an unambiguous match on both dates. Balances need
+the same end date. Noncurrent debt alone does not satisfy total debt.
+Missing means unavailable for this comparison, even when the metric exists
+in another source or is inapplicable to an issuer. Review unspecified scopes
+before comparing firms. Counts are observations, never sums of issuer values.
+
+SEC income statement quarters use an explicit three-month amount when
+available, including a fiscal year-end period in a 10-K. Otherwise Q4 can
+be calculated as fiscal-year flow less nine-month flow using the same
+concept, fiscal year, start date, currency and compatible accession dates.
+Conflicting comparative amounts block subtraction. The calculation preserves
+both inputs. No quarter is calculated by subtracting balances or percentages.
+A ratio combining two derived flows requires matching input filings and
+intervals. The first SEC watch with concept version 4 refreshes older caches.
+
 ### Korean consolidated accounts
 
 The opt-in context refresh requests Samsung Electronics and SK hynix from

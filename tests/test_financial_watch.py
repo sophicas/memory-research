@@ -249,3 +249,65 @@ def test_metric_gaps_require_comparable_fiscal_intervals():
     assert coverage["annual"]["metrics"]["Capex"]["status"] == "missing"
     assert q["FCF"]["stale"] is None
     assert "quarterly" not in monitor.metric_coverage(facts, "ASML")
+
+
+def _fy_income():
+    def facts(full, nine):
+        return {"units": {"USD": [
+            dict(start="2024-07-01", end="2025-03-31", form="10-Q", fp="Q3", fy=2025,
+                 filed="2025-04-28", accn="third", val=nine),
+            dict(start="2024-07-01", end="2025-06-30", form="10-K", fp="FY", fy=2025,
+                 filed="2025-07-30", accn="year", val=full),
+        ]}}
+    return {"facts": {"us-gaap": {
+        "RevenueFromContractWithCustomerExcludingAssessedTax": facts(110, 90),
+        "GrossProfit": facts(42, 37), "NetIncomeLoss": facts(10, 14),
+        "ResearchAndDevelopmentExpense": facts(8, 8), "OperatingIncomeLoss": facts(18, 16),
+    }}}
+
+
+def test_income_q4_matched_fiscal_period_and_evidence():
+    rows = monitor.parse_sec("Microsoft", _fy_income(), {})
+    q4 = {r["metric"]: r for r in rows if r["basis"] == "quarterly"}
+    assert {k:r["value"] for k,r in q4.items()} == {
+        "Revenue":20, "Gross profit":5, "Net income":-4, "R&D":0, "Operating income":2, "Gross margin":25}
+    assert q4["Gross margin"]["input_filings"] == ["year", "third"]
+    assert [v["value"] for v in q4["Revenue"]["cumulative_inputs"]] == [110, 90]
+    assert all(r["start"]=="2025-04-01" and r["period"]=="2025-06-30" for r in q4.values())
+
+
+def test_reported_q4_precedes_calculation_and_does_not_mix_margin_chain():
+    payload = _fy_income()
+    facts = payload["facts"]["us-gaap"]["GrossProfit"]["units"]["USD"]
+    facts.append(dict(facts[-1], start="2025-04-01", val=6))
+    rows = [r for r in monitor.parse_sec("Microsoft", payload, {}) if r["basis"]=="quarterly"]
+    profit, = [r for r in rows if r["metric"]=="Gross profit"]
+    assert profit["value"] == 6 and not profit.get("calculated")
+    assert not any(r["metric"]=="Gross margin" for r in rows)
+
+
+@pytest.mark.parametrize("change", [dict(fy=2024), dict(start="2024-07-02"), dict(fp="Q2"),
+                                    dict(accn="year"), dict(filed="2025-08-02")])
+def test_q4_rejects_invalid_income_chain(change):
+    payload = _fy_income()
+    facts = payload["facts"]["us-gaap"]["GrossProfit"]["units"]["USD"]
+    facts[0].update(change)
+    assert not any(r["metric"]=="Gross profit" and r["basis"]=="quarterly"
+                   for r in monitor.parse_sec("Microsoft", payload, {}))
+
+
+def test_q4_rejects_changed_ytd_comparative():
+    payload = _fy_income()
+    facts = payload["facts"]["us-gaap"]["GrossProfit"]["units"]["USD"]
+    facts.append(dict(facts[0], form="10-Q/A", accn="amended", val=38))
+    assert not any(r["metric"]=="Gross profit" and r["basis"]=="quarterly"
+                   for r in monitor.parse_sec("Microsoft", payload, {}))
+
+
+def test_orphan_income_quarter_in_unrelated_annual_filing_does_not_override_matched_chain():
+    payload = _fy_income()
+    facts = payload["facts"]["us-gaap"]["GrossProfit"]["units"]["USD"]
+    facts.append(dict(facts[-1], start="2025-04-01", accn="other", val=700))
+    q4, = [r for r in monitor.parse_sec("Microsoft", payload, {})
+           if r["basis"]=="quarterly" and r["metric"]=="Gross profit"]
+    assert q4["value"] == 5 and q4["calculated"]

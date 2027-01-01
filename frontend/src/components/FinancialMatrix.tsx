@@ -1,4 +1,4 @@
-import { cycleMetrics } from "./cycleMetrics";
+import { cycleMetrics, sameFlowEvidence } from "./cycleMetrics";
 import { Fragment, useMemo, useState } from "react";
 import { useI18n } from "../i18n";
 
@@ -58,7 +58,7 @@ function groupFacts(facts:Fact[], all:Fact[]) {
       const revenue=group.filter(f=>f.metric==="Revenue");
       if(distinct(numerator)||distinct(revenue)) continue;
       for(const n of numerator){
-        const d=revenue.find(r=>r.unit===n.unit && r.start===n.start && r.filing===n.filing);
+        const d=revenue.find(r=>r.unit===n.unit && r.start===n.start && r.filing===n.filing && sameFlowEvidence(r,n));
         if(n.filing && n.start && n.value!=null && d?.value!=null && d.value>0){
           group.push({...n,metric:margin,value:100*n.value/d.value,unit:"%",derived:true});
           break;
