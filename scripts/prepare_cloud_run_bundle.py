@@ -133,19 +133,18 @@ def prepare_bundle(source: Path, output: Path, *, precompute=False) -> Path:
     _normalize_permissions(bundle_data)
     (output / "Procfile").write_text(PROCFILE, encoding="utf-8")
     (output / ".gcloudignore").write_text(GCLOUDIGNORE, encoding="utf-8")
-    forbidden = [
-        p
-        for p in output.rglob("*")
-        if p.is_file()
-        and (
-            p.name.startswith(".env")
-            or (rel := p.relative_to(output).parts)[0] == "backups"
-            or (rel[0] == "data" and ("raw" in rel or "backups" in rel or "asia" in rel))
-        )
-    ]
-    if forbidden:
-        raise RuntimeError("Forbidden files in bundle: " + ", ".join(map(str, forbidden)))
+    verify_public_paths(output)
     return output
+
+
+def verify_public_paths(output: Path) -> None:
+    """Check the prepared tree, including any subsequently staged extensions."""
+    for path in output.rglob("*"):
+        parts = path.relative_to(output).parts
+        if (path.name.startswith(".env") or path.name == ".git" or path.name.endswith(".gpg")
+                or parts[0] == "backups"
+                or (parts[0] == "data" and {"raw", "backups", "asia"}.intersection(parts))):
+            raise RuntimeError(f"Forbidden files in bundle: {path}")
 
 
 def main() -> int:

@@ -33,12 +33,7 @@ bash "$tmp/source/scripts/restore_xx.sh" "$tmp/xx" >&2
   python3 -m scripts.stage_xx "$tmp/bundle/data" "$tmp/xx"
   mv "$tmp/bundle/data/cn8/v20270101_084147_cn" "$tmp/retained-cn8"
   python3 -c 'from scripts.stage_japan import smoke, Path, sys; smoke(Path(sys.argv[1]), combined=True)' "$tmp/bundle/data"
-  if find "$tmp/bundle" \( -name '.env*' -o -name .git -o -name '*.gpg' -o -name backups \) -print -quit | grep -q .; then
-    echo 'Unexpected private file in staged bundle' >&2
-    exit 1
-  fi
-  test ! -e "$tmp/bundle/data/asia"
-  test ! -e "$tmp/bundle/data/raw"
+  python3 -c 'from scripts.prepare_cloud_run_bundle import verify_public_paths, Path; import sys; verify_public_paths(Path(sys.argv[1]))' "$tmp/bundle"
 ) >&2
 for part in snapshots disclosures context policy; do
   diff -qr "$live/data/$part" "$tmp/bundle/data/$part" >&2

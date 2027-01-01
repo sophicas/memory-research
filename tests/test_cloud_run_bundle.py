@@ -232,3 +232,26 @@ def test_prepared_history_matches_aliases_mirrors_zeros_and_rejects_stale_cache(
     pq.write_table(pa.Table.from_pylist([dict(base, usd=12.)]), files[0])
     with HistoryPanel(prepared=prepared).cursor(files, "routes") as c:
         assert c.execute("SELECT sum(usd) FROM panel").fetchone()[0] == 12
+
+
+def test_post_extension_scan_allows_package_and_rejects_private_paths(tmp_path):
+    import pytest
+    from scripts.prepare_cloud_run_bundle import verify_public_paths
+
+    package = tmp_path / "src/memory_intel/backups"
+    package.mkdir(parents=True)
+    (package / "manager.py").touch()
+    verify_public_paths(tmp_path)
+    for name in ("backups", "data/backups", "data/raw", "data/asia", ".git"):
+        folder = tmp_path / name
+        folder.mkdir(parents=True)
+        with pytest.raises(RuntimeError, match="Forbidden files"):
+            verify_public_paths(tmp_path)
+        folder.rmdir()
+    for name in (".env", ".env.local", "extension.gpg"):
+        path = package / name
+        path.touch()
+        with pytest.raises(RuntimeError, match="Forbidden files"):
+            verify_public_paths(tmp_path)
+        path.unlink()
+    verify_public_paths(tmp_path)
