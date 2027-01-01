@@ -90,7 +90,7 @@ def verify_mix(detail, retained):
 def main():
     root = Path("trace")
     dates = months(2022, 2026)[:-2]
-    folder = root / "cn8" / build_history(root, allow_live=True, detail=True, end=dates[-1])
+    folder = root / "cn8" / build_history(root, allow_live=True, detail=True, include_xx=False, end=dates[-1])
     details = [r for m in dates for r in pq.read_table(folder / f"panel_{m}.parquet").to_pylist()]
     mix = [dict(source=COMEXT, month=r["month"], flow=r["flow"], label=CN8_LABELS[r["cn8"]],
                 usd=r["usd"]) for r in details]

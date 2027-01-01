@@ -31,4 +31,5 @@ jobs:
           printf '%s' "$KEY" > "$MEMORY_KEY_FILE"
           unset KEY
           bash scripts/restore_cn8.sh archives
+          bash scripts/restore_xx.sh xx
       - run: python -m scripts.rehearse_cn8

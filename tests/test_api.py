@@ -412,7 +412,8 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path,
         for r, p, f, usd, code in [
             ("DE", "FR", "export", 70, "85423231"),
             ("FR", "DE", "import", 88, "85423231"),
-            ("DE", "FR", "import", 90, "85423261"),
+            ("DE", "FR", "import", 80, "85423261"),
+            ("DE", "FR", "import", 10, "854232XX"),
             ("DE", "JP", "export", 50, "85423261"),
         ]
     ]), cn / "panel_2026-01.parquet")
@@ -420,7 +421,7 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path,
     response = api_client.get("/api/industry/mix").json()
     assert response["cn8_vintage"] == cn.name
     mix = response["rows"]
-    assert {r["label"] for r in mix} == {"DRAM", "Flash"}
+    assert {r["label"] for r in mix} == {"DRAM", "Flash", "Unallocated (XX)"}
     assert all(r["source"] == "trade_eurostat_comext" for r in mix)
     for proxy in ("848620", "848690", "847150", "847180"):
         assert api_client.get(path+"&hs6="+proxy).json()["rows"] == []
@@ -440,7 +441,7 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path,
     assert calls[-1] == ("FRA", "JPN")
     assert sum(r["value_usd"] for r in detail["rows"]) == 208
     assert [(r["origin"], r["label"], r["usd"]) for r in detail["memory_detail"]] == [
-        ("DEU", "DRAM", 70), ("FRA", "Flash", 90)]
+        ("DEU", "DRAM", 70), ("FRA", "Flash", 80), ("FRA", "Unallocated (XX)", 10)]
     assert api_client.get(path + "&hs6=852351").json()["memory_detail"] == []
     assert api_client.get(path + "&date_from=2026-02").json()["memory_detail"] == []
     assert detail["periods"] == ["2026-01", "2026-02"]

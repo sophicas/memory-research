@@ -641,7 +641,7 @@ export function OverviewPage() {
                 <span className="font-medium text-[#051c2c]" title={item.cn8}>
                   {tr(item.label, ({
                     "Flash":"闪存", "Multi-component ICs":"多元件集成电路", "Multichip ICs":"多芯片集成电路",
-                    "Non-flash EEPROM":"非闪存 EEPROM", "Unspecified ICs":"未细分存储芯片", "UV EPROM":"紫外线可擦除 EPROM"
+                    "Non-flash EEPROM":"非闪存 EEPROM", "Unspecified ICs":"未细分存储芯片","Unallocated (XX)":"未分配（XX）", "UV EPROM":"紫外线可擦除 EPROM"
                   } as Record<string,string>)[item.label] ?? item.label)}
                   <small className="block font-mono text-[#64748b]">{item.cn8}</small>
                 </span>

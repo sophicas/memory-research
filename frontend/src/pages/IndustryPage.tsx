@@ -210,11 +210,13 @@ export function IndustryPage() {
       ? vintages.cn8
       : vintages.national;
   const labels = ["DRAM", "NAND", "SRAM", "Flash", "Other"];
+  if (rows.some(r => r.label === "Unallocated (XX)")) labels.push("Unallocated (XX)");
   const category = (label: string) =>
     labels.find((k) => k.toUpperCase() === label.toUpperCase()) ?? "Other";
   const display = (key: string) =>
     key === "Flash"
       ? tr("Flash · type unspecified", "闪存 · 类型未细分")
+      : key === "Unallocated (XX)" ? tr("Unallocated (XX)", "未分配（XX）")
       : key === "Other"
         ? tr("Other / unspecified", "其他或未细分")
         : key;
@@ -319,7 +321,7 @@ export function IndustryPage() {
             {flow === "import" && (source || scope[0]) === "trade_jp_estat" && (
               <ProvisionalImports months={provisional.filter(m => months.includes(m))} />
             )}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            <div className={`grid grid-cols-2 gap-3 text-xs ${labels.length === 6 ? "sm:grid-cols-6" : "sm:grid-cols-5"}`}>
               {labels.map((l, i) => (
                 <span key={l}>
                   <i
@@ -342,6 +344,12 @@ export function IndustryPage() {
                 </span>
               ))}
             </div>
+            {labels.includes("Unallocated (XX)") && (
+              <p className="text-xs text-slate-600">{tr(
+                "Eurostat 854232XX reports memory trade without a subtype. Its value is already included in HS 854232.",
+                "欧盟统计局编码 854232XX 表示未分配至具体类型的存储芯片贸易，金额已计入 HS 854232。",
+              )}</p>
+            )}
             <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-600">
               <span>{months[0]} – {months[months.length - 1]}</span>
               <span>{tr("Months reported", "已申报月份")} · {months.filter(m => byMonth.has(m)).length}/{months.length}</span>

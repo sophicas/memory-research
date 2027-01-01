@@ -597,3 +597,19 @@ for (const zh of [false, true]) {
     await expect(page.getByText(/85423210/)).toHaveCount(0);
   });
 }
+
+for (const zh of [false, true]) {
+  test("Eurostat XX is separate from numeric other " + (zh ? "ZH" : "EN"), async ({page}) => {
+    await page.setViewportSize({width:1440,height:900});
+    if (zh) await page.addInitScript(() => localStorage.setItem("language", "zh-CN"));
+    const rows = ["Unspecified ICs", "Unallocated (XX)"].map((label, i) => ({
+      source:"trade_eurostat_comext", flow:"import", month:"2026-10", label, usd:i ? 10 : 90
+    }));
+    await page.route("**/api/industry/mix", r => r.fulfill({json:{rows}}));
+    await page.goto("/industry");
+    await page.getByLabel(zh?"流向":"Flow",{exact:true}).selectOption("import");
+    await expect(page.getByText(/854232XX/)).toBeVisible();
+    await expect(page.getByText(zh?"未分配（XX）":"Unallocated (XX)",{exact:false}).first()).toContainText("10.0%");
+    await expect(page.getByText("90.0%",{exact:true})).toBeVisible();
+  });
+}

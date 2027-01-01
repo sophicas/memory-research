@@ -21,7 +21,9 @@ REPORTERS = "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL P
 SUBCODES = ["854232" + suffix for suffix in "11 19 31 39 45 55 61 69 75 90".split()]
 PRODUCTS = ["854232", "852351", "847330"]
 # Eurostat DS-045409 product labels. MCO and multichip codes do not identify DRAM.
+CN8_RESIDUAL = "854232XX"
 CN8_LABELS = {
+    CN8_RESIDUAL: "Unallocated (XX)",
     "85423210": "Multichip ICs",  # Historical CN through 2016
     "85423211": "Multi-component ICs",
     "85423219": "Multichip ICs",
@@ -97,7 +99,7 @@ def separate_historical_groups(rows, output, key, manifest):
 
 
 def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, resume=None, start_year=None,
-                  include_proxies=False):
+                  include_proxies=False, include_xx=True):
     """Download a bounded monthly panel. CN8 is separate and never added to HS6."""
     if not allow_live:
         raise ValueError("Explicit --allow-live required for the Comext and ECB panel")
@@ -131,6 +133,8 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
               for m in range(1,13) if f"{y}-{m:02d}" <= end]
     manifest = dict(vintage=vintage, data_label="REAL_PARTIAL", is_synthetic=False, sources=[], rows=0, historical_groups=[], parsed_rows=0,
                     reporters=REPORTERS, products=[hs for _, codes, _ in batches for hs in codes], start=months[0], end=end, files={}, missing=[])
+    if detail and include_xx:
+        manifest["products"].append(CN8_RESIDUAL)
     print("vintage",vintage,flush=True)
     with httpx.Client(timeout=70, headers={"Connection": "close"}, http2=False, trust_env=False) as client:
         def fetch(source, key, url, params, ext="json"):
@@ -186,10 +190,28 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
             manifest["sources"][-1]["updated"] = body.get("updated")
             manifest["sources"][-1]["products"] = body["dimension"]["product"]["category"].get("label",{})
             rows = list(parse_panel(adapter.parse(raw),fx))
+            if detail and include_xx:
+                # A separate query avoids the Comext size limit for large cubes.
+                extra = fetch(COMEXT, "xx_" + window[0], adapter.base_url,
+                              dict(product=CN8_RESIDUAL, reporter=REPORTERS, freq="M",
+                                   time=window, indicators=["VALUE_IN_EUROS"], lang="en"))
+                payload = json.loads(extra)
+                source = manifest["sources"][-1]
+                source["updated"] = payload.get("updated")
+                source["products"] = payload["dimension"]["product"]["category"].get("label", {})
+                if not source["products"].get(CN8_RESIDUAL):
+                    raise ValueError("Missing Eurostat XX metadata")
+                additions = list(parse_panel(adapter.parse(extra), fx))
+                if any(r["hs6"] != CN8_RESIDUAL or r["month"] not in window or r["reporter"] not in REPORTERS
+                       for r in additions):
+                    raise ValueError("Unexpected residual product")
+                rows.extend(additions)
             manifest["parsed_rows"] += len(rows)
             rows = separate_historical_groups(rows, output, key, manifest)
             expected = {(m,r,h) for m in window for r in REPORTERS for h in products}
             found = {(x["month"],x["reporter"],x["hs6"]) for x in rows}
+            if detail and include_xx:
+                found = {t for t in found if t[2] != CN8_RESIDUAL}
             if found-expected or {x[0] for x in found} != set(window) or {x[1] for x in found} != set(REPORTERS):
                 raise ValueError(f"Invalid coverage for {window}")
             if include_proxies and {(m, h) for m, _, h in found} != {(m, h) for m in window for h in products}:

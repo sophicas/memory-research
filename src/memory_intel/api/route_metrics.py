@@ -226,7 +226,9 @@ def corridor_memory_detail(con, root, vintage, rows, a, b, origin, destination):
             )
             SELECT month, src, native, source_id, flow, subtype, round(sum(usd), 2)
             FROM children JOIN chosen USING (month, reporter, partner, flow, source_id)
-            WHERE regexp_full_match(native, '854232[0-9]{{2,4}}') AND isfinite(usd) AND usd>=0
+            WHERE (regexp_full_match(native, '854232[0-9]{{2,4}}')
+                   OR (source_id='trade_eurostat_comext' AND native='854232XX'))
+              AND isfinite(usd) AND usd>=0
             GROUP BY ALL ORDER BY month, src, native
         """, [a,b,b,a,files]).fetchall()
         out.extend(dict(month=m, origin=origin if src in a else destination, code=native,

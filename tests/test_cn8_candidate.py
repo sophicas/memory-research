@@ -149,3 +149,20 @@ def test_official_xx_must_match_each_gap_before_use():
     assert all(r["cn8"] == RESIDUAL and "hs6" not in r for r in out)
     with pytest.raises(ValueError, match="duplicate"):
         reconcile(rows + rows)
+
+
+def test_xx_staging_requires_exact_keys_and_zero_evidence():
+    from scripts.stage_xx import reconcile, index_rows
+    row = dict(month="2022-01", reporter="DK", partner="TW", source_id="trade_eurostat_comext",
+               flow="import", cn8="854232XX", revision="HS2022", euros=0, usd=0)
+    assert index_rows([row])["2022-01"] == [row]
+    with pytest.raises(ValueError, match="duplicate"):
+        index_rows([row, row])
+    with pytest.raises(ValueError, match="Invalid"):
+        index_rows([dict(row, source_id="trade_un_comtrade")])
+    parent = {("2022-01", "DK", "TW"): 0}
+    reconcile([row], parent)
+    with pytest.raises(ValueError, match="Combined"):
+        reconcile([], parent)
+    with pytest.raises(ValueError, match="Combined"):
+        reconcile([dict(row, euros=1)], parent)
