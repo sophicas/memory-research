@@ -1,0 +1,48 @@
+name: Reconcile sealed Singapore research candidates
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/main' && github.repository == 'sophicas/memory-research'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - start: '2007-11'
+            end: '2016-12'
+            artifact: '18386769491'
+            digest: '181cabb2e305b576f3aaac64ed84c4a46199d6a407a697327865f7e8cab71d4f'
+          - start: '2017-01'
+            end: '2026-11'
+            artifact: '18387561792'
+            digest: '5ba4b9e4947e60e5e52fa3f001492a5a957a0470475c78891281f91bbf7eb43e'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Verify pinned encrypted archive from run 53102807261
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ matrix.artifact }}/zip" > sg.zip
+          echo "${{ matrix.digest }}  sg.zip" | sha256sum -c -
+      - name: Unseal in ephemeral storage
+        env:
+          KEY: ${{ secrets.MEMORY_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          unzip -p sg.zip sg.tgz.gpg | gpg --batch --pinentry-mode loopback --passphrase-fd 3 --decrypt 3<<< "$KEY" > sg.tgz
+          tar -xzf sg.tgz
+      - run: python -m scripts.reconcile_sg "$RUNNER_TEMP/sg-private" "${{ matrix.start }}" "${{ matrix.end }}"

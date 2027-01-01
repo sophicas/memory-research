@@ -60,3 +60,35 @@ def test_continental_residuals_are_neither_countries_nor_unknown_codes():
     assert len(groups["panel"]) == 2
     assert all(r["partner"] is None and r["role"] == "residual"
                for r in groups["evidence"] if r["market"] == "OC AFRICA")
+
+
+def test_replay_detects_altered_panel_and_missing_month(tmp_path):
+    from scripts.reconcile_sg import replay
+
+    root = tmp_path / "candidate"
+    write_candidate(root, [("2008-01", sample(), ["digest"], .75)], {"classification": "AHTN2022"})
+    assert replay(root, "2008-01", "2008-01") == dict(months=1, world_pass=4, exact=2)
+    with pytest.raises(ValueError, match="window"):
+        replay(root, "2008-01", "2008-02")
+    path = root / "panel_SG_2008-01.parquet"
+    pq.write_table(pq.read_table(path).slice(0, 1), path)
+    with pytest.raises(ValueError, match="Replay"):
+        replay(root, "2008-01", "2008-01")
+
+
+def test_replay_keeps_missing_components_distinct_from_rounding():
+    from scripts.reconcile_sg import inspect_month
+
+    groups, _ = split(sample(), "2008-01", .75)
+    rows = groups["evidence"]
+    for r in rows:
+        if r["kind"] == "DOMESTIC EXPORTS" and r["role"] == "partner":
+            r["native_sgd"] = None
+        if r["kind"] == "RE-EXPORTS" and r["role"] == "world":
+            r["native_sgd"] += 1000
+    counts = inspect_month(rows)
+    assert counts["missing_domestic_positive_over_1pct"] == 1
+    assert counts["rounding_compatible_unconfirmed_negative_over_1pct"] == 1
+    assert counts["world_incomplete"] == counts["world_outside"] == 1
+    rows.append(dict(rows[0], role="residual", kind="RE-EXPORTS", market="OC ASIA", native_sgd=1000))
+    assert inspect_month(rows)["world_pass"] == 3
