@@ -113,3 +113,49 @@ def test_commodity_download_retries_disconnect_without_retrying_quota(monkeypatc
             with pytest.raises((RuntimeError, ValueError)):
                 commodity_file(client, "001")
     assert attempts == ["001"] * expected
+
+
+def test_france_fields_distinguish_zero_missing_and_annual(monkeypatch):
+    import json
+    from scripts.japan_fields import CODES_2019, inspect_fields
+    from memory_intel.ingestion.registry import build_default_registry
+
+    table = "0003313965"
+    def axis(key, name, entries):
+        return {"@id": key, "@name": name, "CLASS": [
+            {"@code": code, "@name": label} for code, label in entries]}
+
+    axes = [axis("time", "年", [("2019000000", "2019年")]),
+            axis("cat01", "項目", [("0", "年計_金額")] +
+                 [(str(i), f"{i}月_金額") for i in range(1, 13)]),
+            axis("cat02", "品目", [(c, c) for c in CODES_2019]),
+            axis("cat03", "国", [("50210", "210_フランス")])]
+    meta = {"GET_META_INFO": {"METADATA_INF": {"TABLE_INF": {"@id": table},
+                                             "CLASS_INF": {"CLASS_OBJ": axes}}}}
+    def cell(code, month, value):
+        return {"@cat01": str(month), "@cat02": code, "@cat03": "50210", "@time": "2019000000",
+                "@unit": "千円", "$": value}
+
+    entries = [cell("854232929", i, "0" if i == 1 else "2") for i in range(1, 13)]
+    entries.extend([cell("854232929", 0, "22"), cell("854232921", 1, "-")])
+    def get(url, params, headers):
+        assert params["cdCat03"] == "50210" and "cdCat01" not in params
+        return json.dumps({"GET_STATS_DATA": {"RESULT": {"STATUS": 0}, "STATISTICAL_DATA": {
+            "TABLE_INF": {"@id": table}, "DATA_INF": {"VALUE": entries}}}}).encode()
+
+    monkeypatch.setenv("JAPAN_ESTAT_APP_ID", "fixture")
+    adapter = build_default_registry().create_adapter("trade_jp_estat")
+    def inspect():
+        return inspect_fields(meta, adapter, get, 2019, {"2019-01": 0})
+    report = inspect()
+    jan = report["months"][0]
+    assert jan["agrees"] and jan["numeric_cells"] == 1
+    assert jan["fields"]["854232929"]["state"] == "zero"
+    assert jan["fields"]["854232921"]["state"] == "marker"
+    assert jan["fields"]["854232911"]["state"] == "absent"
+    assert report["annual"]["854232929"] == dict(annual_yen=22000, agrees=True)
+    assert report["annual"]["854232921"]["agrees"] is None
+    assert not report["months"][1]["agrees"]
+    entries.append(entries[0])
+    with pytest.raises(ValueError, match="Duplicate"):
+        inspect()

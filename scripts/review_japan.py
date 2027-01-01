@@ -116,6 +116,22 @@ def review(folder, year, client, registry):
             if row["hs6"] not in products or row["partner"] in partners:
                 raise ValueError("Unexpected product or duplicate archived partner")
             partners[row["partner"]] = int(row["native_value"])
+    if os.getenv("CHECK_FRANCE_FIELDS") == "true" and year <= 2020:
+        from scripts.japan_fields import inspect_fields
+        from memory_intel.ingestion.japan_trade import trade_tables
+
+        months = [f"{year}-{i:02}" for i in range(1, 13)]
+        archived = {m: observed[m, "export", "854232"].get("FR") for m in months}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            try:
+                bootstrap(root, months)
+                meta = root / "estat_metadata" / (trade_tables(year)[0] + ".json")
+                report["france"] = inspect_fields(
+                    json.loads(meta.read_text(encoding="utf8")), registry.create_adapter("trade_jp_estat"),
+                    partial(fetch, client), year, archived)
+            except Exception as exc:
+                raise RuntimeError("France field check failed: " + type(exc).__name__) from None
     for flow, file_id in [("export", export), ("import", imports)]:
         raw = commodity_file(client, file_id)
         print(year, flow, file_id, len(raw), flush=True)
@@ -153,6 +169,10 @@ def main():
             Path(f"comparison-{year}.json").write_text(encoded, encoding="utf8")
             counts = Counter(r["status"] for r in report["comparisons"])
             print(year, dict(counts), "exact", sum(r["exact"] for r in report["comparisons"]))
+            if "france" in report:
+                fields = report["france"]
+                failed |= any(not r["agrees"] for r in fields["months"])
+                failed |= any(r["agrees"] is False for r in fields["annual"].values())
             failed |= bool(set(counts) - {"within_tolerance", "both_zero"})
     return int(failed)
 
