@@ -110,3 +110,38 @@ def test_singstat_market_codes_match_geography():
         assert resolve_partner(dict(reporter="SG", partner_name=label, partner_native=label)) == code
     assert SINGSTAT_MARKETS["CONGO"][0] == "CG"
     assert SINGSTAT_MARKETS["CONGO, THE DEMOCRATIC REPUBLIC OF THE"][0] == "CD"
+
+
+def test_metadata_and_reclassified_singstat_history():
+    from memory_intel.orchestration.singstat_audit import metadata
+    from memory_intel.orchestration.national import normalize
+
+    data = dict(id="T010001", frequency="Monthly", uoM="Thousand Dollars", startPeriod="2014 Jan",
+                endPeriod="2026 Oct", footnote="ASEAN Harmonised Tariff Nomenclature (AHTN) 2022 version.")
+    assert metadata(json.dumps({"Data": {"records": data}}).encode())["first"] == "2014-01"
+    data["footnote"] = "Unspecified"
+    with pytest.raises(ValueError):
+        metadata(json.dumps({"Data": {"records": data}}).encode())
+    record = dict(reporter="SG", month="2014-01", partner_name="China", partner_native="China",
+                  flow="import", valuation="CIF", native_code="854232", currency="SGD",
+                  amount=1200, source_id="trade_sg_singstat")
+    assert normalize([record], {("2014-01", "SGD"): .8})[0][0]["revision"] == "HS2022"
+
+
+def test_check_export_components_and_detail_without_filling_missing():
+    from memory_intel.orchestration.singstat_audit import component_checks, needs_review
+
+    def pair(flow, amount):
+        return [dict(trade_type_native=flow, partner_name_native="CHINA",
+                     product_code_native=code, value=amount) for code in ("854232", "85423200")]
+    rows = pair("MERCHANDISE EXPORTS", 3) + pair("DOMESTIC EXPORTS", 3)
+    assert component_checks(rows)["exports"] == {"single_reported_component": 1}
+    rows += pair("RE-EXPORTS", 0)
+    assert component_checks(rows) == {"exports": {"exact": 1}, "hs8": {"exact": 3}}
+    rows[-1]["value"] = None
+    assert needs_review(component_checks(rows))
+    rows[-1]["value"] = rows[-2]["value"] = 1
+    assert component_checks(rows)["exports"] == {"mismatch": 1}
+    rows[-1]["value"] = float("nan")
+    with pytest.raises(ValueError):
+        component_checks(rows)

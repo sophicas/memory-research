@@ -12,6 +12,7 @@ from scripts.watch_publications import fetch
 from memory_intel.ingestion.base import check_global_gate
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.national import historical_fx, resolve_partner, singstat_rows
+from memory_intel.orchestration.singstat_audit import component_checks, metadata, needs_review
 from memory_intel.orchestration.wave1 import SINGSTAT_REGIONS, parse_singstat_period
 
 
@@ -90,6 +91,11 @@ def main(start, product, end=""):
     with httpx.Client(timeout=90, follow_redirects=True) as client:
         def get(*args):
             return fetch(client, *args)
+        info = metadata(get("https://tablebuilder.singstat.gov.sg/api/table/metadata/T010001",
+                            {}, {"Accept": "application/json"}))
+        print("T010001 metadata", info, flush=True)
+        if dates[0] < info["first"] or dates[-1] > info["last"]:
+            raise ValueError("Requested period outside published metadata")
         rates = historical_fx(registry, get, start, dates[-1], {"SGD"})
         if any((month, "SGD") not in rates for month in dates):
             raise ValueError("Missing SGD exchange rate")
@@ -97,7 +103,10 @@ def main(start, product, end=""):
         for month in dates:
             for hs in PRODUCTS + PROXIES if product == "all" else [product]:
                 rows, digests = sample(adapter, get, month, hs)
-                report = dict(month=month, hs6=hs, sha256=digests, **summarize(rows))
+                components = component_checks(rows)
+                report = dict(month=month, hs6=hs, sha256=digests, metadata=info,
+                              components=components, **summarize(rows))
+                failed |= needs_review(components)
                 checks = report["mapped_hs6_checks"]
                 failed |= bool(report["unmatched"]) or any(checks.get(flow) != "within_one_percent" for flow in (
                     "MERCHANDISE IMPORTS", "DOMESTIC EXPORTS", "RE-EXPORTS", "MERCHANDISE EXPORTS"))

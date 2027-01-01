@@ -312,7 +312,7 @@ def normalize(records, rates):
             native_currency=base["currency"],
             native_value=base["amount"] if hs in parts else sum(x["amount"] for x in children),
             revision="HS2022"
-            if month >= "2022"
+            if base["source_id"] == "trade_sg_singstat" or month >= "2022"
             else "HS2017"
             if month >= "2017"
             else "HS2012"
