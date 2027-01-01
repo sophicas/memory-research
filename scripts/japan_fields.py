@@ -11,8 +11,10 @@ from memory_intel.ingestion.japan_trade import monthly_plan, trade_tables
 CODES_2019 = {"854232" + suffix for suffix in ("100", "911", "919", "921", "929", "990")}
 
 
-def inspect_fields(meta, adapter, get, year, archived, *, all_partners=False):
-    table = trade_tables(year)[0]
+def native_fields(meta, adapter, get, year, *, flow, all_partners=True):
+    if flow not in {"import", "export"}:
+        raise ValueError("Unexpected flow")
+    table = trade_tables(year)[flow == "import"]
     periods = [f"{year}-{i:02}" for i in range(1, 13)]
     plans = [monthly_plan(meta, table, m, "854232")["dimensions"] for m in periods]
     axes = meta["GET_META_INFO"]["METADATA_INF"]["CLASS_INF"]["CLASS_OBJ"]
@@ -29,7 +31,7 @@ def inspect_fields(meta, adapter, get, year, archived, *, all_partners=False):
     (product,) = [key for key, codes in plans[0].items() if codes.startswith("854232")]
     (measure,) = plans[0].keys() - {"time", product}
     codes = plans[0][product].split(",")
-    if year == 2019 and set(codes) != CODES_2019:
+    if flow == "export" and year == 2019 and set(codes) != CODES_2019:
         raise ValueError("Unexpected 2019 Japanese export nomenclature")
     periods_by_id = {plan[measure]: m for plan, m in zip(plans, periods)}
     if len(periods_by_id) != 12:
@@ -75,7 +77,14 @@ def inspect_fields(meta, adapter, get, year, archived, *, all_partners=False):
                           yen=amount, text=text, unit=row["unit"], measure=dims[measure],
                           annotations={k: v for k, v in entry.items() if k.startswith("@annotation")})
     result = dict(table=table, measures=labels[measure], sha256=hashlib.sha256(raw).hexdigest())
+    return result, labels[country], by_partner, periods, codes
+
+
+def inspect_fields(meta, adapter, get, year, archived, *, all_partners=False):
+    result, names, by_partner, periods, codes = native_fields(
+        meta, adapter, get, year, flow="export", all_partners=all_partners)
     if not all_partners:
+        france, = [k for k, v in names.items() if re.fullmatch(r"210[_ ]*フランス", v)]
         return dict(**result, partner=france,
                     **summarize(by_partner.get(france, {}), periods, codes, archived))
 
@@ -84,7 +93,7 @@ def inspect_fields(meta, adapter, get, year, archived, *, all_partners=False):
     partners = {}
     excluded = {}
     for native, cells in by_partner.items():
-        name = labels[country][native]
+        name = names[native]
         iso = resolve_partner(dict(reporter="JP", source_id="trade_jp_estat",
                                    partner_native=native, partner_name=name))
         if not iso or iso == "JP":

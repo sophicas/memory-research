@@ -57,3 +57,32 @@ def test_historical_periods_keep_zero_and_unresolved_evidence():
         summarize(rows[:-1], months, rates)
     with pytest.raises(ValueError, match="Unexpected"):
         summarize(rows+rows, months, rates)
+
+
+def test_native_year_controls_keep_incomplete_distinct():
+    from scripts.japan_annual import audit
+    months = [f"2013-{i:02}" for i in range(1, 13)]
+    code = "854232100"
+    names = {"50335": "335_セントクリストファー・ネービス"}
+    rows = [dict(partner_native="50335", partner_name=names["50335"], native_code=code,
+                 month=m, amount=0, reporter="JP", source_id="trade_jp_estat") for m in months]
+    values = {(m, code): {"yen": 0} for m in months + ["annual"]}
+    def check():
+        return audit(rows, names, {"50335": values}, months, [code])["counts"]
+    assert check() == dict(exact=1, compared=12, differences=0, mapped=12)
+    values["annual", code]["yen"] = 1
+    assert check()["conflict"] == 1
+    values[months[0], code]["yen"] = None
+    assert check()["incomplete"] == check()["differences"] == check()["markers"] == 1
+
+
+@pytest.mark.parametrize("number,label,iso", [
+    ("317", "タークス及びカイコス諸島(英)", "TC"), ("332", "英領バージン諸島", "VG"),
+    ("335", "セントクリストファー・ネービス", "KN"), ("548", "レユニオン(仏)", "RE"),
+    ("622", "米領オセアニア", None)])
+def test_japan_historical_partners(number, label, iso):
+    from memory_intel.orchestration.national import resolve_partner
+    row = dict(reporter="JP", source_id="trade_jp_estat", partner_native="50"+number,
+               partner_name=number+"_"+label)
+    assert resolve_partner(row) == iso
+    assert resolve_partner(dict(row, partner_native="50999")) is None

@@ -228,7 +228,7 @@ def detail_label(source, flow, code, label, month=None):
 
 # Reviewed against Census Schedule C and Japan Customs country list.
 # A code is scoped to its source and expected label to avoid historical reuse.
-PARTNER_VERSION = 1
+PARTNER_VERSION = 2
 CENSUS_PARTNERS = {
     "2360": ("BAHAMAS", "BS"), "2483": ("ST KITTS AND NEVIS", "KN"),
     "2487": ("ST LUCIA", "LC"), "2488": ("ST VINCENT AND THE GRENADINES", "VC"),
@@ -241,6 +241,12 @@ CENSUS_PARTNERS = {
     "7881": ("MAYOTTE", "YT"), "7904": ("REUNION", "RE"),
 }
 JAPAN_PARTNERS = {
+    # Japan Customs statistical country codes, appendix 1. 622 is a group.
+    # https://www.customs.go.jp/toukei/sankou/dgorder/a1.htm
+    "317": ("タークス及びカイコス諸島(英)", "TC"),
+    "332": ("英領バージン諸島", "VG"),
+    "335": ("セントクリストファー・ネービス", "KN"),
+    "548": ("レユニオン(仏)", "RE"),
     "107": ("モンゴル", "MN"), "202": ("ノルウェー", "NO"),
     "219": ("ジブラルタル(英)", "GI"), "324": ("プエルトリコ(米)", "PR"),
     "328": ("ケイマン諸島(英)", "KY"), "537": ("セントヘレナ及びその附属諸島(英)", "SH"),
