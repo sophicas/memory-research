@@ -6,7 +6,7 @@ export type Fact = {
   company:string; metric:string; value:number|null; unit:string; source:string;
   period:string; basis:string; start?:string; filing?:string; scope?:string;
   form?:string; concept?:string; calculated?:boolean;
-  cumulative_inputs?:{start:string;period:string;filing:string;source_date:string;form:string;value:number}[];
+  cumulative_inputs?:{start:string;period:string;filing:string;source_date?:string|null;form:string;value:number}[];
   input_filings?:string[];
   prior_filings?:{filing:string; form:string; source_date?:string; concept:string; value:number}[];
   source_date?:string; url?:string; derived?:boolean; opening?:Fact;
@@ -149,7 +149,7 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
                     <p>{t("Cumulative amount less prior cumulative amount","本期累计值减去上期累计值")}</p>
                     {r.cumulative_inputs.map((v,j)=><div className="border-t py-1" key={v.filing}>
                       {j===1?"− ":""}{format({...r,value:v.value},true)} · {v.start} – {v.period}<br/>
-                      {v.form} · {v.filing} · {v.source_date}
+                      {v.form} · {v.filing} · {v.source_date||"—"}
                     </div>)}
                   </details>}
                   {!r.derived && r.input_filings && <div>{t("Input filings","计算所用申报")} · {r.input_filings.join(" / ")}</div>}

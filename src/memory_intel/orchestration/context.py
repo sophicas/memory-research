@@ -126,7 +126,7 @@ def refresh_context(data_dir: Path, *, allow_live=False, start_year=None):
             except (ValueError, KeyError, httpx.HTTPError) as exc:
                 output["unavailable"].append([name, type(exc).__name__])
         from .filings import keyed_filings
-        keyed_filings(client, writer, output)
+        keyed_filings(client, writer, output, start_year=start_year)
         from .news import refresh_signals
         refresh_signals(client, output)
     if not set(SERIES.keys()).difference({"CAPUTLG3344S"}) <= {s["code"] for s in output["series"]}:

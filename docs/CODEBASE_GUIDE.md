@@ -498,6 +498,26 @@ for an unchanged comparison against the accepted snapshot. Update the pinned
 archive, digest and member path together when the accepted baseline changes.
 Only Antigravity deploys candidates.
 
+### Korean consolidated accounts
+
+The opt-in context refresh requests Samsung Electronics and SK hynix from
+the configured start year, subject to the 2015 floor in the
+[OpenDART single-company statement guide](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS003&apiId=2019020).
+Each completed business year adds four requests per issuer. An authorization
+or quota stop leaves the remaining DART jobs unrequested. Check the
+unavailable list for those stops and report-specific gaps such as status 013.
+
+For Q2 and Q3, the income statement's current amount is the three-month
+figure. Store the explicit cumulative field separately under year to date.
+For interim cash flows after Q1, require an explicit cumulative amount.
+Never use the unqualified current amount as a standalone quarterly cash
+flow. Compute a quarter only from adjacent cumulative periods with matching
+issuer, year, consolidated scope, account, unit, source and vintage. Q4 uses
+annual less nine months. Keep signed purchases for audit and subtract their
+magnitude from operating cash flow for FCF. The source link targets the
+current report. The calculation displays both filing numbers. The report
+code and receipt number do not establish an original publication date.
+
 ### Policy history during source outages
 
 Local policy refreshes read the active timeline before fetching. Release
