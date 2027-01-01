@@ -71,8 +71,29 @@ def test_singstat_mainland_and_region_are_separate():
     rows = adapter.parse(fixture([dict(base, market=m) for m in
                                   ("MAINLAND CHINA", "EAST ASIA + TAIWAN", "WORLD")]))
     report = summarize(rows)
-    assert report["unmatched"] == ["EAST ASIA + TAIWAN"]
+    assert not report["unmatched"]
+    assert report["regions"] == ["EAST ASIA + TAIWAN"]
     assert report["mapped_hs6_checks"] == {"MERCHANDISE IMPORTS": "within_one_percent"}
     wave = normalize_singstat_records(rows[:1], vintage_id="test", raw_artifact_id="fixture")
     assert wave[0]["partner_code_native"] == "CHN"
     assert wave[0]["flow_code"] == "import"
+
+
+def test_small_markets_count_separately_and_unknowns_block_release():
+    adapter = build_default_registry().create_adapter("trade_sg_singstat")
+    base = dict(period="2026 Oct", tradeType="MERCHANDISE IMPORTS", hs6Products="854232", value="1")
+    rows = adapter.parse(fixture([dict(base, market=m) for m in
+                                  ("COCOS (KEELING) ISLANDS", "WALLIS AND FUTUNA ISLANDS",
+                                   "BAHAMAS", "RUSSIAN FEDERATION", "OTHER UNREVIEWED")] +
+                                 [dict(base, market="WORLD", value="4")]))
+    report = summarize(rows)
+    assert report["unmatched"] == ["OTHER UNREVIEWED"]
+    assert report["mapped_hs6_checks"]["MERCHANDISE IMPORTS"] == "within_one_percent"
+
+
+def test_range_limits():
+    from scripts.review_sg import window
+    assert len(window("2017-01", "2026-10", "854232")) == 118
+    assert window("2025-01", "", "all") == ["2025-01"]
+    with pytest.raises(ValueError):
+        window("2017-01", "2026-10", "all")

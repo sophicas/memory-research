@@ -12,7 +12,7 @@ from scripts.watch_publications import fetch
 from memory_intel.ingestion.base import check_global_gate
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.national import historical_fx, resolve_partner, singstat_rows
-from memory_intel.orchestration.wave1 import parse_singstat_period
+from memory_intel.orchestration.wave1 import SINGSTAT_REGIONS, parse_singstat_period
 
 
 def sample(adapter, get, month, hs, max_pages=8):
@@ -35,6 +35,7 @@ def sample(adapter, get, month, hs, max_pages=8):
 def summarize(rows):
     kinds = Counter()
     unmatched = set()
+    regions = set()
     unique = set()
     totals = defaultdict(dict)
     for r in rows:
@@ -46,7 +47,11 @@ def summarize(rows):
             raise ValueError("Duplicate SingStat product, partner and flow")
         unique.add(key)
         geo = resolve_partner(dict(reporter="SG", partner_name=partner, partner_native=partner))
-        if not geo and partner.upper() != "WORLD":
+        if partner.upper() in SINGSTAT_REGIONS:
+            regions.add(partner)
+            geo = None
+        elif (not geo or geo == "SG") and partner.upper() != "WORLD":
+            geo = None
             unmatched.add(partner)
         category = "world" if partner.upper() == "WORLD" else "bilateral" if geo else "other"
         if len(code) == 6 and category != "other":
@@ -63,11 +68,18 @@ def summarize(rows):
             checks[flow] = "incomplete"
         else:
             checks[flow] = "within_one_percent" if abs(sum(parts.values()) - world) <= world * .01 else "review"
-    return dict(counts=dict(kinds), unmatched=sorted(unmatched), mapped_hs6_checks=checks)
+    return dict(counts=dict(kinds), unmatched=sorted(unmatched), regions=sorted(regions), mapped_hs6_checks=checks)
 
 
-def main(month, product):
-    months(month, month)
+def window(start, end, product):
+    dates = months(end or start, start)
+    if len(dates) * (len(PRODUCTS + PROXIES) if product == "all" else 1) > 168:
+        raise ValueError("Split SingStat review into shorter batches")
+    return dates
+
+
+def main(start, product, end=""):
+    dates = window(start, end, product)
     if product not in (*PRODUCTS, *PROXIES, "all"):
         raise ValueError("Unexpected product")
     registry = build_default_registry()
@@ -78,17 +90,18 @@ def main(month, product):
     with httpx.Client(timeout=90, follow_redirects=True) as client:
         def get(*args):
             return fetch(client, *args)
-        rates = historical_fx(registry, get, month, month, {"SGD"})
-        if (month, "SGD") not in rates:
+        rates = historical_fx(registry, get, start, dates[-1], {"SGD"})
+        if any((month, "SGD") not in rates for month in dates):
             raise ValueError("Missing SGD exchange rate")
         failed = False
-        for hs in PRODUCTS + PROXIES if product == "all" else [product]:
-            rows, digests = sample(adapter, get, month, hs)
-            report = dict(month=month, hs6=hs, sha256=digests, **summarize(rows))
-            checks = report["mapped_hs6_checks"]
-            failed |= any(checks.get(flow) != "within_one_percent" for flow in (
-                "MERCHANDISE IMPORTS", "DOMESTIC EXPORTS", "RE-EXPORTS", "MERCHANDISE EXPORTS"))
-            Path(f"sg-review-{hs}.json").write_text(json.dumps(report, indent=2), encoding="utf8")
+        for month in dates:
+            for hs in PRODUCTS + PROXIES if product == "all" else [product]:
+                rows, digests = sample(adapter, get, month, hs)
+                report = dict(month=month, hs6=hs, sha256=digests, **summarize(rows))
+                checks = report["mapped_hs6_checks"]
+                failed |= bool(report["unmatched"]) or any(checks.get(flow) != "within_one_percent" for flow in (
+                    "MERCHANDISE IMPORTS", "DOMESTIC EXPORTS", "RE-EXPORTS", "MERCHANDISE EXPORTS"))
+                Path(f"sg-review-{month}-{hs}.json").write_text(json.dumps(report, indent=2), encoding="utf8")
         return int(failed)
 
 

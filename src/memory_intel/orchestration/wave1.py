@@ -83,7 +83,15 @@ _EUROSTAT_FLOW_MAP: dict[str, tuple[str, str, str]] = {
 }
 
 # Official T010001 market spellings. Keep multi-economy regions out of country totals.
+SINGSTAT_REGIONS = frozenset({
+    "APEC", "ASEAN", "CARRIBBEAN", "CARIBBEAN", "CENTRAL ASIA", "CLMV", "EAST ASIA + TAIWAN",
+    "EUROPEAN UNION", "GCC", "LATIN AMERICA", "MIDDLE EAST", "NAFTA", "SOUTH ASIA",
+})
 SINGSTAT_MARKETS = {
+    "BAHAMAS": ("BS", "BHS"),
+    "COCOS (KEELING) ISLANDS": ("CC", "CCK"),
+    "RUSSIAN FEDERATION": ("RU", "RUS"),
+    "WALLIS AND FUTUNA ISLANDS": ("WF", "WLF"),
     "MAINLAND CHINA": ("CN", "CHN"),
     "BRUNEI DARUSSALAM": ("BN", "BRN"),
     "LAO PEOPLE'S DEMOCRATIC REPUBLIC": ("LA", "LAO"),
