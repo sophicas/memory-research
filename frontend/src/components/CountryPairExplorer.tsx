@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { pairPath } from "../lib/corridor";
 import { REPORTING_COUNTRIES, RouteSource } from "./RouteSource";
 import { ZeroConflicts, type DeclarationPair } from "./ZeroConflicts";
 import { useEffect, useMemo, useState } from "react";
@@ -36,6 +38,7 @@ export function CountryPairExplorer() {
   const [countryA, setCountryA] = useState("NL");
   const [countryB, setCountryB] = useState("");
   const [hs6, setHs6] = useState("854232");
+  const pairLink = countryB && pairPath(countryA, countryB, hs6);
   const [flow, setFlow] = useState<"import" | "export" | "both">("both");
   const [chartType, setChartType] = useState<"line" | "area" | "bar">("line");
   const [importData, setImportData] = useState<HistoryResponse | null>(null);
@@ -194,6 +197,9 @@ export function CountryPairExplorer() {
           </p>
           <div className="mt-2 flex items-center gap-2">
             <strong className="text-xs">{countryA} ↔ {countryB || tr("All", "全部")}</strong>
+            {pairLink && <Link className="text-xs text-blue-800 underline" to={pairLink}>
+              {tr("Open shareable corridor", "打开可分享的贸易走廊")}
+            </Link>}
             {countryB && <button type="button" className="rounded border px-2 py-1 text-xs"
               onClick={() => { setCountryA(countryB); setCountryB(countryA); }}>
               {tr("Swap A and B", "交换 A 和 B")}

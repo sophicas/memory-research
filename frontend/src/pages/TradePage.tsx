@@ -1,3 +1,4 @@
+import { pairPath } from "../lib/corridor";
 import { REPORTING_COUNTRIES, RouteSource } from "../components/RouteSource";
 import { iso2ToName, formatCountryOption } from "../lib/countryLabels";
 import { economyName } from "../economyNames";
@@ -160,9 +161,16 @@ export function TradePage() {
             <span>→</span>
             <button type="button" onClick={() => toggleSort("destination")}>{tr("Destination", "目的地")} ↕</button>
           </div>,
-          cell: ({row}) => <div className="flex items-center gap-3">
-            {endpoint(row.original, true)}<span className="text-slate-500">→</span>{endpoint(row.original, false)}
-          </div>,
+          cell: ({row: {original: r}}) => {
+            const from = r.flow_code === "import" ? r.partner_code_native : r.reporter_code_native;
+            const to = r.flow_code === "import" ? r.reporter_code_native : r.partner_code_native;
+            const path = pairPath(from,to,r.product_code_native,searchParams);
+            const pair = <div className="flex items-center gap-3">
+              {endpoint(r, true)}<span className="text-slate-500">→</span>{endpoint(r, false)}
+            </div>;
+            return path ? <Link to={path} title={tr("Open corridor","查看贸易走廊")}
+              className="block hover:underline" onClick={event=>event.stopPropagation()}>{pair}</Link> : pair;
+          },
         }),
         columnHelper.display({
           id: "evidence",

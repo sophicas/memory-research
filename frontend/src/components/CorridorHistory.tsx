@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { corridorPath } from "../lib/corridor";
 import { ZeroConflicts, type DeclarationPair } from "./ZeroConflicts";
 import { ProvisionalImports } from "../components/ProvisionalImports";
 import { memo, useMemo, useEffect, useState } from "react";
@@ -33,7 +35,7 @@ const products: Record<string, [string,string]> = {
 };
 
 interface CorridorProps {
-  selected: string[]; route: LeadingRoute; query: string; chinese: boolean;
+  selected: string[]; standalone?: boolean; route: Pick<LeadingRoute,"origin"|"destination">; query: string; chinese: boolean;
 }
 
 type Pair = [number|null,number|null];
@@ -129,7 +131,7 @@ export function CorridorHistory(props: CorridorProps) {
   return <CorridorWindow key={fullRange} {...props} fullRange={fullRange} setRange={setRange} />;
 }
 
-function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
+function CorridorWindow({route, standalone, query, chinese, selected, fullRange, setRange}:
   CorridorProps & {fullRange:string; setRange:(value:string)=>void}) {
   const tr = (en:string, zh:string) => chinese ? zh : en;
   const [data,setData] = useState<History | null>(null);
@@ -269,6 +271,8 @@ function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
     <div className="flex justify-between gap-1 flex-wrap text-[10px]">
       {country(origin)}{country(destination)}
     </div>
+    {(!standalone || fullRange) && <Link className="inline-block text-teal-200 underline py-1"
+      to={corridorPath(origin,destination,params)}>{tr("Open shareable corridor","打开可分享的贸易走廊")}</Link>}
     <ZeroConflicts rows={data.rows} chinese={chinese} inspect={period=>{
       setFocus(period); setWhole(false); setLocked(true);
     }}/>

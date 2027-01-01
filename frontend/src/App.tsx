@@ -5,6 +5,7 @@ import { api } from "./lib/api";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { OverviewPage } from "./pages/OverviewPage";
+const CorridorPage = lazy(() => import("./pages/CorridorPage"));
 const IndustryPage = lazy(() => import("./pages/IndustryPage").then((module) => ({ default: module.IndustryPage })));
 const TradePage = lazy(() => import("./pages/TradePage").then((module) => ({ default: module.TradePage })));
 const MirrorPage = lazy(() => import("./pages/MirrorPage").then((module) => ({ default: module.MirrorPage })));
@@ -43,6 +44,7 @@ export function App() {
             <Suspense fallback={<div className="min-h-[50vh] grid place-items-center text-sm text-[#486581]">Loading…</div>}>
               <Routes>
                 <Route path="/" element={<OverviewPage />} />
+                <Route path="/corridor/:pair" element={<CorridorPage />} />
                 <Route path="/industry" element={<IndustryPage />} />
                 <Route path="/history" element={<Navigate to="/" replace />} />
                 <Route path="/trade" element={<TradePage />} />

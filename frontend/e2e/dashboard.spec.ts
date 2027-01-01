@@ -508,6 +508,8 @@ for (const zh of [false, true]) {
     await card.getByRole("combobox",{name:zh?"经济体 B":"Country B"}).selectOption("JP");
     await expect(card).toContainText(zh?"进口补缺":"Import fill");
     await expect(card).toContainText("-$12");
+    await expect(card.getByRole("link",{name:zh?"打开可分享的贸易走廊":"Open shareable corridor"}))
+      .toHaveAttribute("href","/corridor/USA-JPN?hs6=854232");
     await expect(card.locator('[title="trade_jp_estat"]').filter({hasText:"CIF"})).toContainText("US → JP");
     await expect(card.locator('[title="trade_jp_estat"]').filter({hasText:"FOB"})).toContainText("JP → US");
     await card.getByRole("button",{name:zh?"交换 A 和 B":"Swap A and B"}).click();
@@ -637,5 +639,43 @@ for (const zh of [false, true]) {
     await expect(row.locator("td").nth(1)).toContainText("JP");
     await expect(row.locator("td").nth(2)).toContainText("US");
     await expect(row).toContainText("trade_jp_estat");
+  });
+}
+
+for (const zh of [false,true]) {
+  test("share corridor and keep filters " + (zh ? "ZH" : "EN"), async ({page, context}) => {
+    await page.setViewportSize({width:390,height:850});
+    await context.grantPermissions(["clipboard-read","clipboard-write"]);
+    if (zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+    let calls = 0;
+    await page.route("**/api/overview/history?*", async route=>{
+      const q = new URL(route.request().url()).searchParams;
+      expect(q.get("hs6")).toBe("854232");
+      expect(q.get("date_from")).toBe("2025-02");
+      expect(q.get("date_to")).toBe("2025-02");
+      expect(q.get("corridor")).toMatch(/^(USA-JPN|JPN-USA)$/);
+      calls++;
+      await route.fulfill({json:{vintage:"v20250101_000000",periods:["2025-02"],products:["854232"],
+        rows:[{month:"2025-02",origin:"USA",destination:"JPN",hs6:"854232",revision:"HS2022",
+          exporter_usd:null,importer_usd:20,value_usd:20}]}});
+    });
+    const params="?hs6=854232&date_from=2025-02&date_to=2025-02";
+    await page.goto("/corridor/USA-JPN"+params);
+    await expect(page.getByText(zh?"净额视角 USA":"Net from USA")).toBeVisible();
+    await page.getByRole("button",{name:zh?"复制链接":"Copy link"}).click();
+    await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe(page.url());
+    await page.getByRole("link",{name:zh?"交换 A 和 B":"Swap A and B"}).click();
+    await expect(page.getByText(zh?"净额视角 JPN":"Net from JPN")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(zh?"净额视角 JPN":"Net from JPN")).toBeVisible();
+    expect(calls).toBe(3);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+    const link = page.getByRole("link",{name:"USA → JPN"});
+    const trade = new URL((await link.getAttribute("href"))!, page.url());
+    expect(Object.fromEntries(trade.searchParams)).toEqual({origin:"US",destination:"JP",
+      date_from:"2025-02",date_to:"2025-02",hs_code:"854232",counting:"routes"});
+    await page.goto("/corridor/USA-USA"+params);
+    await expect(page.locator("main").getByRole("alert")).toBeVisible();
+    expect(calls).toBe(3);
   });
 }
