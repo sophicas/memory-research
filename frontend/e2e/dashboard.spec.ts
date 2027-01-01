@@ -529,6 +529,16 @@ for (const zh of [false, true]) {
       .toHaveAttribute("href","/corridor/USA-JPN?hs6=854232");
     await expect(card.locator('[title="trade_jp_estat"]').filter({hasText:"CIF"})).toContainText("US → JP");
     await expect(card.locator('[title="trade_jp_estat"]').filter({hasText:"FOB"})).toContainText("JP → US");
+    const year = page.getByRole("button",{name:zh?"1年":"1Y",exact:true}).first();
+    await year.click();
+    await expect(year).toHaveAttribute("aria-pressed","true");
+    await card.getByRole("link",{name:zh?"打开可分享的贸易走廊":"Open shareable corridor"}).click();
+    await expect(page).toHaveURL(/corridor\/USA-JPN/);
+    await page.goBack();
+    await expect(year).toHaveAttribute("aria-pressed","true");
+    await expect(card.getByRole("combobox",{name:zh?"经济体 A":"Country A"})).toHaveValue("US");
+    await expect(card.getByRole("combobox",{name:zh?"经济体 B":"Country B"})).toHaveValue("JP");
+    await expect(card).toContainText("-$12");
     await card.getByRole("button",{name:zh?"交换 A 和 B":"Swap A and B"}).click();
     await expect(card.getByRole("combobox",{name:zh?"经济体 A":"Country A"})).toHaveValue("JP");
     if (zh) await expect(page.getByLabel("起始月份").first()).toContainText("年");

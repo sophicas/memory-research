@@ -1,3 +1,4 @@
+import { useOverviewState } from "../useOverviewState";
 import { Link } from "react-router-dom";
 import { pairPath } from "../lib/corridor";
 import { REPORTING_COUNTRIES, RouteSource } from "./RouteSource";
@@ -35,12 +36,12 @@ function fmtCompactUsd(v: number | null): string {
 export function CountryPairExplorer() {
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
-  const [countryA, setCountryA] = useState("NL");
-  const [countryB, setCountryB] = useState("");
-  const [hs6, setHs6] = useState("854232");
+  const [countryA, setCountryA] = useOverviewState<string>("CountryPairExplorer.countryA", "NL");
+  const [countryB, setCountryB] = useOverviewState<string>("CountryPairExplorer.countryB", "");
+  const [hs6, setHs6] = useOverviewState<string>("CountryPairExplorer.hs6", "854232");
   const pairLink = countryB && pairPath(countryA, countryB, hs6);
-  const [flow, setFlow] = useState<"import" | "export" | "both">("both");
-  const [chartType, setChartType] = useState<"line" | "area" | "bar">("line");
+  const [flow, setFlow] = useOverviewState<"import" | "export" | "both">("CountryPairExplorer.flow", "both");
+  const [chartType, setChartType] = useOverviewState<"line" | "area" | "bar">("CountryPairExplorer.chartType", "line");
   const [importData, setImportData] = useState<HistoryResponse | null>(null);
   const [exportData, setExportData] = useState<HistoryResponse | null>(null);
   const [partnerList, setPartnerList] = useState<string[]>([]);

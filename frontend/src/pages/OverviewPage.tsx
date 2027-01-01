@@ -1,3 +1,5 @@
+import { useLocation } from "react-router-dom";
+import { useOverviewState } from "../useOverviewState";
 import { ProvisionalImports } from "../components/ProvisionalImports";
 import { economyName } from "../economyNames";
 import { hs6Label } from "../lib/countryLabels";
@@ -18,27 +20,32 @@ import { WorldMap, preloadWorld } from "../components/WorldMap";
 import type { OverviewResponse } from "../types";
 
 export function OverviewPage() {
+  const { key } = useLocation();
+  return <OverviewVisit key={key} />;
+}
+
+function OverviewVisit() {
   // Start the map download alongside history. WorldMap handles retries and errors.
   useEffect(() => { void preloadWorld().catch(() => {}); }, []);
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
-  const [counting,setCounting] = useState<Counting>("routes");
-  const [hs6, setHs6] = useState("");
-  const [timeframe, setTimeframe] = useState<string>("all");
-  const [fromMonth, setFromMonth] = useState("");
-  const [toMonth, setToMonth] = useState("");
-  const [availablePeriods, setAvailablePeriods] = useState<string[]>([]);
+  const [counting,setCounting] = useOverviewState<Counting>("OverviewPage.counting", "routes");
+  const [hs6, setHs6] = useOverviewState<string>("OverviewPage.hs6", "");
+  const [timeframe, setTimeframe] = useOverviewState<string>("OverviewPage.timeframe", "all");
+  const [fromMonth, setFromMonth] = useOverviewState<string>("OverviewPage.fromMonth", "");
+  const [toMonth, setToMonth] = useOverviewState<string>("OverviewPage.toMonth", "");
+  const [availablePeriods, setAvailablePeriods] = useOverviewState<string[]>("OverviewPage.availablePeriods", []);
   const [data, setData] = useState<OverviewResponse | null>(null);
-  const [side, setSide] = useState<"imports" | "exports">("imports");
+  const [side, setSide] = useOverviewState<"imports" | "exports">("OverviewPage.side", "imports");
   const detail = (data?.cn8_breakdown ?? []).filter(row => row[side] > 0).sort((a,b) => b[side] - a[side]);
-  const [hiddenProducts,setHiddenProducts] = useState<string[]>([]);
+  const [hiddenProducts,setHiddenProducts] = useOverviewState<string[]>("OverviewPage.hiddenProducts", []);
   const effectiveHidden = detail.length && detail.every(item=>hiddenProducts.includes(item.cn8)) ? [] :
     hiddenProducts.filter(code=>detail.some(item=>item.cn8===code));
   const check = data?.cn8_checks?.[side];
   const identified = detail.filter(row => ["DRAM","Flash","SRAM","UV EPROM","Non-flash EEPROM"].includes(row.label))
     .reduce((sum,row) => sum + row[side], 0);
   const denominator = detail.reduce((sum,row) => sum + row[side], 0);
-  const [allReports, setAllReports] = useState(false);
+  const [allReports, setAllReports] = useOverviewState<boolean>("OverviewPage.allReports", false);
   const [loadingScope, setLoadingScope] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

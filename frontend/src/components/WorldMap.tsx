@@ -1,3 +1,4 @@
+import { useOverviewState } from "../useOverviewState";
 import { MapSearch } from "./MapSearch";
 import { mapAliases, territoryAnchors } from "./MapFlags";
 import { economyName } from "../economyNames";
@@ -301,16 +302,16 @@ export function WorldMap({
       document.removeEventListener("keydown", escape);
     };
   }, [expanded]);
-  const [viewMode, setViewMode] = useState<"globe" | "table">("globe");
-  const [showFlowLines, setShowFlowLines] = useState(true);
-  const [inspectLines, setInspectLines] = useState(true);
+  const [viewMode, setViewMode] = useOverviewState<"globe" | "table">("WorldMap.viewMode", "globe");
+  const [showFlowLines, setShowFlowLines] = useOverviewState<boolean>("WorldMap.showFlowLines", true);
+  const [inspectLines, setInspectLines] = useOverviewState<boolean>("WorldMap.inspectLines", true);
   const routePicker = useRef<((id:string, input:HTMLInputElement)=>void) | null>(null);
-  const [minimum,setMinimum] = useState(0);
-  const [lens,setLens] = useState("all");
-  const [direction, setDirection] = useState("both");
+  const [minimum,setMinimum] = useOverviewState<number>("WorldMap.minimum", 0);
+  const [lens,setLens] = useOverviewState<string>("WorldMap.lens", "all");
+  const [direction, setDirection] = useOverviewState<string>("WorldMap.direction", "both");
   const [resetToken, setResetToken] = useState(0);
   const [zoomSignal, setZoomSignal] = useState<{ seq: number; factor: number }>({ seq: 0, factor: 1 });
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useOverviewState<string[]>("WorldMap.selected", []);
 
   const setSelectedCode = useCallback((code: string | null) => {
     setDrawer(false);
