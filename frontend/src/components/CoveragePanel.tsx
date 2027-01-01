@@ -16,7 +16,8 @@ type Span = {first_seen:string|null; last_seen:string|null; observed_months:numb
 type Summary = Meta & Span & {review_threshold_pct:number;codes:string[]; reporters:number; observed_pairs:number; possible_pairs:number;
   calendar:{start_month:string;end_month:string;months:number}};
 type Route = Span & {origin:string; destination:string; exports:number; imports:number};
-type Country = Span & {reporter:string; source_id:string; revision:string; flow:string; partners:number};
+type Freshness = Span & {reporter:string; source_id:string; flow:string; internal_gaps:string[]; months_behind_calendar:number};
+type Country = Span & {internal_gaps?:string[]; reporter:string; source_id:string; revision:string; flow:string; partners:number};
 type Month = {month:string; exporter_usd:number|null; importer_usd:number|null;
   export_status:string; import_status:string; export_revision:string|null; import_revision:string|null;
   comparison:string; symmetric_pct:number|null; different_valuation:boolean|null;
@@ -100,6 +101,18 @@ function Inventory({summary:s}:{summary:Summary}){
     for(const [key,value] of Object.entries(values)) value ? next.set(key,value) : next.delete(key);
     update(next,{replace:true});
   }
+  const focusGap = useRef(false);
+  useEffect(()=>{
+    if (focusGap.current) {
+      focusGap.current=false;
+      document.getElementById("reporter-gap-heading")?.focus();
+    }
+  },[params]);
+  function investigate(row:Freshness,month:string) {
+    focusGap.current=true;
+    change({origin:row.flow==="export"?row.reporter:"",destination:row.flow==="import"?row.reporter:"",
+      offset:"",pair:"",gaps:"1",month});
+  }
   function filterPair(origin:string,destination:string){
     change({origin,destination,offset:"",pair:"",gaps:"",month:""});
   }
@@ -111,20 +124,26 @@ function Inventory({summary:s}:{summary:Summary}){
     <img className="w-4" src={flagUrl(code)} alt=""/>{name(code)} <span className="text-slate-500">{code}</span></span>;
   const query="hs6="+s.hs6+"&retry="+retry;
   const matrix=useReport<Page<Route>>("matrix?"+query+"&origin="+origin+"&destination="+destination+"&offset="+offset+"&limit="+limit);
-  const countries=useReport<Page<Country>>("countries?"+query);
+  const countries=useReport<Page<Country> & {freshness?:Freshness[];calendar_end?:string}>("countries?"+query);
   const months=useReport<Page<Month>>(selected?"pair?"+query+"&origin="+selected.origin+"&destination="+selected.destination:"");
   const consistent=(r:Meta)=>r.history_vintage===s.history_vintage && r.national_vintage===s.national_vintage && r.hs6===s.hs6;
   const reports=[matrix.data,countries.data,months.data];
   const restricted=s.restricted || reports.some(r=>r?.restricted);
-  const invalid=reports.some(r=>r && !consistent(r));
+  const invalid=reports.some(r=>r && !consistent(r)) ||
+    (countries.data?.calendar_end && countries.data.calendar_end!==s.calendar.end_month);
   const error=matrix.error||countries.error||months.error;
   const count=s.calendar.months;
   function filter(label:string,value:string,other:string,update:(v:string)=>void){
     return <EconomySearch label={label} value={value} codes={s.codes.filter(c=>c!==other)} name={name}
       onChange={update}/>;
   }
-  const spans=countries.data?.rows.filter(r=>
-    (!origin&&!destination) || (origin===r.reporter&&r.flow==="export") || (destination===r.reporter&&r.flow==="import"));
+  const inScope=(r:Country|Freshness)=>
+    (!origin&&!destination) || (origin===r.reporter&&r.flow==="export") || (destination===r.reporter&&r.flow==="import");
+  const spans=countries.data?.rows.filter(inScope);
+  const freshness=countries.data?.freshness?.filter(inScope).sort((a,b)=>
+    b.months_behind_calendar-a.months_behind_calendar || b.internal_gaps.length-a.internal_gaps.length);
+  const lagging=freshness?.filter(r=>r.months_behind_calendar>0).length;
+  const gaps=freshness?.filter(r=>r.internal_gaps.length>0).length;
   const page=matrix.data;
   const download=<Download size={14} aria-hidden="true"/>;
   return <>
@@ -147,6 +166,40 @@ function Inventory({summary:s}:{summary:Summary}){
     {restricted && <p className="text-xs text-purple-800"><Lock size={14} className="inline" aria-hidden="true"/> {t("Restricted preview · downloads disabled","受限预览 · 禁止下载")}</p>}
     {invalid ? <p role="alert">{t("Data changed. Reload to compare one vintage.","数据版本已更改，请刷新后比较同一版本。")}</p> :
     error ? <p className="text-red-800 text-xs" role="alert">{t("Report unavailable.","报告不可用。")} <button className="underline" onClick={()=>setRetry(n=>n+1)}>{t("Retry","重试")}</button></p> : <>
+    {freshness && freshness.length>0 && <details className="rounded-sm border border-slate-200 bg-white p-3 text-xs">
+      <summary className="cursor-pointer font-semibold">
+        {t("Source freshness","来源时效")} · {t(`${lagging} of ${freshness.length} series end before ${s.calendar.end_month}, ${gaps} have gaps`,
+          `${freshness.length} 个序列中，${lagging} 个在 ${s.calendar.end_month} 前结束，${gaps} 个存在中间缺月`)}
+      </summary>
+      <p className="my-2 text-slate-600">{t(
+        "Each row checks one reporter, source and direction across all partners. The lag counts months to the end of the loaded calendar. It cannot establish a publication delay. Gaps are months without declarations between the first and last records. Reported zeros count as observations.",
+        "每行按报告方、来源和流向核查全部伙伴。滞后月数以已载入日历末月为基准，不能据此判断发布延迟。中间缺月指首末记录之间无申报的月份。申报零值计入观测。")}</p>
+      <p className="mb-2 text-slate-600">{t("Coverage combines month presence across HS revisions. Values remain separate.",
+        "跨 HS 版本仅合并月份覆盖情况，金额保持分列。")}</p>
+      <div className="mb-2 flex flex-wrap gap-2">
+        <span>{t("History","历史")} · {s.history_vintage??"—"}</span>
+        <span>{t("National","各国来源")} · {s.national_vintage??"—"}</span>
+        {!restricted && <button className="inline-flex items-center gap-1 text-teal-800 underline"
+          onClick={()=>save(["sources",s.hs6,origin||"all",destination||"all"].join("-"),
+            {summary:s,origin,destination,scope:"reporter_all_partners",freshness,revisions:spans})}>
+          {download}{t("Download source coverage · JSON","下载来源覆盖 · JSON")}
+        </button>}
+      </div>
+      <div className="max-h-72 overflow-auto"><table className={table}>
+        <thead className="sticky top-0"><tr>{[t("Reporter","报告方"),t("Flow","流向"),t("Source","来源"),
+          t("First – last","起止月份"),t("Reported months","申报月数"),t("Months behind","滞后月数"),t("Internal gaps","中间缺月")].map(x=><th key={x}>{x}</th>)}</tr></thead>
+        <tbody>{freshness.map(r=><tr key={r.reporter+r.source_id+r.flow}>
+          <td>{economy(r.reporter)}</td><td>{r.flow==="export"?t("Export","出口"):t("Import","进口")}</td>
+          <td>{r.source_id}</td><td>{range(r)}</td><td>{r.observed_months}</td>
+          <td className={r.months_behind_calendar?"font-semibold text-amber-900":""}>{r.months_behind_calendar}</td>
+          <td>{r.internal_gaps.length ? <details><summary className="cursor-pointer text-teal-900 underline">
+            {r.internal_gaps.length} · {t("Show months","查看月份")}</summary>
+            <p className="mt-2 text-slate-600">{t("Check partner reports","核对伙伴方申报")}</p>
+            <div className="max-w-60 flex flex-wrap gap-x-2">{r.internal_gaps.map(month=>
+              <button key={month} className="py-2 text-teal-800 underline" onClick={()=>investigate(r,month)}>{month}</button>)}</div></details> : 0}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </details>}
     <details className="rounded-sm border border-slate-200 bg-white p-3 text-xs">
       <summary className="cursor-pointer font-semibold">{t("Reporter history by source and HS revision","按来源与 HS 版本查看报告方历史")}</summary>
       <p className="my-2 text-slate-600">{t("Ranges cover all partners of each reporter. Last seen is the latest loaded month, not a publication date.",
@@ -169,7 +222,7 @@ function Inventory({summary:s}:{summary:Summary}){
     <div className="flex items-center flex-wrap justify-between gap-2 text-xs">
       <h3 className="font-editorial text-lg">{t("Country-pair matrix","双边覆盖矩阵")}</h3>
       {page && !restricted && countries.data && <button className="inline-flex items-center gap-1 text-teal-800 underline"
-        onClick={()=>save("coverage-"+s.hs6+"-"+offset,{summary:s,origin,destination,offset,rows:page.rows,reporters:spans})}>
+        onClick={()=>save("coverage-"+s.hs6+"-"+offset,{summary:s,origin,destination,offset,rows:page.rows,reporters:spans,freshness})}>
         {download}{t("Download this page · JSON","下载本页 · JSON")}</button>}
     </div>
     <p className="text-xs text-slate-600">{t("Months with export and import reports can overlap. Missing counts months with neither report. Select a route to inspect both sides.",
@@ -326,7 +379,7 @@ function ReporterGaps({reporter,exporting,summary,restricted,name,inspect}:{
       if(open) next.delete("gaps"); else next.set("gaps","1");
       update(next,{replace:true});
     }}>
-    <summary className="cursor-pointer font-semibold">{name(reporter)} · {exporting?
+    <summary id="reporter-gap-heading" className="scroll-mt-24 cursor-pointer font-semibold">{name(reporter)} · {exporting?
       t("Missing export months and partner imports","出口缺失月份与伙伴方进口申报"):
       t("Missing import months and partner exports","进口缺失月份与伙伴方出口申报")}</summary>
     {open && (error ? <button className="mt-2 underline" onClick={()=>setRetry(n=>n+1)}>{t("Retry","重试")}</button> :

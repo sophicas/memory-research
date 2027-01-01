@@ -418,16 +418,19 @@ for (const zh of [false,true]) {
       const span={first_seen:"2026-09",last_seen:"2026-10",observed_months:2};
       const route={origin:"JP",destination:"US",exports:1,imports:2,...span};
       const payload:Record<string,object>={
-        summary:{...span,review_threshold_pct:10,codes:["JP","US","DE"],reporters:2,observed_pairs:1,possible_pairs:6,
-          calendar:{start_month:"2026-08",end_month:"2026-10",months:3}},
+        summary:{...span,first_seen:"2026-07",observed_months:3,review_threshold_pct:10,codes:["JP","US","DE"],reporters:2,observed_pairs:1,possible_pairs:6,
+          calendar:{start_month:"2026-07",end_month:"2026-10",months:4}},
         matrix:{rows:[route],total:1},
         "reporter-gaps":{total:2,rows:[
           {month:"2026-09",partners:[
             {reporter:"US",usd:12,source_id:"trade_us_census",revision:"HS2022",valuation:"CUSTOMS"},
             {reporter:"DE",usd:0,source_id:"trade_eurostat_comext",revision:"HS2022",valuation:"CIF"}]},
           {month:"2026-08",partners:[]}]},
-        countries:{rows:[{...span,reporter:"JP",flow:"export",source_id:"trade_jp_estat",revision:"HS2022",partners:2}]},
+        countries:{calendar_end:"2026-10",freshness:[{reporter:"JP",source_id:"trade_jp_estat",flow:"export",
+          first_seen:"2026-07",last_seen:"2026-10",observed_months:2,internal_gaps:["2026-08","2026-09"],months_behind_calendar:0}],
+          rows:[{...span,first_seen:"2026-07",reporter:"JP",flow:"export",source_id:"trade_jp_estat",revision:"HS2022",partners:2}]},
         pair:{rows:[
+          {month:"2026-07",exporter_usd:null,importer_usd:null,comparison:"unpaired",symmetric_pct:null},
           {month:"2026-08",exporter_usd:null,importer_usd:null,comparison:"unpaired",symmetric_pct:null},
           {month:"2026-09",exporter_usd:null,importer_usd:12,export_status:"partner_absent",comparison:"unpaired",symmetric_pct:null},
           {month:"2026-10",exporter_usd:0,importer_usd:2,comparison:"same_revision",symmetric_pct:200,different_valuation:true}
@@ -441,12 +444,28 @@ for (const zh of [false,true]) {
     await origin.fill("jp");
     await origin.press("Enter");
     await expect(origin).toHaveValue(/JP/);
+    await page.getByText(zh?/来源时效 ·/:/Source freshness ·/).click();
+    await page.getByText(zh?/2 · 查看月份/:/2 · Show months/).click();
+    await expect(page.getByRole("button",{name:"2026-08",exact:true})).toBeVisible();
+    const sources=page.getByRole("button",{name:/Download source coverage|下载来源覆盖/});
+    if(zh) await expect(sources).toHaveCount(0);
+    else {
+      const pending=page.waitForEvent("download");
+      await sources.click();
+      const file=await pending;
+      expect(file.suggestedFilename()).toBe("sources-854232-JP-all.json");
+      const report=JSON.parse(await (await import("node:fs/promises")).readFile(await file.path(),"utf8"));
+      expect(report.freshness[0].internal_gaps).toEqual(["2026-08","2026-09"]);
+      expect(report.revisions[0].revision).toBe("HS2022");
+    }
     await page.getByText(zh?/按来源与 HS 版本/:/Reporter history by source/).click();
-    await expect(page.getByText("trade_jp_estat")).toBeVisible();
-    await page.getByText(zh?/出口缺失月份与伙伴方/:/Missing export months/).click();
+    await expect(page.getByText("trade_jp_estat").first()).toBeVisible();
+    await page.getByRole("button",{name:"2026-09",exact:true}).click();
+    await expect(page).toHaveURL(/month=2026-09/);
+    await expect(page.locator("#reporter-gap-heading")).toBeFocused();
     const gapMonth=page.getByRole("combobox",{name:zh?"缺失月份":"Missing month",exact:true});
     await expect(gapMonth).toHaveValue("2026-09");
-    await expect(page.getByText(zh?/申报零值/:/reported zero/)).toBeVisible();
+    await expect(page.getByRole("cell",{name:zh?/申报零值/:/reported zero/})).toBeVisible();
     await expect(page.getByRole("button",{name:zh?/下载缺失月份/:/Download gaps/})).toHaveCount(zh?0:1);
     await gapMonth.selectOption("2026-08");
     await expect(page.getByText(zh?/已载入来源中无伙伴方/:/No partner report/)).toBeVisible();
@@ -462,7 +481,7 @@ for (const zh of [false,true]) {
     await page.reload();
     await expect(gapMonth).toHaveValue("2026-09");
     const counts=page.locator("dl").filter({hasText:zh?"双方均无记录":"Neither reported"});
-    await expect(counts.locator("dd")).toHaveText(zh?["1 个月","0 个月","1 个月","1 个月"]:["1 month","0 months","1 month","1 month"]);
+    await expect(counts.locator("dd")).toHaveText(zh?["1 个月","0 个月","1 个月","2 个月"]:["1 month","0 months","1 month","2 months"]);
     await expect(page.getByText("200.0%")).toBeVisible();
     await page.getByRole("button",{name:zh?"关闭明细":"Close detail"}).click();
     await page.getByRole("button",{name:/JP.*US/}).click();

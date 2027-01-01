@@ -98,7 +98,19 @@ def test_collected_coverage_endpoints(tmp_path):
     assert rows[0]["import_minus_export_usd"] == 4
     assert rows[-1]["import_minus_export_usd"] is None
     assert get("gaps"+query)["rows"] == rows
-    assert len(get("countries")["rows"]) == 4
+    inventory = get("countries")
+    assert len(inventory["rows"]) == 4
+    assert inventory["calendar_end"] == "2022-04"
+    sources = {r["reporter"]: r for r in inventory["freshness"]}
+    assert sources["US"]["internal_gaps"] == ["2022-02", "2022-03"]
+    assert sources["DE"]["internal_gaps"] == ["2022-01", "2022-02"]
+    assert sources["DE"]["observed_months"] == 3  # includes the two reported zeros
+    assert sources["DE"]["months_behind_calendar"] == 0
+    assert next(r for r in inventory["rows"] if r["reporter"] == "DE"
+                and r["revision"] == "HS2022")["internal_gaps"] == []
+    equipment = get("countries?hs6=848620")["freshness"][0]
+    assert equipment["months_behind_calendar"] == 3 and equipment["internal_gaps"] == []
+    assert get("countries?hs6=847180")["freshness"] == []
     assert len(get("revisions")["rows"]) == 2
     matrix = get("matrix?origin=DE&limit=500")
     assert matrix["total"] == summary["economies"]-1 == len(matrix["rows"])

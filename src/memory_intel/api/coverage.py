@@ -10,6 +10,20 @@ from memory_intel.derived.indicators import sym_pct_diff
 from memory_intel.orchestration.pair_audit import mirror_review_threshold
 
 
+def _month_index(month: str) -> int:
+    year, number = map(int, month.split("-"))
+    return 12 * year + number - 1
+
+
+def _missing_months(periods: list[str]) -> list[str]:
+    """Only holes between reported months, excluding pre- and post-coverage."""
+    return [
+        f"{n // 12:04d}-{n % 12 + 1:02d}"
+        for left, right in zip(periods, periods[1:])
+        for n in range(_month_index(left) + 1, _month_index(right))
+    ]
+
+
 def declaration_status(value, active):
     if value is None:
         return "partner_absent" if active else "reporter_absent"
@@ -82,9 +96,28 @@ def register_coverage(app, root, data, panel, national, national_files, extra):
             rows = records(db.execute("""
                 SELECT r AS reporter, source_id, flow, revision, min(month) AS first_seen,
                        max(month) AS last_seen, count(DISTINCT month) AS observed_months,
-                       count(DISTINCT p) AS partners
+                       count(DISTINCT p) AS partners,
+                       list(DISTINCT month ORDER BY month) AS periods
                 FROM product GROUP BY ALL ORDER BY reporter, source_id, flow, first_seen, revision"""))
-            return dict(meta, rows=rows)
+            # A retired HS revision ending early is not a stale source. Combine
+            # presence only, never amounts, across revisions of one declaration series.
+            series = {}
+            for row in rows:
+                key = (row["reporter"], row["source_id"], row["flow"])
+                periods = row.pop("periods")
+                row["internal_gaps"] = _missing_months(periods)
+                series.setdefault(key, set()).update(periods)
+            latest = db.execute("SELECT max(month) FROM keyed").fetchone()[0]
+            freshness = []
+            for (reporter, source, flow), observed in series.items():
+                months = sorted(observed)
+                freshness.append(dict(
+                    reporter=reporter, source_id=source, flow=flow,
+                    first_seen=months[0], last_seen=months[-1], observed_months=len(months),
+                    internal_gaps=_missing_months(months),
+                    months_behind_calendar=_month_index(latest) - _month_index(months[-1]),
+                ))
+            return dict(meta, rows=rows, freshness=freshness, calendar_end=latest)
 
     @app.get("/api/coverage/reporter-gaps")
     def reporter_gaps(reporter: str, flow: str, hs6: str = "854232"):
