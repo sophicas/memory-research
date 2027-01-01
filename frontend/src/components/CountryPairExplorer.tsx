@@ -44,11 +44,14 @@ export function CountryPairExplorer() {
   const [importData, setImportData] = useState<HistoryResponse | null>(null);
   const [exportData, setExportData] = useState<HistoryResponse | null>(null);
   const [partnerList, setPartnerList] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
+  const [failed, setFailed] = useState({imports:false, exports:false});
 
   useEffect(() => {
     const ctrl = new AbortController();
     setLoading(true);
+    setFailed({imports:false, exports:false});
     setImportData(null);
     setExportData(null);
     const fetchOne = async (f: "import" | "export") => {
@@ -56,31 +59,30 @@ export function CountryPairExplorer() {
       if (countryB) q.set("partner", countryB);
       const r = await fetch("/api/history/pair?" + q, { signal: ctrl.signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return (await r.json()) as HistoryResponse;
+      const result = (await r.json()) as HistoryResponse;
+      if (![result?.series,result?.countries,result?.partners,result?.sources].every(Array.isArray))
+        throw new Error("Invalid pair response");
+      return result;
     };
     const needImp = flow === "import" || flow === "both";
     const needExp = flow === "export" || flow === "both";
-    Promise.all([
+    Promise.allSettled([
       needImp ? fetchOne("import") : Promise.resolve(null),
       needExp ? fetchOne("export") : Promise.resolve(null),
     ])
       .then(([imp, exp]) => {
         if (ctrl.signal.aborted) return;
-        setImportData(imp);
-        setExportData(exp);
-        setPartnerList((imp ?? exp)?.countries.filter(code => /^[A-Z]{2}$/.test(code)) ?? []);
-      })
-      .catch((e) => {
-        if (e.name !== "AbortError") {
-          setImportData(null);
-          setExportData(null);
-        }
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
+        const incoming = imp.status === "fulfilled" ? imp.value : null;
+        const outgoing = exp.status === "fulfilled" ? exp.value : null;
+        setImportData(incoming);
+        setExportData(outgoing);
+        setFailed({imports:imp.status === "rejected", exports:exp.status === "rejected"});
+        const options = incoming ?? outgoing;
+        if (options) setPartnerList(options.countries.filter(code => /^[A-Z]{2}$/.test(code)));
+        setLoading(false);
       });
     return () => ctrl.abort();
-  }, [countryA, countryB, hs6, flow]);
+  }, [countryA, countryB, hs6, flow, retry]);
 
   const partnerOptions = useMemo(() => {
     const base = new Set([...COMMON_PARTNERS, ...partnerList]);
@@ -144,9 +146,9 @@ export function CountryPairExplorer() {
   const chartSeries = useMemo(() => {
     const baseType = chartType === "bar" ? ("bar" as const) : ("line" as const);
     const s = [];
-    if (flow === "export" || flow === "both") {
+    if (exportData) {
       s.push({
-        name: tr("Exports (USD)", "出口金额 (USD)"),
+        id: "exports", name: tr("Exports (USD)", "出口金额 (USD)"),
         type: baseType,
         smooth: chartType !== "bar",
         showSymbol: false,
@@ -156,9 +158,9 @@ export function CountryPairExplorer() {
         areaStyle: chartType === "area" ? { color: "rgba(15, 118, 110, 0.14)" } : undefined,
       });
     }
-    if (flow === "import" || flow === "both") {
+    if (importData) {
       s.push({
-        name: tr("Imports (USD)", "进口金额 (USD)"),
+        id: "imports", name: tr("Imports (USD)", "进口金额 (USD)"),
         type: baseType,
         smooth: chartType !== "bar",
         showSymbol: false,
@@ -168,9 +170,9 @@ export function CountryPairExplorer() {
         areaStyle: chartType === "area" ? { color: "rgba(34, 81, 255, 0.12)" } : undefined,
       });
     }
-    if (flow === "both") {
+    if (importData && exportData) {
       s.push({
-        name: tr("Trade Gap (Exports − Imports)", "贸易差额 (出口 − 进口)"),
+        id: "gap", name: tr("Trade Gap (Exports − Imports)", "贸易差额 (出口 − 进口)"),
         type: "line" as const,
         smooth: true,
         showSymbol: false,
@@ -180,7 +182,7 @@ export function CountryPairExplorer() {
       });
     }
     return s;
-  }, [flow, chartType, expVals, impVals, gapVals, chinese]);
+  }, [exportData, importData, chartType, expVals, impVals, gapVals, chinese]);
 
   return (
     <section className="rounded-sm border border-[#dde2e8] bg-white p-5 space-y-4">
@@ -345,13 +347,21 @@ export function CountryPairExplorer() {
         </div>
       </div>
 
+      {(failed.imports || failed.exports) && <div role="alert"
+        className="flex flex-wrap items-center justify-between gap-2 rounded bg-amber-50 px-3 py-2 text-xs text-amber-950">
+        {failed.imports && failed.exports ? tr("Could not load either direction.", "两个方向均加载失败。")
+          : failed.imports ? tr("Could not load imports.", "进口数据加载失败。")
+          : tr("Could not load exports.", "出口数据加载失败。")}
+        <button type="button" className="rounded border border-amber-700 px-3 py-1"
+          onClick={()=>setRetry(n=>n+1)}>{tr("Retry", "重试")}</button>
+      </div>}
       {countryB && !loading && <ZeroConflicts chinese={chinese}
         rows={[...(exportData?.zero_conflicts ?? []), ...(importData?.zero_conflicts ?? [])]}/>}
       {loading && periods.length === 0 ? (
         <div className="h-[250px] grid place-items-center text-xs text-[#64748b]">
           {tr("Loading series…", "加载序列中…")}
         </div>
-      ) : periods.length === 0 ? (
+      ) : !periods.length && (failed.imports || failed.exports) ? null : periods.length === 0 ? (
         <div className="h-[180px] grid place-items-center text-xs text-[#64748b]">
           {tr("No observations for this pair.", "该配对暂无贸易观测值。")}
         </div>

@@ -90,6 +90,30 @@ export function OverviewPage() {
   const fixed = !!comparison?.monthly.length && !allReports;
   const filteredTrend = fixed ? comparison.monthly : data?.monthly_trend ?? [];
 
+  const massOption = useMemo<echarts.EChartsOption>(() => {
+    const groups = new Map<string, Map<string, number>>();
+    for (const row of data?.mass_values ?? []) {
+      const key = row.hs6 + " " + row.flow;
+      const periods = groups.get(key) ?? new Map<string,number>();
+      if (!periods.has(row.period)) periods.set(row.period, row.usd_per_kg);
+      groups.set(key, periods);
+    }
+    return {
+      legend:{type:"scroll"}, tooltip:{trigger:"axis",confine:true},
+      grid:{left:70,right:22,bottom:35,top:54},
+      xAxis:{type:"category", data:filteredTrend.map(m=>m.period_key)},
+      yAxis:{type:"value",scale:true},
+      series:Array.from(groups, ([id,periods])=>{
+        const [code, flow] = id.split(" ");
+        return {
+          id, type:"line" as const,
+          name: `${hs6Label(code, chinese)} · ${formatFlowLabel(flow, chinese)}`,
+          data:filteredTrend.map(m=>periods.get(m.period_key) ?? null),
+        };
+      }),
+    };
+  }, [data?.mass_values, filteredTrend, chinese]);
+
   const trendOption = useMemo<echarts.EChartsOption>(() => {
     const pts = filteredTrend;
     const expLabel = chinese ? "出口（美元）" : "Exports (USD)";
@@ -150,21 +174,21 @@ export function OverviewPage() {
       },
       series: [
         {
-          name: expLabel,
+          id: "exports", name: expLabel,
           type: "bar",
           data: pts.map((p) => p.export_usd),
           itemStyle: { color: "#0f766e", borderRadius: [1, 1, 0, 0] },
           barMaxWidth: 28,
         },
         {
-          name: impLabel,
+          id: "imports", name: impLabel,
           type: "bar",
           data: pts.map((p) => p.import_usd),
           itemStyle: { color: "#334e68", borderRadius: [1, 1, 0, 0] },
           barMaxWidth: 28,
         },
         {
-          name: totLabel,
+          id: "total", name: totLabel,
           type: "line",
           data: pts.map((p) => p.total_usd),
           smooth: false,
@@ -498,19 +522,7 @@ export function OverviewPage() {
             </span>
           )}
         </div>
-        <EChartBox height={290} option={{
-          legend:{type:"scroll"}, tooltip:{trigger:"axis",confine:true}, grid:{left:70,right:22,bottom:35,top:54},
-          xAxis:{type:"category", data:filteredTrend.map(m=>m.period_key)}, yAxis:{type:"value",scale:true},
-          series:[...new Set(data.mass_values.map(v=>v.hs6+" "+v.flow))].map(key=>{
-            const [hs6, flow] = key.split(" ");
-            return {
-              type:"line" as const,
-              name:`${hs6Label(hs6, chinese)} · ${formatFlowLabel(flow, chinese)}`,
-              data:filteredTrend.map(m=>data.mass_values?.find(v=>
-                v.hs6+" "+v.flow===key && v.period===m.period_key)?.usd_per_kg ?? null)
-            };
-          })
-        }}/>
+        <EChartBox height={290} option={massOption}/>
       </section>}
       {/* Readable Product Breakdown: HS6 Memory Categories */}
       {data.product_breakdown && data.product_breakdown.length > 0 && (

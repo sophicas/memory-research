@@ -66,7 +66,7 @@ function CanvasChart({ option, height = 300, className = "" }: EChartBoxProps) {
 // All dashboard plots use a single coordinate system and inline series data.
 type Datum = {name?:string; value?:number[]};
 type Axis = {type?:string; data?:string[]};
-type Plot = {type:string; name?:string; data:unknown[]; itemStyle?:{color?:string}; lineStyle?:{color?:string}};
+type Plot = {id?:string; type:string; name?:string; data:unknown[]; itemStyle?:{color?:string}; lineStyle?:{color?:string}};
 const palette = ["#0f766e","#334e68","#2251ff","#7c56ad","#0284c7","#64748b"];
 const unique = (names:string[])=>Array.from(new Set(names));
 
@@ -81,7 +81,8 @@ export function EChartBox(props:EChartBoxProps) {
   const labels = pie ? series[0].data.map(d=>String((d as Datum).name)) :
     (horizontal ? y : x)?.data ?? [];
   const time = labels.length>0 && labels.every(d=>/^\d{4}(-\d{2})?$/.test(d)) && unique(labels).length===labels.length;
-  const names = time ? series.map(s=>s.name??"") : unique(labels);
+  // A language switch changes display names, not which observations are selected.
+  const names = time ? series.map(s=>s.id ?? s.name ?? "") : unique(labels);
   const rows = heat ? y?.data ?? [] : [];
   const resetKey = `${labels.join("\0")}\x01${rows.join("\0")}\x01${names.join("\0")}`;
   return <PlotFrame {...props}
@@ -143,11 +144,15 @@ function PlotFrame({series,labels,rows,time,horizontal,heat,pie,names,resetKey,o
     if (pie) return {...s,center:["50%","50%"]};
     return {...s,data:s.data.filter((_,j)=>!hidden.includes(labels[j]))};
   });
+  // ECharts legend selection uses current display names even when a series has an ID.
+  const hiddenLabels = time
+    ? series.filter((_,i)=>hidden.includes(names[i])).map(s=>s.name ?? "")
+    : hidden;
   const plot = {
     ...option, ...axes, color:colors, series:plotted,
     animationDuration:180, animationDurationUpdate:140,
     animation:!window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-    legend:{show:false,selected:Object.fromEntries(hidden.map(n=>[n,false]))},
+    legend:{show:false,selected:Object.fromEntries(hiddenLabels.map(n=>[n,false]))},
     tooltip:{backgroundColor:"#fff",borderColor:"#cbd5e1",textStyle:{fontSize:12,color:"#102a43"},...tooltipObj,confine:true},
     ...(time ? {
       grid:{...gridObj,top:16,bottom:32,right:18},
@@ -172,7 +177,7 @@ function PlotFrame({series,labels,rows,time,horizontal,heat,pie,names,resetKey,o
         </button>
       </div>
       {(names.length>1 || rows.length>1) && <div className="flex w-full flex-wrap gap-x-4 gap-y-1">
-        <ChartChoices label={label} names={names} hidden={hidden} onChange={setHidden}
+        <ChartChoices label={label} names={names} labels={time ? series.map(s=>s.name ?? "") : undefined} hidden={hidden} onChange={setHidden}
           colors={time ? series.map((s,i)=>s.itemStyle?.color??s.lineStyle?.color??colors[i%colors.length]) : pie?colors:undefined}/>
         {heat && <ChartChoices label={tr("Reporters","申报方")} names={rows} hidden={hiddenRows} onChange={setHiddenRows}/>}
       </div>}

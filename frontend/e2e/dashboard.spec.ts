@@ -310,6 +310,21 @@ test("chart controls isolate series and dates without reloading the globe", asyn
   await expect(exports).toHaveAttribute("aria-pressed","false");
   await chart.getByText("Enlarge").click();
   await expect(chart.locator("canvas")).toHaveCSS("height","460px");
+  const language = page.getByRole("button",{name:"English / 中文"});
+  await language.click();
+  await page.setViewportSize({width:390,height:844});
+  await expect(chart.getByLabel("图表起始")).toHaveValue("12");
+  await expect(chart.getByLabel("图表结束")).toHaveValue("17");
+  await expect(chart.getByLabel("图表类型")).toHaveValue("line");
+  const zhExports = chart.getByRole("button",{name:/出口/});
+  await expect(zhExports).toHaveAttribute("aria-pressed","false");
+  await expect(chart.locator("canvas")).toHaveCSS("height","460px");
+  await page.setViewportSize({width:1440,height:900});
+  await language.click();
+  await expect(exports).toHaveAttribute("aria-pressed","false");
+  await expect(start).toHaveValue("12");
+  await expect(chart.getByLabel("Chart to")).toHaveValue("17");
+  await expect(chart.getByLabel("Chart style")).toHaveValue("line");
   await chart.getByLabel("Reset chart").click();
   await expect(start).toHaveValue("0");
   await expect(exports).toHaveAttribute("aria-pressed","true");
@@ -718,5 +733,36 @@ for (const zh of [false,true]) {
       await routes.press("Escape");
       await expect(routes).toHaveAttribute("aria-expanded","false");
     } finally { await page.close(); }
+  });
+}
+
+for (const zh of [false,true]) {
+  test("pair request failure preserves the available direction " + (zh?"ZH":"EN"), async ({page})=>{
+    if (zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+    let attempt=0;
+    await page.route("**/api/history/pair?*", route=>{
+      const importing=new URL(route.request().url()).searchParams.get("flow")==="import";
+      if (!attempt || (attempt===1 && importing)) return route.fulfill({status:503,json:{}});
+      return route.fulfill({json:{countries:["NL","JP"],partners:[],sources:[],
+        series:attempt===3?[]:[["2026-01",importing?22:10]]}});
+    });
+    await page.goto("/");
+    const card=page.locator("section").filter({has:page.getByRole("heading",{name:zh?"国别贸易配对查询":"Country Pair Explorer"})}).last();
+    const retry=card.getByRole("button",{name:zh?"重试":"Retry"});
+    const empty=card.getByText(zh?"该配对暂无贸易观测值。":"No observations for this pair.");
+    await expect(card.getByRole("alert")).toContainText(zh?"两个方向":"either direction");
+    await expect(empty).toHaveCount(0);
+    attempt++;
+    await retry.click();
+    await expect(card.getByRole("alert")).toContainText(zh?"进口数据":"load imports");
+    await expect(card).toContainText("$10");
+    await expect(card).not.toContainText(zh?"差额:":"Gap:");
+    attempt++;
+    await retry.click();
+    await expect(card).toContainText("-$12");
+    await expect(card.getByRole("alert")).toHaveCount(0);
+    attempt++;
+    await card.getByRole("combobox",{name:zh?"经济体 B":"Country B"}).selectOption("JP");
+    await expect(empty).toBeVisible();
   });
 }
