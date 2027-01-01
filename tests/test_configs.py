@@ -93,7 +93,7 @@ def test_app_yaml_locked_thresholds_and_gate1_defaults() -> None:
 
 def test_taxonomy_and_concordance_integrity() -> None:
     tax = _load_yaml(REPO_ROOT / "config" / "taxonomy" / "product_taxonomy_v1.yaml")
-    assert tax["taxonomy_version"] == "1.0.0"
+    assert tax["taxonomy_version"] == "1.1.0"
     assert tax["classification_baseline"]["harmonized_system_revision"] == "HS2022"
     assert tax["classification_baseline"]["core_broad_memory_ic_code"] == "854232"
     assert tax["classification_baseline"]["separate_ssd_code"] == "852351"
@@ -117,6 +117,11 @@ def test_taxonomy_and_concordance_integrity() -> None:
         ]
         rows = list(reader)
     codes = {r["original_code"] for r in rows}
+    # No reviewed national schedule in this release isolates NAND or NOR.
+    assert not any(r["harmonised_code"] in {"memory_ic_nand", "memory_ic_nor"} for r in rows)
+    assert {r["original_code"] for r in rows if r["harmonised_code"] == "memory_ic_flash"} == {
+        "8542.32-1030", "8542.32-921", "8542.32-031", "8542 32 61", "8542 32 69"
+    }
     assert "854232" in codes
     assert "852351" in codes
     for r in rows:

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from memory_intel.audit.log import AuditLog, DeletionLog
+from memory_intel.core.constants import load_product_taxonomy
 from memory_intel.schema_utils import build_validator
 from memory_intel.storage.duckdb_backend import DuckDBStorageBackend
 
@@ -113,7 +114,7 @@ class SnapshotBuilder:
         schema_version: str = "1.0.0",
         methodology_version: str = "0.1.0",
         calculation_version: str = "0.1.0",
-        taxonomy_version: str = "1.0.0",
+        taxonomy_version: str | None = None,
         geo_map_version: str = "1.0.0",
     ) -> None:
         self.snapshots_dir = Path(snapshots_dir)
@@ -125,7 +126,7 @@ class SnapshotBuilder:
         self.schema_version = schema_version
         self.methodology_version = methodology_version
         self.calculation_version = calculation_version
-        self.taxonomy_version = taxonomy_version
+        self.taxonomy_version = taxonomy_version or load_product_taxonomy()["taxonomy_version"]
         self.geo_map_version = geo_map_version
         self._validator = build_validator("snapshot_manifest.schema.json")
 

@@ -614,7 +614,7 @@ export function TradePage() {
                 <option value="parts">{tr("Computer parts (HS 847330)", "计算机零件 (HS 847330)")}</option>
               ) : <>
                 <option value="dram">DRAM</option>
-                <option value="nand">{tr("NAND / Flash", "NAND / 闪存")}</option>
+                <option value="flash">{tr("Flash (type unspecified)", "闪存（类型未细分）")}</option>
               </>}
             </select>
           </label>

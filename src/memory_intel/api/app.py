@@ -56,7 +56,7 @@ from memory_intel.api.snapshot_reader import SnapshotBundle, SnapshotReader
 from memory_intel.audit.log import AuditLog
 from memory_intel.mirror.engine import MIRROR_JOIN_KEYS
 from memory_intel.orchestration.pipeline import JobRegistry, JobStatus, RefreshOrchestrator
-from memory_intel.reporting.exporters import export_csv, export_json
+from memory_intel.reporting.exporters import export_csv, export_json, matches_product_group
 from memory_intel.reporting.html_briefing import render_html_briefing
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
@@ -265,22 +265,6 @@ def _numeric_usd(row: dict[str, Any]) -> float | None:
         return None
 
 
-def _matches_product_group(row: dict[str, Any], product_group: str) -> bool:
-    pg = product_group.strip().lower()
-    code = str(row.get("product_code_native") or "")
-    hid = str(row.get("harmonised_product_id") or "").lower()
-    desc = str(row.get("product_desc_native") or "").lower()
-    if pg in {"memory", "memory_ic", "ic_memory", "hs_854232"}:
-        return code.startswith("854232") or "memory" in hid
-    if pg in {"ssd", "solid_state", "hs_852351"}:
-        return code.startswith("852351") or "ssd" in hid or "solid" in desc
-    if pg in {"dram"}:
-        return "dram" in hid or "dram" in desc
-    if pg in {"nand", "flash"}:
-        return "nand" in hid or "flash" in desc or "nand" in desc
-    return pg in hid or pg in desc or pg in code.lower()
-
-
 def _product_group_label(row: dict[str, Any]) -> str:
     code = str(row.get("product_code_native") or "")
     hid = str(row.get("harmonised_product_id") or "")
@@ -362,7 +346,7 @@ def _apply_trade_filters(
             continue
         if hs_q and not str(row.get("product_code_native") or "").lower().startswith(hs_q):
             continue
-        if product_group and product_group.strip() and not _matches_product_group(row, product_group):
+        if product_group and product_group.strip() and not matches_product_group(row, product_group):
             continue
         if src_q and str(row.get("source_id") or "").lower() != src_q:
             continue
@@ -2645,7 +2629,7 @@ def create_app(
                 "partners": sorted(f_partners),
                 "flows": sorted(f_flows),
                 "hs_codes": sorted(f_hs),
-                "product_groups": ["Memory ICs (HS 854232)", "Solid-state storage (HS 852351)", "DRAM", "NAND"],
+                "product_groups": ["Memory ICs (HS 854232)", "Solid-state storage (HS 852351)", "DRAM", "Flash"],
                 "source_ids": sorted(f_sources),
                 "valuation_bases": sorted(f_val_bases),
                 "statuses": sorted(f_statuses),

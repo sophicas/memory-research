@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from memory_intel.core.flash import flash_schedule_code
 from memory_intel.core.constants import (
     AGGREGATE_ENTITY_IDS,
     NON_NUMERIC_STATUSES,
@@ -682,13 +683,19 @@ class DerivedIndicatorBuilder:
                 return self._geo_lookup[cleaned.upper()]
         return "UNMAPPED"
 
-    def map_product(self, product_code_native: str | None) -> tuple[str, str, str]:
+    def map_product(
+        self, product_code_native: str | None, *, source: str | None = None,
+        flow: str | None = None, period: str | None = None,
+    ) -> tuple[str, str, str]:
         """Resolve product code to (harmonised_product_id, concordance_version, confidence)."""
         code = str(product_code_native or "").strip()
         entry = self._product_lookup.get(code)
         if entry is None and code:
             norm_code = code.replace(".", "").replace(" ", "")
             entry = self._product_lookup_normalized.get(norm_code)
+        if entry is None or entry.get("harmonised_code") == "memory_ic_flash":
+            verified = flash_schedule_code(code, source, flow, period)
+            entry = self._product_lookup.get(verified) if verified else None
         if entry is None:
             return ("unmapped", self._taxonomy_version, "unresolved")
         return (
@@ -742,7 +749,10 @@ class DerivedIndicatorBuilder:
             if fx_res.invalid_reason:
                 uv_res = UnitValueResult(None, False, fx_res.invalid_reason)
 
-            harmonised_id, conc_ver, mapping_conf = self.map_product(obs.get("product_code_native"))
+            harmonised_id, conc_ver, mapping_conf = self.map_product(
+                obs.get("product_code_native"), source=obs.get("source_id"),
+                flow=obs.get("flow_code"), period=obs.get("period_key"),
+            )
             reporter_eid = self.map_entity(
                 obs.get("reporter_code_native"), obs.get("reporter_name_native")
             )

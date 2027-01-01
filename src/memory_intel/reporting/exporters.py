@@ -9,6 +9,8 @@ import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from memory_intel.core.flash import flash_schedule_code
+
 if TYPE_CHECKING:
     from memory_intel.api.snapshot_reader import SnapshotBundle
 
@@ -96,7 +98,7 @@ def sanitize_csv_cell(value: Any) -> Any:
     return text
 
 
-def _matches_product_group(row: dict[str, Any], product_group: str) -> bool:
+def matches_product_group(row: dict[str, Any], product_group: str) -> bool:
     pg = product_group.strip().lower()
     code = str(row.get("product_code_native") or "")
     hid = str(row.get("harmonised_product_id") or "").lower()
@@ -107,8 +109,12 @@ def _matches_product_group(row: dict[str, Any], product_group: str) -> bool:
         return code.startswith("852351") or "ssd" in hid or "solid" in desc
     if pg in {"dram"}:
         return "dram" in hid or "dram" in desc
-    if pg in {"nand", "flash"}:
-        return "nand" in hid or "flash" in desc or "nand" in desc
+    # Older snapshots used memory_ic_nand for generic Flash. Neither that
+    # legacy ID nor a product description establishes a specific architecture.
+    if pg in {"nand", "nor", "memory_ic_nand", "memory_ic_nor"}:
+        return False
+    if pg in {"flash", "memory_ic_flash"}:
+        return flash_schedule_code(code, row.get("source_id"), row.get("flow_code"), row.get("period_key")) is not None
     return pg in hid or pg in desc or pg in code.lower()
 
 
@@ -170,7 +176,7 @@ def filter_trade_rows(
             continue
         if hs_q and not str(row.get("product_code_native") or "").lower().startswith(hs_q):
             continue
-        if product_group and product_group.strip() and not _matches_product_group(row, product_group):
+        if product_group and product_group.strip() and not matches_product_group(row, product_group):
             continue
         if src_q and str(row.get("source_id") or "").lower() != src_q:
             continue

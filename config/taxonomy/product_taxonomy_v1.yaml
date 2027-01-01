@@ -1,4 +1,4 @@
-taxonomy_version: "1.0.0"
+taxonomy_version: "1.1.0"
 status: draft_pending_gate_1
 approved_by: null
 approval_date: null
@@ -51,12 +51,24 @@ hierarchy:
         hs2022_codes: []
         separable_in_hs6: false
         notes: "Requires verified national 8/10-digit sub-codes (see concordance_hs2022_national.csv). Do not infer from broad 854232."
-      - id: memory_ic_nand
-        label_en: "NAND / Flash"
+      - id: memory_ic_flash
+        label_en: "Flash (type unspecified)"
         parent_id: memory_ic
         hs2022_codes: []
         separable_in_hs6: false
-        notes: "Requires verified national 8/10-digit sub-codes. Do not infer from broad 854232."
+        notes: "Includes generic Flash codes and capacity splits that cannot distinguish NAND from NOR."
+      - id: memory_ic_nor
+        label_en: "NOR"
+        parent_id: memory_ic
+        hs2022_codes: []
+        separable_in_hs6: false
+        notes: "Requires a verified NOR-specific customs code for the period and direction."
+      - id: memory_ic_nand
+        label_en: "NAND"
+        parent_id: memory_ic
+        hs2022_codes: []
+        separable_in_hs6: false
+        notes: "Requires a verified NAND-specific customs code for the period and direction."
       - id: memory_ic_hbm
         label_en: "HBM (High Bandwidth Memory)"
         parent_id: memory_ic

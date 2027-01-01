@@ -14,15 +14,17 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from memory_intel.api.app import create_app
+from memory_intel.api.app import _apply_trade_filters, create_app
 from memory_intel.api.catalog_reader import CatalogReader
 from memory_intel.api.snapshot_reader import SnapshotBundle, SnapshotReader
+from memory_intel.derived.indicators import DerivedIndicatorBuilder
 from memory_intel.orchestration import build_demo_snapshot
 from memory_intel.reporting.exporters import (
     compute_manifest_sha256,
     export_csv,
     export_json,
     export_json_bytes,
+    filter_trade_rows,
     sanitize_csv_cell,
 )
 from memory_intel.reporting.html_briefing import render_html_briefing
@@ -30,6 +32,35 @@ from memory_intel.reporting.html_briefing import render_html_briefing
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures"
 FIXED_TS = "2026-12-27T12:00:00Z"
+
+
+@pytest.mark.parametrize("select", [_apply_trade_filters, filter_trade_rows])
+def test_flash_filters_require_matching_customs_schedule(select):
+    base = dict(source_id="trade_jp_estat", flow_code="export", period_key="2025-01",
+                product_code_native="854232921", harmonised_product_id="memory_ic_nand",
+                product_desc_native="Flash / NAND")
+    valid = [
+        base,
+        dict(base, flow_code="import", product_code_native="8542.32-031"),
+        dict(base, source_id="trade_eurostat_comext", product_code_native="8542 32 61"),
+        dict(base, source_id="trade_eurostat_comext", product_code_native="85423269"),
+        dict(base, source_id="trade_kr_customs", period_key="2027", product_code_native="8542.32-1030"),
+    ]
+    rows = valid + [dict(base, flow_code="import"), dict(base, period_key="2006-12"),
+                    dict(base, period_key="2025-13"), dict(base, source_id="trade_us_census"),
+                    dict(base, product_code_native="852351"), dict(base, product_code_native="854232")]
+    assert select(rows, product_group="flash") == valid
+    builder = DerivedIndicatorBuilder()
+    for row in rows:
+        product, _, confidence = builder.map_product(
+            row["product_code_native"], source=row["source_id"],
+            flow=row["flow_code"], period=row["period_key"],
+        )
+        assert (product == "memory_ic_flash") == (row in valid)
+        if row in valid:
+            assert confidence == "exact"
+    for name in ("nand", "nor", "memory_ic_nand", "memory_ic_nor"):
+        assert select(rows, product_group=name) == []
 
 
 @pytest.fixture(scope="module")
