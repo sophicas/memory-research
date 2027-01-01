@@ -134,7 +134,7 @@ export function MapDetails({
           <strong className="text-[13px] leading-4 text-white">{name}</strong>
         </div>
         {code && <span className="ml-auto font-mono text-[10px]">{code}</span>}
-        {onClose && <button type="button" onClick={onClose} aria-label={tr("Close corridor details", "关闭走廊明细")} className="ml-auto rounded border border-white/25 px-1.5 py-0.5 text-white hover:bg-white/15">×</button>}
+        {onClose && <button data-close-route type="button" onClick={onClose} aria-label={tr("Close corridor details", "关闭走廊明细")} className="ml-auto min-h-11 min-w-11 rounded border border-white/25 text-lg text-white hover:bg-white/15">×</button>}
       </div>
       <div className="my-1 flex justify-between items-baseline text-sm text-white font-medium">
         {amount

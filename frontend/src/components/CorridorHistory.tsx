@@ -285,15 +285,30 @@ function CorridorWindow({route, standalone, query, chinese, selected, fullRange,
       aria-valuemin={0} aria-valuemax={data.periods.length-1}
       aria-valuenow={data.periods.indexOf(month)} aria-valuetext={[month,forward,money(current.a),reverse,money(current.b),tr("Net","净出口"),signed(current.net)].join(" ")}
       onKeyDown={e=>{
-        if (!["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
+        const index = data.periods.indexOf(month);
+        const positions: Record<string,number> = {
+          ArrowLeft:index-1, ArrowDown:index-1, ArrowRight:index+1, ArrowUp:index+1,
+          PageDown:index-12, PageUp:index+12, Home:0, End:data.periods.length-1,
+        };
+        if (!Object.hasOwn(positions,e.key)) return;
         e.preventDefault();
-        const index = data.periods.indexOf(month) + (e.key==="ArrowLeft" ? -1 : 1);
-        setFocus(data.periods[e.key==="Home" ? 0 : e.key==="End" ? data.periods.length-1 :
-          Math.max(0,Math.min(data.periods.length-1,index))]);
+        setFocus(data.periods[Math.max(0,Math.min(data.periods.length-1,positions[e.key]))]);
+        setWhole(false);
+        setLocked(true);
       }}
       className="cursor-crosshair touch-pan-y"
-      onPointerMove={e=>{if(!locked) inspectMonth(e.clientX,e.currentTarget)}}
-      onPointerDown={e=>{inspectMonth(e.clientX,e.currentTarget);setWhole(false);setLocked(true)}}>
+      onPointerMove={e=>{
+        if (e.currentTarget.hasPointerCapture(e.pointerId) || (!locked && e.pointerType==="mouse")) {
+          inspectMonth(e.clientX,e.currentTarget);
+        }
+      }}
+      onPointerDown={e=>{
+        if (!e.isPrimary || e.button!==0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        inspectMonth(e.clientX,e.currentTarget);
+        setWhole(false);
+        setLocked(true);
+      }}>
       <svg viewBox="0 0 300 92" className="w-full" aria-hidden="true">
         <rect x={current.x-step/2} width={step} height="92" fill="#fff" opacity=".09"/>
         <path d="M0 46H300" stroke="#adc7de" strokeOpacity=".6" strokeDasharray="3 2"/>

@@ -3,7 +3,7 @@ import type { LeadingRoute } from "../types";
 import { TradeLegend, tradeTiers } from "./TradeLegend";
 import { directionMark, MapDetails } from "./MapDetails";
 import { flagUrl, territoryAnchors, smallEconomies, selectionColor } from "./MapFlags";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useImperativeHandle, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 
 
@@ -42,6 +42,7 @@ interface GlobeFeature {
 }
 
 interface Globe3DProps {
+  routePicker: React.Ref<(id:string, input:HTMLInputElement)=>void>;
   corridorQuery: string;
   expanded?: boolean;
   loading: boolean;
@@ -245,7 +246,7 @@ function motionRing(ring: Float32Array) {
 }
 
 export function Globe3D({
-  expanded = false, loading, inspectLines, periodLabel, corridorQuery,
+  expanded = false, routePicker, loading, inspectLines, periodLabel, corridorQuery,
   geoJson,
   activeValues,
   flows,
@@ -306,7 +307,9 @@ export function Globe3D({
     dirtyBaseRef.current=true;
     requestRenderRef.current();
   };
+  const returnTo = useRef<HTMLInputElement | null>(null);
   const dismiss = () => {
+    returnTo.current = null;
     locked.current = null;
     setRouteSelected(null);
     clearRoute();
@@ -326,13 +329,43 @@ export function Globe3D({
     }
   }, [flows, showFlowLines, inspectLines, loading]);
   useEffect(() => { dismiss(); }, [resetToken, selectedKey]);
+  useImperativeHandle(routePicker,()=> (id,input)=>{
+    const route = flows.find(arc=>arc.id===id);
+    if (!route || loading || !inspectLines || !showFlowLines) return;
+    setChoices([]);
+    clearRoute();
+    locked.current = route;
+    returnTo.current = input;
+    setRouteSelected({route,right:true});
+    // Center on the great-circle midpoint, including routes crossing the date line.
+    const a = lonLatToVec3(...route.fromCoord), b = lonLatToVec3(...route.toCoord);
+    const x=a[0]+b[0], y=a[1]+b[1], z=a[2]+b[2];
+    targetRotRef.current = [-Math.atan2(x,z)/DEG2RAD,
+      Math.max(-75,Math.min(75,Math.atan2(y,Math.hypot(x,z))/DEG2RAD))];
+    targetZoomRef.current = 1;
+    velRef.current = [0,0];
+    requestRenderRef.current();
+  });
+  useEffect(()=>{
+    if (routeSelected && returnTo.current) {
+      wrapperRef.current?.querySelector<HTMLButtonElement>("[data-close-route]")?.focus();
+    }
+  },[routeSelected?.route.id]);
+  function closeDetails() {
+    const target = returnTo.current ?? canvasRef.current;
+    dismiss();
+    hoverRef.current = null;
+    setTooltip(null);
+    target?.focus({preventScroll:true});
+  }
   useEffect(() => {
     if (!choices.length && !routeSelected) return;
     const escape = (event:KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (choices.length) setChoices([]);
-      else dismiss();
-      canvasRef.current?.focus({preventScroll:true});
+      if (choices.length) {
+        setChoices([]);
+        canvasRef.current?.focus({preventScroll:true});
+      } else closeDetails();
     };
     document.addEventListener("keydown",escape);
     return () => document.removeEventListener("keydown",escape);
@@ -1091,6 +1124,7 @@ export function Globe3D({
       if (hitRoute) {
         const right = mx < rect.width / 2;
         const country = hitTestCountry(mx, my, rect.width, rect.height)?.name;
+        returnTo.current = null;
         locked.current = hitRoute;
         dirtyBaseRef.current = true;
         setRouteSelected({route: hitRoute, right, country});
@@ -1226,7 +1260,7 @@ export function Globe3D({
       </div>
 
       <div data-globe-period className="absolute top-3 left-3 pointer-events-none rounded bg-[#091f34]/95 px-3 py-1.5 text-xs font-medium tabular-nums text-white">{periodLabel}</div>
-       <MapDetails selected={selected} corridorQuery={corridorQuery} chinese={chinese} partner={perspective==="partner"} onClose={routeSelected ? () => { dismiss(); hoverRef.current = null; setTooltip(null); } : undefined} detail={(routeSelected ?? routeHover) ? (() => {
+       <MapDetails selected={selected} corridorQuery={corridorQuery} chinese={chinese} partner={perspective==="partner"} onClose={routeSelected ? closeDetails : undefined} detail={(routeSelected ?? routeHover) ? (() => {
         const current = routeSelected ?? routeHover!;
         return {
         name:current.route.fromName+" → "+current.route.toName,

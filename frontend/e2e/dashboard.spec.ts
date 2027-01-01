@@ -224,7 +224,7 @@ test('economy selection expands to all partners, including non-leaders and small
   await page.goto('/', {waitUntil:'networkidle'});
   const card=page.locator('[data-map-expanded]');
   const count=card.locator('[aria-live]');
-  const search=card.getByRole('searchbox');
+  const search=card.getByRole('combobox',{name:/Find economy|查找经济体/});
   await expect(count).toContainText(/^1 route/);
   const globe=card.locator('canvas[aria-label*="rotatable"]');
   await expect(globe).toHaveAttribute("data-visible-pins",/\bSGP\b/);
@@ -329,7 +329,7 @@ test("Flows off clears both moving and static arrows at deep zoom",async ({page}
   const flow=card.getByRole("button",{name:"Flows",exact:true});
   await flow.click();
   await expect.poll(visiblePixels).toBe(false);
-  const search=card.getByRole("searchbox");
+  const search=card.getByRole("combobox",{name:"Find economy"});
   await search.fill("SGP");
   await search.press("Enter");
   await expect(card.locator('[data-globe-flag="SGP"]')).toBeVisible();
@@ -533,7 +533,7 @@ for (const zh of [false, true]) {
     });
     await page.goto('/',{waitUntil:'networkidle'});
     const card=page.locator('[data-map-expanded]');
-    const search=card.getByRole('searchbox');
+    const search=card.getByRole('combobox',{name:/Find economy|查找经济体/});
     for (const [query,target] of Object.entries(cases)) {
       await search.fill(query);
       await search.press("Enter");
@@ -677,5 +677,46 @@ for (const zh of [false,true]) {
     await page.goto("/corridor/USA-USA"+params);
     await expect(page.locator("main").getByRole("alert")).toBeVisible();
     expect(calls).toBe(3);
+  });
+}
+
+for (const zh of [false,true]) {
+  test("globe search by keyboard and touch " + (zh?"ZH":"EN"), async ({browser})=>{
+    const page=await browser.newPage({viewport:{width:390,height:850},hasTouch:true});
+    try {
+      if (zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+      await page.goto("/",{waitUntil:"networkidle"});
+      const card=page.locator("[data-map-expanded]");
+      const country=card.getByRole("combobox",{name:zh?"查找经济体":"Find economy"});
+      await country.fill("A");
+      await country.press("ArrowDown");
+      const selected=card.getByRole("option",{selected:true}).and(card.locator('[role="option"]'));
+      await expect(selected).toHaveCount(1);
+      const code=(await selected.innerText()).split(" · ").at(-1)!;
+      await country.press("Enter");
+      const remove=card.getByRole("button",{name:(zh?"移除 ":"Remove ")+code});
+      await remove.tap();
+      const routes=card.getByRole("combobox",{name:zh?"查找路线":"Find route"});
+      await routes.fill("KOR CHN");
+      const option=card.getByRole("option",{name:/KOR.*CHN/});
+      await expect(option).toBeVisible();
+      const box=(await option.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x+box.width).toBeLessThanOrEqual(390);
+      await option.tap();
+      const close=card.getByRole("button",{name:zh?"关闭走廊明细":"Close corridor details"});
+      await expect(close).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(routes).toBeFocused();
+      await routes.fill("CHN KOR");
+      await routes.press("Enter");
+      await expect(card.locator("canvas[data-selected-pair=CHN-KOR]")).toHaveCount(1);
+      await close.tap();
+      await expect(routes).toBeFocused();
+      await routes.fill("zzzz");
+      await expect(card.getByText(zh?"没有匹配的路线":"No matching routes")).toBeVisible();
+      await routes.press("Escape");
+      await expect(routes).toHaveAttribute("aria-expanded","false");
+    } finally { await page.close(); }
   });
 }

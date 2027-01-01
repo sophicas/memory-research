@@ -1,3 +1,4 @@
+import { MapSearch } from "./MapSearch";
 import { mapAliases, territoryAnchors } from "./MapFlags";
 import { economyName } from "../economyNames";
 import { useI18n } from "../i18n";
@@ -231,6 +232,12 @@ function resolveCoord(codeOrName: string): { code: string; name: string; coord: 
   return { code, name: cachedNames.get(code) ?? code, coord };
 }
 
+function searchCodes(code:string) {
+  const aliases = Object.keys(mapAliases).filter(alias=>mapAliases[alias]===code);
+  const iso = countries.alpha3ToAlpha2(aliases[0] ?? code);
+  return [code, ...aliases, ...(iso ? [iso] : [])];
+}
+
 export function WorldMap({
   values,
   partnerValues = [],
@@ -297,7 +304,7 @@ export function WorldMap({
   const [viewMode, setViewMode] = useState<"globe" | "table">("globe");
   const [showFlowLines, setShowFlowLines] = useState(true);
   const [inspectLines, setInspectLines] = useState(true);
-  const [search, setSearch] = useState("");
+  const routePicker = useRef<((id:string, input:HTMLInputElement)=>void) | null>(null);
   const [minimum,setMinimum] = useState(0);
   const [lens,setLens] = useState("all");
   const [direction, setDirection] = useState("both");
@@ -306,7 +313,6 @@ export function WorldMap({
   const [selected, setSelected] = useState<string[]>([]);
 
   const setSelectedCode = useCallback((code: string | null) => {
-    setSearch("");
     setDrawer(false);
     setDirection("both");
     setSelected(old => !code ? [] : old.includes(code) ? old.filter(c => c !== code) : [...old, code]);
@@ -410,14 +416,23 @@ export function WorldMap({
     return [...corridors.values()].filter(arc=>lens!=="reciprocal" || arc.reverse || arc.counterpart);
   }, [leaders, links, selected, geoReady, direction, chinese, minimum, lens]);
   const routeCount = displayedGlobeFlows.reduce((sum,arc)=>sum+(arc.reverse ? 2 : 1),0);
-  const matches = useMemo(() => {
-    const input = search.toUpperCase().trim();
-    const q = mapAliases[input] ?? input;
-    if (!geoReady || !q) return [];
-    return [...cachedCentroids.keys()].filter(code=>!selected.includes(code) && code.length===3 &&
-      (code.startsWith(q) || economyName(code,"",true).includes(q) || cachedNames.get(code)?.toUpperCase().includes(q)))
-      .sort((a,b)=>Number(b===q)-Number(a===q)).slice(0,6);
-  }, [geoReady,search,selected]);
+  const economies = useMemo(() => {
+    if (!geoReady) return [];
+    return [...cachedCentroids.keys()].filter(code=>code.length===3 && !selected.includes(code))
+      .map(code=>{
+        const name = cachedNames.get(code) ?? code;
+        const codes = searchCodes(code);
+        return {code, codes, label:economyName(code,name,chinese)+" · "+code,
+          terms:[...codes, name, economyName(code,"",true)].join(" ").toUpperCase()};
+      }).sort((a,b)=>a.label.localeCompare(b.label));
+  },[geoReady,selected,chinese]);
+  const routeOptions = useMemo(()=>displayedGlobeFlows.map(arc=>{
+    const {fromCode:a,toCode:b,fromName,toName} = arc;
+    const codes = [...searchCodes(a), ...searchCodes(b)];
+    return {code:arc.id, codes, label:fromName+" ("+a+") "+(arc.reverse?"↔":"→")+" "+toName+" ("+b+")",
+      terms:[...codes,fromName,toName,...[a,b].flatMap(code=>[
+        cachedNames.get(code),economyName(code,"",true)])].join(" ").toUpperCase()};
+  }),[displayedGlobeFlows]);
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-4 gap-5">
@@ -594,16 +609,11 @@ export function WorldMap({
               className="border rounded-sm border-slate-300 px-2 py-1 aria-pressed:bg-teal-50 aria-pressed:text-teal-800">
               {tr("Line details","路线详情")} {inspectLines?"✓":""}
             </button>
-            <div className="relative">
-              <input type="search" aria-label={tr("Find economy","查找经济体")} placeholder={tr("Find economy…","查找经济体…")}
-                value={search} onChange={e=>setSearch(e.target.value)} className="w-36 py-1 px-2 border border-slate-300 rounded-sm"
-                onKeyDown={e=>{if(e.key==="Enter" && matches[0])setSelectedCode(matches[0]); if(e.key==="Escape")setSearch("")}}/>
-              {search.trim() && <div className="absolute top-full z-20 bg-white shadow-lg w-52 border rounded">
-                {matches.map(code=><button key={code} type="button" onClick={()=>setSelectedCode(code)}
-                  className="block text-left p-2 hover:bg-slate-100 w-full">{economyName(code,cachedNames.get(code) ?? code,chinese)} · {code}</button>)}
-                {!matches.length && <span className="block p-2">{tr("No matches","无匹配")}</span>}
-              </div>}
-            </div>
+            <MapSearch label={tr("Find economy","查找经济体")} items={economies}
+              empty={tr("No matches","无匹配")} onPick={setSelectedCode}/>
+            {showFlowLines && inspectLines && <MapSearch label={tr("Find route","查找路线")}
+              items={routeOptions} empty={tr("No matching routes","没有匹配的路线")} disabled={loading}
+              onPick={(id,input)=>routePicker.current?.(id,input)}/>}
             {selected.map(code => <button key={code} type="button" onClick={()=>setSelectedCode(code)}
               aria-label={tr("Remove ","移除 ")+code} className="flex items-center gap-1 px-2 py-1 rounded border border-slate-300">{chinese && economyName(code,"",true)+" "}{code}<X size={12}/></button>)}
             {direction==="both" && (!selected.length || selected.length>1) && <span className="text-slate-600"><span className="text-violet-500">● </span>{selected.length ? tr("Between selected","内部") : tr("Leads at both ends","两端均排名第一")}</span>}
@@ -624,7 +634,7 @@ export function WorldMap({
               {tr("Loading Natural Earth 1:50m 3D Globe…", "正在加载 Natural Earth 1:50m 三维地球…")}
             </div>
           ) : (
-            <Globe3D corridorQuery={corridorQuery}
+            <Globe3D routePicker={routePicker} corridorQuery={corridorQuery}
               expanded={expanded}
               loading={loading} inspectLines={inspectLines && !loading}
               periodLabel={loading ? tr("Updating…","更新中…") : dateLabel}
