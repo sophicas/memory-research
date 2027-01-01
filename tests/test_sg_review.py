@@ -61,3 +61,18 @@ def test_world_comparison_excludes_child_records():
     assert summarize(rows)["mapped_hs6_checks"]["MERCHANDISE IMPORTS"] == "within_one_percent"
     rows[0]["value"] = 9
     assert summarize(rows)["mapped_hs6_checks"]["MERCHANDISE IMPORTS"] == "review"
+
+
+def test_singstat_mainland_and_region_are_separate():
+    from memory_intel.orchestration.wave1 import normalize_singstat_records
+
+    adapter = build_default_registry().create_adapter("trade_sg_singstat")
+    base = dict(period="2025 Jan", tradeType="MERCHANDISE IMPORTS", hs6Products="854232", value="10")
+    rows = adapter.parse(fixture([dict(base, market=m) for m in
+                                  ("MAINLAND CHINA", "EAST ASIA + TAIWAN", "WORLD")]))
+    report = summarize(rows)
+    assert report["unmatched"] == ["EAST ASIA + TAIWAN"]
+    assert report["mapped_hs6_checks"] == {"MERCHANDISE IMPORTS": "within_one_percent"}
+    wave = normalize_singstat_records(rows[:1], vintage_id="test", raw_artifact_id="fixture")
+    assert wave[0]["partner_code_native"] == "CHN"
+    assert wave[0]["flow_code"] == "import"

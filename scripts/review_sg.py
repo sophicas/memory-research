@@ -46,7 +46,7 @@ def summarize(rows):
             raise ValueError("Duplicate SingStat product, partner and flow")
         unique.add(key)
         geo = resolve_partner(dict(reporter="SG", partner_name=partner, partner_native=partner))
-        if not geo:
+        if not geo and partner.upper() != "WORLD":
             unmatched.add(partner)
         category = "world" if partner.upper() == "WORLD" else "bilateral" if geo else "other"
         if len(code) == 6 and category != "other":
@@ -81,11 +81,16 @@ def main(month, product):
         rates = historical_fx(registry, get, month, month, {"SGD"})
         if (month, "SGD") not in rates:
             raise ValueError("Missing SGD exchange rate")
+        failed = False
         for hs in PRODUCTS + PROXIES if product == "all" else [product]:
             rows, digests = sample(adapter, get, month, hs)
             report = dict(month=month, hs6=hs, sha256=digests, **summarize(rows))
+            checks = report["mapped_hs6_checks"]
+            failed |= any(checks.get(flow) != "within_one_percent" for flow in (
+                "MERCHANDISE IMPORTS", "DOMESTIC EXPORTS", "RE-EXPORTS", "MERCHANDISE EXPORTS"))
             Path(f"sg-review-{hs}.json").write_text(json.dumps(report, indent=2), encoding="utf8")
+        return int(failed)
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    sys.exit(main(*sys.argv[1:]))

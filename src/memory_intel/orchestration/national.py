@@ -12,7 +12,7 @@ from pathlib import Path
 from memory_intel.core.constants import build_geo_lookup
 from .history import ECB
 from .jp_trade import boj_rates
-from .wave1 import parse_singstat_period, period_to_singstat_time_filter
+from .wave1 import SINGSTAT_MARKETS, parse_singstat_period, period_to_singstat_time_filter
 
 
 def historical_fx(registry, get, start, end, currencies):
@@ -265,6 +265,8 @@ def reviewed_partner(row, name):
 
 def resolve_partner(r):
     name = re.sub(r"^[0-9]+[ ._-]*", "", str(r["partner_name"]).strip()).upper()
+    if r["reporter"] == "SG" and name in SINGSTAT_MARKETS:
+        return SINGSTAT_MARKETS[name][0]
     partner = countries().get(name) if name and not name.isdigit() else None
     if not partner:
         partner = reviewed_partner(r, name)

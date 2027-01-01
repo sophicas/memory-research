@@ -82,6 +82,18 @@ _EUROSTAT_FLOW_MAP: dict[str, tuple[str, str, str]] = {
     "2": ("export", "FOB", "fob"),
 }
 
+# Official T010001 market spellings. Keep multi-economy regions out of country totals.
+SINGSTAT_MARKETS = {
+    "MAINLAND CHINA": ("CN", "CHN"),
+    "BRUNEI DARUSSALAM": ("BN", "BRN"),
+    "LAO PEOPLE'S DEMOCRATIC REPUBLIC": ("LA", "LAO"),
+    "MACAO": ("MO", "MAC"),
+    "NORWAY": ("NO", "NOR"),
+    "TIMOR-LESTE": ("TL", "TLS"),
+    "TÜRKIYE": ("TR", "TUR"),
+    "VIET NAM": ("VN", "VNM"),
+}
+
 _SINGSTAT_TRADE_TYPE_MAP: dict[str, tuple[str, str, str, str]] = {
     "DOMESTIC EXPORTS": ("export", "direct_only", "FOB", "fob"),
     "RE-EXPORTS": ("re_export", "re_export_only", "FOB", "fob"),
@@ -474,7 +486,8 @@ def normalize_singstat_records(
             continue
 
         partner_code = (
-            lookup.get(partner_name)
+            SINGSTAT_MARKETS.get(partner_name.upper(), (None, None))[1]
+            or lookup.get(partner_name)
             or lookup.get(partner_name.upper())
             or lookup.get(partner_name.title())
             or partner_name.upper()
