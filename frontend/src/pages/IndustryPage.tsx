@@ -151,6 +151,9 @@ export function IndustryPage() {
     {},
   );
   const [mixRange, setMixRange] = useState(12);
+  const [interval, setIntervalSize] = useState(1);
+  const [scale, setScale] = useState("share");
+  const [chosen, setChosen] = useState("");
   const [flow, setFlow] = useState("export");
   const [basis, setBasis] = useState("annual");
   const [error, setError] = useState(false);
@@ -210,6 +213,7 @@ export function IndustryPage() {
       ? vintages.cn8
       : vintages.national;
   const labels = ["DRAM", "NAND", "SRAM", "Flash", "Other"];
+  if (rows.some(r => r.label.toUpperCase() === "NOR")) labels.push("NOR");
   if (rows.some(r => r.label === "Unallocated (XX)")) labels.push("Unallocated (XX)");
   const category = (label: string) =>
     labels.find((k) => k.toUpperCase() === label.toUpperCase()) ?? "Other";
@@ -220,8 +224,38 @@ export function IndustryPage() {
       : key === "Other"
         ? tr("Other / unspecified", "其他或未细分")
         : key;
-  const latest = rows.filter((r) => r.month === months[months.length - 1]);
-  const latestTotal = latest.reduce((a, r) => a + r.usd, 0);
+  // Bin the selected calendar, including months with no rows. Sum dollars
+  // before calculating shares so large and small months are weighted correctly.
+  type Bucket = { key:string; included:string[]; count:number; total:number; values:Map<string,number> };
+  const buckets = new Map<string,Bucket>();
+  for (const month of months) {
+    const year = month.slice(0,4);
+    const key = interval === 1 ? month : interval === 12 ? year
+      : year+" Q"+Math.ceil(Number(month.slice(5))/3);
+    const bucket:Bucket = buckets.get(key) ?? {key,included:[],count:0,total:0,values:new Map()};
+    const records = byMonth.get(month);
+    if (records) {
+      bucket.count++;
+      bucket.included.push(month);
+      for (const r of records) {
+        const label = category(r.label);
+        bucket.values.set(label,(bucket.values.get(label) ?? 0)+r.usd);
+        bucket.total += r.usd;
+      }
+    }
+    buckets.set(key,bucket);
+  }
+  const periods = [...buckets.values()];
+  const current = buckets.get(chosen) ?? periods.at(-1);
+  const peak = Math.max(0,...periods.map(p=>p.total));
+  const share = (value:number,total:number) => total>0 ? (100*value/total).toFixed(1)+"%" : "—";
+  const coverage = (p:Bucket) => tr(`${p.count}/${interval} months`,`${p.count}/${interval} 个月`);
+  // Use the same calendar breaks as the public Eurostat, US and Japan panels.
+  const revision = (key:string) => key < "2012" ? "HS2007" : key < "2017" ? "HS2012" :
+    key < "2022" ? "HS2017" : "HS2022";
+  const periodName = (key:string) => chinese && interval===3 ? key.replace(" Q"," 年第 ")+" 季度" : key;
+  const chartName = interval===1 ? tr("Monthly mix","月度结构") : interval===3
+    ? tr("Quarterly mix","季度结构") : tr("Annual mix","年度结构");
   const monthly = (context?.series || []).filter(
     (s) => s.frequency === "monthly" && seriesNames[s.code],
   );
@@ -274,11 +308,22 @@ export function IndustryPage() {
           <h2 className={heading + " mr-auto"}>
             {tr("Memory IC mix", "存储芯片贸易结构")} · HS 854232
           </h2>
+          <select className={select} aria-label={tr("Group mix by","结构汇总频率")} value={interval}
+            onChange={e=>{setIntervalSize(Number(e.target.value));setChosen("");}}>
+            <option value={1}>{tr("Monthly","月度")}</option>
+            <option value={3}>{tr("Quarterly","季度")}</option>
+            <option value={12}>{tr("Annual","年度")}</option>
+          </select>
+          <select className={select} aria-label={tr("Mix scale","结构图刻度")} value={scale}
+            onChange={e=>setScale(e.target.value)}>
+            <option value="share">{tr("Share (%)","占比 (%)")}</option>
+            <option value="usd">{tr("Value (USD)","金额（美元）")}</option>
+          </select>
           <select
             className={select}
             aria-label={tr("Mix period", "结构统计时段")}
             value={mixRange}
-            onChange={(e) => setMixRange(Number(e.target.value))}
+            onChange={(e) => {setMixRange(Number(e.target.value));setChosen("");}}
           >
             {[12, 36, 60].map(n => <option key={n} value={n}>{tr(`Last ${n} months`, `最近 ${n} 个月`)}</option>)}
             <option value={0}>{tr("Full history", "全部历史")}</option>
@@ -288,7 +333,7 @@ export function IndustryPage() {
               className={select}
               aria-label={tr("Source", "数据源")}
               value={source || scope[0]}
-              onChange={(e) => setSource(e.target.value)}
+              onChange={(e) => {setSource(e.target.value);setChosen("");}}
             >
               {scope.map((k) => (
                 <option key={k} value={k}>
@@ -301,18 +346,20 @@ export function IndustryPage() {
             className={select}
             aria-label={tr("Flow", "流向")}
             value={flow}
-            onChange={(e) => setFlow(e.target.value)}
+            onChange={(e) => {setFlow(e.target.value);setChosen("");}}
           >
             <option value="export">{tr("Exports", "出口")}</option>
             <option value="import">{tr("Imports", "进口")}</option>
           </select>
         </div>
-        {months.length ? (
+        {current ? (
           <div className="space-y-2">
             <div className="flex flex-wrap justify-between text-xs text-slate-500">
               <span>
-                {tr("Share of reported value", "已申报金额占比")} ·{" "}
-                {months[months.length - 1]}
+                {scale==="share" ? tr("Share of reported value","已申报金额占比") : tr("Reported value","已申报金额")}
+                {" · "}{periodName(current.key)} · ${fmt(current.total)}
+                {interval>1 && " · "+coverage(current)}
+                {" · "}{revision(current.key)}
               </span>
               <span>
                 {tr("Vintage", "数据版本")} · {selectedVintage || "—"}
@@ -321,7 +368,7 @@ export function IndustryPage() {
             {flow === "import" && (source || scope[0]) === "trade_jp_estat" && (
               <ProvisionalImports months={provisional.filter(m => months.includes(m))} />
             )}
-            <div className={`grid grid-cols-2 gap-3 text-xs ${labels.length === 6 ? "sm:grid-cols-6" : "sm:grid-cols-5"}`}>
+            <div className={`grid grid-cols-2 gap-3 text-xs ${labels.length === 7 ? "sm:grid-cols-7" : labels.length === 6 ? "sm:grid-cols-6" : "sm:grid-cols-5"}`}>
               {labels.map((l, i) => (
                 <span key={l}>
                   <i
@@ -330,16 +377,8 @@ export function IndustryPage() {
                   />
                   {display(l)}
                   <strong className="block text-lg tabular-nums text-[#051c2c]">
-                    {latestTotal > 0 &&
-                    latest.some((r) => category(r.label) === l)
-                      ? (
-                          (100 *
-                            latest
-                              .filter((r) => category(r.label) === l)
-                              .reduce((a, r) => a + r.usd, 0)) /
-                          latestTotal
-                        ).toFixed(1) + "%"
-                      : "—"}
+                    {!current.values.has(l) ? "—" : scale==="share"
+                      ? share(current.values.get(l)!,current.total) : "$"+fmt(current.values.get(l)!)}
                   </strong>
                 </span>
               ))}
@@ -360,45 +399,50 @@ export function IndustryPage() {
                 "2017 年，多芯片集成电路编码由 CN 85423210 改为 85423219，多元件集成电路另列为 85423211。两类均归入其他或未细分。",
               )}</p>
             )}
-            <div role="region" aria-label={tr("Monthly mix", "月度结构")} tabIndex={0}
-              className="max-h-96 overflow-y-auto space-y-2 pr-2" key={`${source}-${flow}-${mixRange}`}>
-            {months.map((m) => {
-              const part = byMonth.get(m);
-              if (!part) return <div key={m} className="flex justify-between text-xs text-slate-500">
-                <span>{m}</span><span>{tr("No observation", "暂无观测值")}</span>
-              </div>;
-              const total = part.reduce((v, r) => v + r.usd, 0);
-              return (
-                <div
-                  key={m}
-                  className="grid grid-cols-[4rem_1fr_5rem] items-center gap-2 text-xs tabular-nums"
-                >
-                  <span>{m}</span>
-                  <div className="flex h-4 bg-slate-100">
-                    {labels.map((l, i) => {
-                      const value = part
-                        .filter((r) => category(r.label) === l)
-                        .reduce((v, r) => v + r.usd, 0);
-                      const pct = total ? (value / total) * 100 : 0;
-                      return (
-                        <span
-                          key={l}
-                          title={
-                            display(l) +
-                            " · " +
-                            pct.toFixed(1) +
-                            "% · $" +
-                            fmt(value)
-                          }
-                          style={{ width: pct + "%", background: palette[i] }}
-                        />
-                      );
+            <p className="text-xs text-slate-600">{tr(
+              "Select a bar to inspect a period. Shares use reported USD totals. A dash means no reported category or an undefined share.",
+              "选择图条查看对应时段。占比按申报美元总额计算。破折号表示该类别未申报或占比无法计算。")}</p>
+            {interval>1 && <p className="text-xs text-slate-600">{tr(
+              "Calendar periods use only reported months within the selected range. Partial totals are not annualised.",
+              "按自然季度或年度汇总，仅计入所选时段内有申报的月份。未完整覆盖的金额不作年化处理。")}</p>}
+            <div role="region" aria-label={chartName} tabIndex={0}
+              className="max-h-96 overflow-y-auto space-y-1 pr-2" key={`${source}-${flow}-${mixRange}-${interval}`}>
+              {periods.map((p,index)=><div key={p.key}>
+                {index>0 && revision(periods[index-1].key)!==revision(p.key) &&
+                  <div className="border-t border-slate-300 pt-1 text-xs text-slate-600">
+                    {tr("Classification change","分类版本变更")} · {revision(periods[index-1].key)} → {revision(p.key)}
+                  </div>}
+                {!p.count ? <div className="flex justify-between text-xs text-slate-500">
+                  <span>{periodName(p.key)}</span><span>{tr("No observation","暂无观测值")}</span>
+                </div> : <button type="button" aria-pressed={current===p} aria-expanded={chosen===p.key} onClick={()=>setChosen(p.key===chosen?"":p.key)}
+                  className="grid min-h-9 w-full grid-cols-[4rem_minmax(0,1fr)_5rem] items-center gap-2 text-xs tabular-nums py-1 text-left hover:bg-slate-50 aria-pressed:bg-blue-50">
+                  <span>{periodName(p.key)}{interval>1 && <span className={p.count<interval?"block text-amber-900":"block text-slate-600"}>
+                    {coverage(p)}{p.count<interval && " · "+tr("Partial","不完整")}
+                  </span>}</span>
+                  <span className="flex h-4 bg-slate-100">
+                    {labels.map((label,i)=>{
+                      const value=p.values.get(label);
+                      if(value===undefined) return null;
+                      const denominator=scale==="usd" ? peak : p.total;
+                      return <span key={label} title={display(label)+" · "+share(value,p.total)+" · $"+fmt(value)}
+                        style={{width:(denominator?100*value/denominator:0)+"%",background:palette[i]}}/>;
                     })}
-                  </div>
-                  <span className="text-right">${fmt(total)}</span>
-                </div>
-              );
-            })}
+                  </span>
+                  <span className="text-right">${fmt(p.total)}</span>
+                </button>}
+                {chosen===p.key && <div className="bg-blue-50 px-2 pb-2 text-xs tabular-nums" aria-live="polite">
+                  {interval>1 && <p className="mb-1 text-slate-600">
+                    {tr("Months included","纳入月份")} · {p.included.join(", ")}
+                  </p>}
+                  {labels.filter(label=>p.values.has(label)).map(label=>{
+                    const value=p.values.get(label)!;
+                    return <div key={label} className="flex flex-wrap justify-between gap-x-2">
+                      <span>{display(label)}</span>
+                      <span>${fmt(value)} · {share(value,p.total)}</span>
+                    </div>;
+                  })}
+                </div>}
+              </div>)}
             </div>
           </div>
         ) : (

@@ -649,6 +649,7 @@ for (const zh of [false, true]) {
       month:new Date(Date.UTC(2010,i,1)).toISOString().slice(0,7),
       flow:"export", source:"trade_eurostat_comext", label:"DRAM", usd:i === 0 ? 0 : 100,
     })).filter(r => r.month !== "2010-02");
+    rows.push({...rows[0],month:"2010-01",label:"SRAM",usd:50});
     await page.route("**/api/industry/mix", r => r.fulfill({json:{rows}}));
     await page.goto("/industry");
     const chart = page.getByRole("region", {name:zh?"月度结构":"Monthly mix"});
@@ -664,6 +665,31 @@ for (const zh of [false, true]) {
     await expect(page.getByText(/85423210/)).toBeVisible();
     await range.selectOption("12");
     await expect(page.getByText(/85423210/)).toHaveCount(0);
+    await range.selectOption("0");
+    const group=page.getByLabel(zh?"结构汇总频率":"Group mix by");
+    const scale=page.getByLabel(zh?"结构图刻度":"Mix scale");
+    await group.selectOption("3");
+    const quarters=page.getByRole("region",{name:zh?"季度结构":"Quarterly mix"});
+    await expect(quarters.locator(":scope > div")).toHaveCount(68);
+    const first=quarters.getByRole("button").first();
+    await expect(first).toContainText("2/3");
+    await expect(first).toContainText(zh?"不完整":"Partial");
+    await expect(first).toContainText("$150");
+    await first.press("Enter");
+    await expect(quarters).toContainText("2010-01, 2010-03");
+    await expect(quarters).toContainText("$100 · 66.7%");
+    await expect(quarters).toContainText("$50 · 33.3%");
+    await expect(quarters).toContainText("HS2017 → HS2022");
+    await expect(first).toHaveAttribute("aria-pressed","true");
+    await scale.selectOption("usd");
+    await expect(first).toHaveAttribute("aria-pressed","true");
+    const width=await first.locator("[title^=DRAM]").evaluate(el=>parseFloat((el as HTMLElement).style.width));
+    expect(width).toBeCloseTo(100/3,2);
+    await group.selectOption("12");
+    const years=page.getByRole("region",{name:zh?"年度结构":"Annual mix"});
+    await expect(years.getByRole("button")).toHaveCount(17);
+    await expect(years.getByRole("button").first()).toContainText("11/12");
+    await expect(years.getByRole("button").last()).toContainText("10/12");
   });
 }
 
@@ -680,6 +706,10 @@ for (const zh of [false, true]) {
     await expect(page.getByText(/854232XX/)).toBeVisible();
     await expect(page.getByText(zh?"未分配（XX）":"Unallocated (XX)",{exact:false}).first()).toContainText("10.0%");
     await expect(page.getByText("90.0%",{exact:true})).toBeVisible();
+    await page.getByLabel(zh?"结构汇总频率":"Group mix by").selectOption("3");
+    await page.getByLabel(zh?"结构图刻度":"Mix scale").selectOption("usd");
+    await expect(page.getByText("$10",{exact:true})).toBeVisible();
+    await expect(page.getByText("$90",{exact:true})).toBeVisible();
   });
 }
 
