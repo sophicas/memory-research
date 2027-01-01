@@ -1,0 +1,33 @@
+import { test, expect } from "@playwright/test";
+import { cycleMetrics } from "../src/components/cycleMetrics";
+import type { Fact } from "../src/components/FinancialMatrix";
+
+const revenue:Fact={company:"A",source:"SEC",scope:"issuer",filing:"Q1",basis:"quarterly",unit:"USD",
+  start:"2024-01-01",period:"2024-03-31",metric:"Revenue",value:200};
+const gross={...revenue,metric:"Gross profit",value:100};
+const capex={...revenue,metric:"Capex",value:0};
+const close={...revenue,start:undefined,metric:"Inventory",value:30};
+const open={...close,period:"2023-12-31",basis:"annual",filing:"FY",value:20};
+function run(prior:Fact[], group=[revenue,gross,capex,close]){
+  return Object.fromEntries(cycleMetrics([...prior,...group])(group).map(f=>[f.metric,f.value]));
+}
+
+test("Fiscal Q1 uses the prior year end, leap day and reported zero",()=>{
+  expect(run([open])).toEqual({"Inventory days":22.75,"Inventory growth":50,"Capex / revenue":0});
+  expect(run([{...open,value:0}])).toEqual({"Inventory days":13.65,"Capex / revenue":0});
+  expect(run([open],[revenue,{...gross,value:200},close])).toEqual({"Inventory growth":50});
+});
+
+test("Cycle comparisons require contiguous, consistent inventory evidence",()=>{
+  for(const patch of [{company:"B"},{scope:"segment"},{period:"2023-12-30"},{source:"other"},
+    {filing:""},{unit:"EUR"},{value:null},{value:-1}])
+    expect(run([{...open,...patch}])).toEqual({"Capex / revenue":0});
+  expect(run([open,{...open,value:22}])).toEqual({"Capex / revenue":0});
+});
+
+test("Flow ratios require matching periods, currencies and filings",()=>{
+  for(const patch of [{start:"2024-01-02"},{unit:"EUR"},{filing:"other"}])
+    expect(run([open],[revenue,{...gross,...patch},{...capex,...patch},close])).toEqual({"Inventory growth":50});
+  expect(run([open],[revenue,{...revenue,value:201},gross,close,capex])).toEqual({});
+  expect(run([open],[revenue,gross,capex,close].map(f=>({...f,period:"2024-06-30"})))).toEqual({});
+});
