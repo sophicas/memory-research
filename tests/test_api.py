@@ -518,6 +518,14 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path,
             assert [r[1] for r in pair["series"]] == expected
             assert pair["sources"][0][2] == ("export" if origin == "DE" else "import")
             assert "JP" in pair["countries"]
+            if origin == "DE":
+                conflict, = pair["zero_conflicts"]
+                assert conflict["zero_side"] == "export"
+                assert conflict["value_usd"] == 0 and conflict["importer_usd"] == 50
+                assert conflict["exporter_evidence"]["valuation"] == "FOB"
+                assert conflict["importer_evidence"]["valuation"] == "CIF"
+            else:
+                assert not pair["zero_conflicts"]
 
     params = dict(flow="import", reporter="FR", partner="DE", hs_code="854232")
     assert api_client.get("/api/trade/history", params=params).json()["total_count"] == 0
@@ -587,3 +595,41 @@ def test_eu_equipment_separate_from_memory_and_imports(api_client, tmp_path):
     for code, expected in [("core", 10.), ("848620", 5.)]:
         result = api_client.get("/api/overview/history?corridor=FRA-JPN&hs6=" + code).json()
         assert sum(r["exporter_usd"] or 0 for r in result["rows"]) == expected
+
+
+def test_all_country_codes_have_distinct_globe_routes(api_client, tmp_path):
+    import json
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    geo = REPO_ROOT / "config/geography"
+    codes = json.loads((geo / "iso3166.json").read_text())
+    mapping = json.loads((geo / "globe.json").read_text(encoding="utf8"))
+    folder = tmp_path / "data/history/v20261201_000000"
+    folder.mkdir(parents=True)
+    (folder.parent / "active.txt").write_text(folder.name, encoding="ascii")
+    rows = [dict(month="2026-01", reporter="DE", partner=code, hs6="854232",
+                 revision="HS2022", flow="export", usd=1., euros=1., kg=1.)
+            for code in codes if code != "DE"]
+    pq.write_table(pa.Table.from_pylist(rows), folder / "panel_test.parquet")
+    url = "/api/overview/history"
+    overview = api_client.get(url + "?compact=true").json()
+    actual = {link[1] for link in overview["partner_routes"]}
+    actual.update(row["destination"] for row in overview["leading_routes"])
+    expected = {mapping["aliases"].get(code, code) for code in codes.values()} - {"DEU"}
+    assert len(expected) == len(rows)
+    assert actual == expected
+    for code in [*mapping["points"], *mapping["aliases"]]:
+        detail = api_client.get(url, params={"corridor": "DEU-" + code})
+        assert detail.status_code == 200, code
+        assert sum(row["exporter_usd"] or 0 for row in detail.json()["rows"]) == 1, code
+
+@pytest.mark.parametrize(("export", "import_", "revision", "expected"), [
+    (0, 9, "HS2022", "export"), (8, 0, "HS2022", "import"),
+    (0, 0, "HS2022", None), (None, 8, "HS2022", None),
+    (0, None, "HS2022", None), (0, 10, "HS2017", None), (7, 0, "", None),
+])
+def test_zero_side(export, import_, revision, expected):
+    from memory_intel.api.route_metrics import zero_side
+    assert zero_side(export, import_, {"revision": "HS2022"}, {"revision": revision}) == expected

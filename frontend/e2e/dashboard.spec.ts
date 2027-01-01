@@ -511,3 +511,63 @@ for (const zh of [false, true]) {
     if (zh) await expect(page.getByLabel("起始月份").first()).toContainText("年");
   });
 }
+
+for (const zh of [false, true]) {
+  test('point territories and coverage codes select distinct globe routes ' + (zh ? 'ZH' : 'EN'), async ({page}) => {
+    const cases = {BES:'BES', BVT:'BVT', UMI:'UMI', GIB:'GIB', CCK:'CCK', CXR:'CXR',
+      MYT:'MYT', TKL:'TKL', PSE:'PSX', SSD:'SDS', XKK:'KOS', ALA:'ALD', ESH:'SAH'};
+    if (zh) await page.addInitScript(() => localStorage.setItem("language","zh-CN"));
+    await page.route("**/api/overview/history**", async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.leading_routes = [];
+      json.partner_routes = Object.values(cases).map(code =>
+        ['DEU',code,10,1,'2026-01','2026-01',10,0,1,1]);
+      await route.fulfill({response,json});
+    });
+    await page.goto('/',{waitUntil:'networkidle'});
+    const card=page.locator('[data-map-expanded]');
+    const search=card.getByRole('searchbox');
+    for (const [query,target] of Object.entries(cases)) {
+      await search.fill(query);
+      await search.press("Enter");
+      await expect(card.locator('span[aria-live=polite]')).toContainText(/^1 /);
+      await card.getByRole("button",{name:(zh?"移除 ":"Remove ")+target,exact:true}).click();
+    }
+  });
+}
+
+for (const zh of [false,true]) {
+  test('corridor preserves both sides of a zero conflict ' + (zh?'ZH':'EN'), async ({page}) => {
+    await page.setViewportSize({width:1440,height:900});
+    if (zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+    const conflict={month:"2025-10",hs6:"854232",origin:"KOR",destination:"CHN",
+      revision:"HS2022",value_usd:0,exporter_usd:0,importer_usd:2345.67,zero_side:"export",
+      exporter_evidence:{revision:"HS2022",source_id:"trade_a",valuation:"FOB"},
+      importer_evidence:{revision:"HS2022",source_id:"trade_b",valuation:"CIF"}};
+    await page.route("**/api/overview/history?*corridor=KOR-CHN", request=>request.fulfill({
+      json:{vintage:"v20261201_000000",periods:["2025-10","2025-11"],products:["854232"],
+        rows:[conflict,{...conflict,month:"2025-11",zero_side:null,value_usd:12,exporter_usd:12,importer_usd:12}]}
+    }));
+    await page.goto("/",{waitUntil:"networkidle"});
+    const globe=page.locator("canvas[data-visible-pins]");
+    await globe.evaluate(el=>el.scrollIntoView({block:"center"}));
+    const box=(await globe.boundingBox())!;
+    const radius=Math.min(box.height,box.width)*.43;
+    await globe.click({position:{x:box.width/2+.685*radius,y:box.height/2-.407*radius}});
+    const warning=page.locator("details").filter({hasText:zh?"零值与正值申报不一致":"Zero and positive reports disagree"});
+    await warning.locator("summary").click();
+    await expect(warning).toContainText("trade_a · FOB");
+    await expect(warning).toContainText("trade_b · CIF");
+    await expect(warning).toContainText("$2,345.67");
+    await warning.getByRole("button").click();
+    await expect(page.getByLabel(zh?"产品月份":"Product month")).toHaveValue("2025-10");
+    const pending=page.waitForEvent("download");
+    await page.getByText(zh?"下载走廊 CSV":"Download corridor CSV").click();
+    const stream=await (await pending).createReadStream();
+    let csv="";
+    for await (const chunk of stream) csv+=chunk.toString();
+    expect(csv).toContain("0,2345.67,0,");
+    expect(csv).toContain("trade_a,FOB,HS2022,trade_b,CIF,HS2022,export");
+  });
+}

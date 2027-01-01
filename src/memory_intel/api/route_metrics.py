@@ -116,6 +116,19 @@ def corridor_calendar(first, last):
     return [f"{i // 12:04d}-{i % 12 + 1:02d}" for i in range(index(first), index(last)+1)]
 
 
+def zero_side(exporter_usd, importer_usd, exporter, importer):
+    """Compare reported values only within a known common classification."""
+    if exporter_usd is None or importer_usd is None or not exporter or not importer:
+        return None
+    if not exporter.get("revision") or exporter["revision"] != importer.get("revision"):
+        return None
+    if exporter_usd == 0 and importer_usd > 0:
+        return "export"
+    if importer_usd == 0 and exporter_usd > 0:
+        return "import"
+    return None
+
+
 def corridor_detail(con, where_sql, params, a, b, origin, destination):
     """Keep both reports for comparison. Count the exporter first, including zero."""
     rows = con.execute(f"""
@@ -137,6 +150,7 @@ def corridor_detail(con, where_sql, params, a, b, origin, destination):
         dict(month=month, hs6=hs6, origin=origin if src in a else destination,
              destination=destination if src in a else origin, exporter_usd=ex,
              importer_usd=im, value_usd=ex if ex is not None else im,
+             zero_side=zero_side(ex, im, exporter, importer),
              exporter_evidence=exporter, importer_evidence=importer, **(exporter or importer))
         for month, hs6, src, dst, ex, im, exporter, importer in rows
     ]

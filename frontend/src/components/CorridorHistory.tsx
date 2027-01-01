@@ -1,3 +1,4 @@
+import { ZeroConflicts, type DeclarationPair } from "./ZeroConflicts";
 import { ProvisionalImports } from "../components/ProvisionalImports";
 import { useEffect, useState } from "react";
 import countries from "i18n-iso-countries";
@@ -5,18 +6,10 @@ import { flagUrl } from "./MapFlags";
 import type { LeadingRoute } from "../types";
 const dollars = new Intl.NumberFormat("en-US", {style:"currency",currency:"USD",notation:"compact",maximumFractionDigits:2});
 
-interface Observation {
-  month: string;
-  hs6: string;
-  origin: string;
-  destination: string;
-  exporter_usd: number | null;
-  importer_usd: number | null;
+interface Observation extends DeclarationPair {
   source_id?: string;
   valuation?: string;
   revision?: string;
-  exporter_evidence?: {revision:string};
-  importer_evidence?: {revision:string; publication_status?:string};
   value_usd: number;
 }
 interface History {
@@ -228,6 +221,9 @@ function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
     <div className="flex justify-between gap-1 flex-wrap text-[10px]">
       {country(origin)}{country(destination)}
     </div>
+    <ZeroConflicts rows={data.rows} chinese={chinese} inspect={period=>{
+      setFocus(period); setWhole(false); setLocked(true);
+    }}/>
     <div className="grid grid-cols-3 text-[11px]">
       <div className="text-[#5ce3cf]">↑ {forward}<br/><b>{money(current.a)}</b><br/><span>{evidence(origin,month)}</span></div>
       <div className="text-center text-[#91baff]">↓ {reverse}<br/><b>{money(current.b)}</b><br/><span>{evidence(destination,month)}</span></div>
@@ -359,8 +355,10 @@ function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
     {!data.preview && <button type="button" className="text-teal-200 underline" onClick={()=>{
       const fields = ["month","hs6","origin","destination","exporter_usd","importer_usd","value_usd","source_id","valuation","revision"] as const;
       const lines = data.rows.map(row=>[data.vintage,data.periods[0],data.periods.at(-1),
-        ...fields.map(field=>row[field]),row.exporter_usd==null?"mirror":"direct",row.importer_evidence?.publication_status].join(","));
-      const csv = ["history_vintage,range_start,range_end,"+fields.join(",")+",evidence,import_publication_status",...lines].join("\r\n");
+        ...fields.map(field=>row[field]),row.exporter_usd==null?"mirror":"direct",row.importer_evidence?.publication_status,
+        row.exporter_evidence?.source_id,row.exporter_evidence?.valuation,row.exporter_evidence?.revision,
+        row.importer_evidence?.source_id,row.importer_evidence?.valuation,row.importer_evidence?.revision,row.zero_side].join(","));
+      const csv = ["history_vintage,range_start,range_end,"+fields.join(",")+",evidence,import_publication_status,export_source,export_valuation,export_revision,import_source,import_valuation,import_revision,zero_side",...lines].join("\r\n");
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
       link.download = pair+"-"+data.vintage+".csv";

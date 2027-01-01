@@ -8,6 +8,29 @@ from pathlib import Path
 import yaml
 
 
+def zero_conflicts(con, output: Path):
+    """Quantify explicit zero vs positive reports without changing route precedence."""
+    path = str(output / "zero_conflicts.parquet")
+    con.execute("""
+        COPY (
+            SELECT origin, destination, month, hs6, export_revision AS revision,
+                   export_source, import_source, export_valuation, import_valuation,
+                   IF(exporter_usd=0,'export','import') AS zero_side,
+                   greatest(exporter_usd, importer_usd) AS positive_usd
+            FROM pair_observations
+            WHERE export_revision=import_revision AND export_revision<>''
+              AND ((exporter_usd=0 AND importer_usd>0)
+                OR (importer_usd=0 AND exporter_usd>0))
+        ) TO ? (FORMAT PARQUET, COMPRESSION ZSTD)
+    """, [path])
+    rows = con.execute("""
+        SELECT hs6, zero_side, count(*), round(sum(positive_usd),2)
+        FROM read_parquet(?) GROUP BY ALL ORDER BY 1,2
+    """, [path]).fetchall()
+    return [dict(hs6=hs6, zero_side=side, observations=n, positive_usd=usd)
+            for hs6, side, n, usd in rows]
+
+
 def mirror_review_threshold() -> float:
     config = Path(__file__).resolve().parents[3] / "config/app.yaml"
     threshold = float(yaml.safe_load(config.read_text(encoding="utf8"))
@@ -104,7 +127,8 @@ def reconciliation(con, output: Path, start: str, end: str, size: int) -> dict:
     """, [path]).fetchall())
     return dict(declaration_slots=slots * size * (size-1), reported=reported, reported_zero=zeros,
                 partner_absent=partner, reporter_absent=reporter,
-                mirror_review_threshold_pct=threshold, review_counts=counts)
+                mirror_review_threshold_pct=threshold, review_counts=counts,
+                zero_conflicts=zero_conflicts(con, output))
 
 
 def review_context(con, output: Path, national: Path | None, cn8_files: list[str]):

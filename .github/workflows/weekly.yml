@@ -72,7 +72,7 @@ jobs:
           set -euo pipefail
           mkdir data/audit/japan
           find . -maxdepth 1 -name 'comparison-*.json' -exec cp {} data/audit/japan/ \;
-          tar -C data/audit -czf - review_signals.parquet review_queue.parquet review_context.parquet coverage.json weekly.json summary.md revisions declaration_calendar.parquet bilateral_coverage.parquet japan |
+          tar -C data/audit -czf - review_signals.parquet review_queue.parquet zero_conflicts.parquet review_context.parquet coverage.json weekly.json summary.md revisions declaration_calendar.parquet bilateral_coverage.parquet japan |
             gpg --batch --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 --symmetric --output audit.tar.gz.gpg 3<<< "$KEY"
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('audit.tar.gz.gpg') != ''

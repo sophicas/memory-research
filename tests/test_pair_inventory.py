@@ -35,6 +35,11 @@ def test_audit_pairs(tmp_path):
     assert partners["JP"]["export_partner_absent"] == 1
     assert partners["US"]["import_partner_absent"] == 0
     assert stats["declaration_slots"] == stats["directed_pair_products"] * 193 * 2
+    assert stats["zero_conflicts"] == [
+        dict(hs6="854232", zero_side="export", observations=1, positive_usd=4.)
+    ]
+    conflict, = pq.read_table(tmp_path / "audit/zero_conflicts.parquet").to_pylist()
+    assert (conflict["origin"], conflict["destination"], conflict["revision"]) == ("DE", "US", "HS2007")
     assert stats["reported_zero"] == 1
     assert stats["reported"] == 4
     assert stats["partner_absent"] == 3*(stats["economies"]-1) - 4
@@ -215,3 +220,24 @@ def test_reporter_gaps_keep_partner_evidence_separate(tmp_path):
     assert client.get(path + "export&hs6=848620").json()["rows"][0]["month"] == "2026-02"
     for query in ("export&hs6=bad", "both", "export&reporter=ZZ"):
         assert client.get(path + query).status_code == 422
+
+
+def test_zero_conflicts_keep_directions_and_require_positive_comparable_evidence(tmp_path):
+    import duckdb
+    from memory_intel.orchestration.pair_audit import zero_conflicts
+
+    with duckdb.connect() as db:
+        db.execute("""
+            CREATE VIEW pair_observations AS
+            SELECT 'JP' origin, 'US' destination, '2023-01' AS month, '854232' hs6,
+                   'HS2022' export_revision, 'jp' export_source, 'us' import_source,
+                   'FOB' export_valuation, 'CUSTOMS' import_valuation, *
+            FROM (VALUES (0, 5, 'HS2022'), (8, 0, 'HS2022'), (0, 0, 'HS2022'),
+                         (0, NULL, 'HS2022'), (NULL, 0, 'HS2022'), (10, 0, 'HS2017'),
+                         (0, 7, NULL), (0, -5, 'HS2022'))
+            t(exporter_usd, importer_usd, import_revision)
+        """)
+        assert zero_conflicts(db, tmp_path) == [
+            dict(hs6="854232", zero_side="export", observations=1, positive_usd=5),
+            dict(hs6="854232", zero_side="import", observations=1, positive_usd=8),
+        ]

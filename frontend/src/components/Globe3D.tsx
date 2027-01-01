@@ -182,9 +182,8 @@ function parseGeoFeatures(chinese:boolean, raw: Record<string, unknown> | null):
     const iso2 = [props.ISO_A2, props.ISO_A2_EH].map(String).find(s=>/^[a-z]{2}$/i.test(s));
     out.push({ code, name, flag:iso2 ? flagUrl(iso2) : undefined, rings, centroid, bbox: [minLon, maxLon, minLat, maxLat] });
   }
-  const regions = new Intl.DisplayNames([chinese?"zh-CN":"en"], {type:"region"});
-  for (const [code,[iso2,x,y]] of Object.entries(territoryAnchors)) {
-    if (!out.some(f=>f.code===code)) out.push({code, name:regions.of(iso2) ?? code,
+  for (const [code,[iso2,x,y,en,zh]] of Object.entries(territoryAnchors)) {
+    if (!out.some(f=>f.code===code)) out.push({code, name:chinese ? zh : en,
       flag:flagUrl(iso2), rings:[], centroid:[x,y], bbox:[x,x,y,y]});
   }
   return out;

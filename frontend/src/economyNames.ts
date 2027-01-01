@@ -1,3 +1,4 @@
+import geography from "../../config/geography/globe.json";
 // Natural Earth NAME_ZH by ADM0_A3, with short display names for East Asia.
 // Keep the table independent of the globe so direct Trade page visits work offline.
 const names: Record<string,string> = {
@@ -246,6 +247,7 @@ const names: Record<string,string> = {
   "ZMB": "赞比亚",
   "ZWE": "津巴布韦"
 };
+for (const [code, point] of Object.entries(geography.points)) names[code] = String(point[4]);
 const regions = new Intl.DisplayNames(["zh-CN"], {type:"region",fallback:"none"});
 const aliases: Record<string,string> = {EL:"GR",UK:"GB",XS:"RS",TW:"TWN",HK:"HKG",MO:"MAC"};
 

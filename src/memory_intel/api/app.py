@@ -616,6 +616,8 @@ def create_app(
     resolved_dist = Path(frontend_dist_dir) if frontend_dist_dir else root / "frontend" / "dist"
     geojson_path = root / "assets" / "geo" / "ne_50m_admin_0_countries.geojson"
     geo_iso2_fallback = _load_geojson_iso2_to_adm0(geojson_path)
+    globe_path = root / "config/geography/globe.json"
+    globe = json.loads(globe_path.read_text(encoding="utf8")) if globe_path.is_file() else {}
 
     catalog = CatalogReader(root)
     snapshot_reader = SnapshotReader(resolved_data)
@@ -1170,7 +1172,7 @@ def create_app(
             r"v[0-9]{8}_[0-9]{6}", version) else []
         files += national_files + subscription_files
         if not files:
-            return dict(series=[], partners=[], sources=[], countries=[])
+            return dict(series=[], partners=[], sources=[], countries=[], zero_conflicts=[])
         focus, other = (origin_sql, destination_sql) if flow == "export" else (destination_sql, origin_sql)
         with history_panel.cursor(files, "routes") as db:
             countries = db.execute("""
@@ -1193,7 +1195,15 @@ def create_app(
                 SELECT DISTINCT source_id, valuation, flow FROM pair_scope
                 WHERE ?='' OR counterpart=? ORDER BY ALL
             """, [partner, partner]).fetchall()
-        return dict(series=series, partners=partners, sources=sources, countries=[r[0] for r in countries])
+            conflicts = []
+            if partner and country != partner:
+                from memory_intel.api.route_metrics import corridor_detail
+
+                src, dst = (country, partner) if flow == "export" else (partner, country)
+                reports = corridor_detail(db, "hs6=?", [hs6], [src], [dst], src, dst)
+                conflicts = [row for row in reports if row["origin"] == src and row["zero_side"]]
+        return dict(series=series, partners=partners, sources=sources, countries=[r[0] for r in countries],
+                    zero_conflicts=conflicts)
 
     @app.get("/api/industry/mix")
     def industry_mix():
@@ -1509,6 +1519,9 @@ def create_app(
         for alias, canonical in (("EL", "GR"), ("UK", "GB"), ("XS", "RS")):
             if canonical in iso2_map:
                 iso2_map[alias] = iso2_map[canonical]
+        # Keep point-only territories independent of their sovereign state.
+        for code, (iso2, _, _, name, _) in globe.get("points", {}).items():
+            iso2_map[iso2] = (code, code, name, True)
         iso2_map.setdefault("XK", ("XKX", "XKX", "Kosovo", True))
         iso2_map.setdefault("QA", ("QAT", "QAT", "Qatar", True))
         # Explicitly exclude special aggregate codes
@@ -1554,7 +1567,8 @@ def create_app(
                 from memory_intel.api.route_metrics import (corridor_calendar, corridor_coverage, corridor_detail,
                                                             previous_corridor_window, corridor_memory_detail)
 
-                origin, destination = corridor.split("-")
+                origin, destination = (globe.get("aliases", {}).get(code, code)
+                                       for code in corridor.split("-"))
                 def aliases(code):
                     return sorted(k for k in iso2_map if _resolve_iso2(k)[1] == code and _resolve_iso2(k)[3])
 

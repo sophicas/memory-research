@@ -1,9 +1,11 @@
+import { ZeroConflicts, type DeclarationPair } from "./ZeroConflicts";
 import { useEffect, useMemo, useState } from "react";
 import { EChartBox } from "./EChartBox";
 import { useI18n } from "../i18n";
 import { formatCountryOption, HS6_NAMES, iso2ToFlag, iso2ToName } from "../lib/countryLabels";
 
 type HistoryResponse = {
+  zero_conflicts?: DeclarationPair[];
   series: [string, number | null][];
   countries: string[];
   sources: [string, string, string][];
@@ -331,6 +333,8 @@ export function CountryPairExplorer() {
         </div>
       </div>
 
+      {partner && !loading && <ZeroConflicts chinese={chinese}
+        rows={[...(exportData?.zero_conflicts ?? []), ...(importData?.zero_conflicts ?? [])]}/>}
       {loading && periods.length === 0 ? (
         <div className="h-[250px] grid place-items-center text-xs text-[#64748b]">
           {tr("Loading series…", "加载序列中…")}

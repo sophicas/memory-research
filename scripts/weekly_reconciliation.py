@@ -105,6 +105,12 @@ def run(root, baseline, previous=None):
         "The US comparison uses archived World controls. The separate Japan step checks current e-Stat totals.",
         "EU World totals are unverified. The VM-only CN8 panel is outside this audit.",
         "", "### Weekly review signals", *[f"- {k} {v:,}" for k, v in sorted(changes.items())],
+        "", "### Zero on one side and positive trade on the other",
+        "Only matching classifications are compared. Each count is a route, product and month.",
+        "The route view keeps the export value, including explicit zeros. Positive imports shown here are not additive.",
+        "", "| HS6 | Side reporting zero | Count | Opposite declaration (USD) |", "|---|---|---:|---:|",
+        *[f"| {r['hs6']} | {r['zero_side']} | {r['observations']:,} | {r['positive_usd']:,.2f} |"
+          for r in summary['zero_conflicts']],
         "", "### Largest comparable gaps",
         "Check valuation, timing and partner attribution before interpreting these differences.",
         "", "| Route | HS6 | Month | Absolute difference (USD) |", "|---|---|---|---:|",

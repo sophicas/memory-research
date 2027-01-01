@@ -1,4 +1,4 @@
-import { territoryAnchors } from "./MapFlags";
+import { mapAliases, territoryAnchors } from "./MapFlags";
 import { economyName } from "../economyNames";
 import { useI18n } from "../i18n";
 import countries from "i18n-iso-countries";
@@ -186,10 +186,8 @@ function prepareGeoJson(raw: Record<string, unknown>): Record<string, unknown> {
     };
   });
 
-  const regions = new Intl.DisplayNames(["en"], {type:"region"});
-  for (const [code,[iso2,x,y]] of Object.entries(territoryAnchors)) {
+  for (const [code,[,x,y,name]] of Object.entries(territoryAnchors)) {
     if (cachedCentroids.has(code)) continue;
-    const name = regions.of(iso2) ?? code;
     cachedCentroids.set(code,[x,y]);
     cachedNames.set(code,name);
     cachedNames.set(name.toUpperCase(),code);
@@ -406,7 +404,8 @@ export function WorldMap({
   }, [leaders, links, selected, geoReady, direction, chinese, minimum, lens]);
   const routeCount = displayedGlobeFlows.reduce((sum,arc)=>sum+(arc.reverse ? 2 : 1),0);
   const matches = useMemo(() => {
-    const q = search.toUpperCase().trim();
+    const input = search.toUpperCase().trim();
+    const q = mapAliases[input] ?? input;
     if (!geoReady || !q) return [];
     return [...cachedCentroids.keys()].filter(code=>!selected.includes(code) && code.length===3 &&
       (code.startsWith(q) || economyName(code,"",true).includes(q) || cachedNames.get(code)?.toUpperCase().includes(q)))
