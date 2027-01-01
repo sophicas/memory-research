@@ -29,18 +29,19 @@ def test_historical_cn8_isolated_with_annual_classification(tmp_path):
             return ("TIME_PERIOD,OBS_VALUE\n" + "".join(
                 f"2010-{m:02d},1.25\n" for m in range(1, 13))).encode()
         assert params["product"] == CODES and len(params["time"]) == 1
-        return json.dumps(dict(months=params["time"], dimension=dict(product=dict(
+        assert len(params["reporter"]) <= 14
+        return json.dumps(dict(months=params["time"], reporter=params["reporter"][0], dimension=dict(product=dict(
             category=dict(label={k: k for k in CODES}))))).encode()
 
     def parse(raw):
         for month in json.loads(raw)["months"]:
             for code in ("854232", "85423210"):
-                yield dict(freq="M", flow="1", partner="US", reporter="DE", product=code,
+                yield dict(freq="M", flow="1", partner="US", reporter=json.loads(raw)["reporter"], product=code,
                            time=month, value=4, indicators="VALUE_IN_EUROS")
 
     root = tmp_path / "cn"
     report = collect(root, SimpleNamespace(parse=parse, base_url="comext"), get, 2010, 2010)
-    assert report["totals"] == {"exact": 12}
+    assert report["totals"] == {"exact": 24}
     assert report["status"] == "research_only" and not list(tmp_path.rglob("active.txt"))
     row = pq.read_table(root / "detail_2010-01.parquet").to_pylist()[0]
     assert row["cn8"] == "85423210" and "hs6" not in row

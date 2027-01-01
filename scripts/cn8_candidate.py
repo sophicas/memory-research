@@ -80,16 +80,22 @@ def collect(root, adapter, get, first, last):
     # Bound the JSON-stat cube to a single reporting month.
     for month in months:
         window = [month]
-        params = dict(product=CODES, reporter=REPORTERS, freq="M", time=window,
-                      indicators=["VALUE_IN_EUROS", "QUANTITY_IN_100KG", "SUPPLEMENTARY_QUANTITY"], lang="en")
-        raw = get(adapter.base_url, params)
-        body = json.loads(raw)
-        labels = body["dimension"]["product"]["category"]["label"]
-        rows = list(parse_panel(adapter.parse(raw), rates))
-        if any(not labels.get(r["hs6"]) for r in rows):
-            raise ValueError("Missing Eurostat label")
-        report["sources"].append(dict(months=window, updated=body.get("updated"), labels=labels,
-                                      sha256=hashlib.sha256(raw).hexdigest()))
+        # A full 27-reporter x 12-code x 3-indicator cube returns HTTP 413.
+        # Keep each reporter's parent and every child in the same response.
+        rows = []
+        for offset in range(0, len(REPORTERS), 14):
+            reporters = REPORTERS[offset:offset+14]
+            params = dict(product=CODES, reporter=reporters, freq="M", time=window,
+                          indicators=["VALUE_IN_EUROS", "QUANTITY_IN_100KG", "SUPPLEMENTARY_QUANTITY"], lang="en")
+            raw = get(adapter.base_url, params)
+            body = json.loads(raw)
+            labels = body["dimension"]["product"]["category"]["label"]
+            batch = list(parse_panel(adapter.parse(raw), rates))
+            if not batch or any(r["reporter"] not in reporters or not labels.get(r["hs6"]) for r in batch):
+                raise ValueError("Unexpected Eurostat reporter or product label")
+            rows.extend(batch)
+            report["sources"].append(dict(months=window, reporters=reporters, updated=body.get("updated"),
+                                          labels=labels, sha256=hashlib.sha256(raw).hexdigest()))
         report["periods"].extend(reconcile(rows, window))
         records = separate_historical_groups(rows, root, window[0], report)
         for name, parent in (("control", True), ("detail", False)):
