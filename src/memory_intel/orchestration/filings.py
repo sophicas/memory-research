@@ -3,7 +3,7 @@ import csv
 import io
 import os
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zipfile import BadZipFile, ZipFile
 
 import httpx
@@ -132,24 +132,74 @@ def parse_dart(payload, year, company, quarter=None, *, include_ytd=False):
     return result
 
 
-def parse_edinet(payload, document):
-    result = []
+# Consolidated IFRS table, page 2 of the filed report. Month precision only.
+# https://disclosure2dl.edinet-fsa.go.jp/searchdocument/pdf/S100YJ18.pdf
+EDINET_REVIEWED_ENDS = {
+    "S100YJ18": ("2026-03", "2025-03", "2024-03", "2023-03", "2022-03"),
+}
+
+
+def _edinet_date(raw):
+    if not raw:
+        return None
+    return date.fromisoformat(raw).isoformat()
+
+
+def parse_edinet(payload, document, *, metadata=None):
+    """Read Kioxia annual evidence, retaining only explicitly dated comparatives."""
+    metadata = metadata or {}
+    result = {}
     with ZipFile(io.BytesIO(payload)) as archive:
         for entry in archive.infolist():
-            if not entry.filename.lower().endswith(".csv") or "jpcrp" not in entry.filename.lower():
+            name = entry.filename.lower()
+            if not name.endswith(".csv") or "jpcrp030000-asr" not in name:
                 continue
             if entry.file_size > 32_000_000:
                 raise ValueError("Oversize EDINET CSV")
             rows = list(csv.reader(io.StringIO(archive.read(entry).decode("utf-16")), delimiter="\t"))
-            facts = {(r[0].split(":")[-1], r[2]): r[-1] for r in rows if len(r) >= 9}
-            if not any(k[0] == "EDINETCodeDEI" and val == "E35948" for k, val in facts.items()):
-                continue
-            end = next((v for k, v in facts.items() if k[0] == "CurrentFiscalYearEndDateDEI"), None)
-            if not end:
-                continue
-            seen = set()
+            dei = {}
             for r in rows:
-                if len(r) < 9 or r[2] != "CurrentYearDuration" or "JPY" not in r:
+                if len(r) < 9:
+                    continue
+                tag = r[0].split(":")[-1]
+                if tag.endswith("DEI") and r[-1]:
+                    dei.setdefault(tag, set()).add(r[-1])
+            if dei.get("EDINETCodeDEI") != {"E35948"}:
+                continue
+
+            def fiscal_date(tag, key=None):
+                values = set(dei.get(tag, set()))
+                if key and metadata.get(key):
+                    values.add(metadata[key])
+                if len(values) > 1:
+                    raise ValueError("Conflicting EDINET dates")
+                return _edinet_date(next(iter(values), None))
+
+            end = fiscal_date("CurrentFiscalYearEndDateDEI", "periodEnd")
+            if not end or not dei.get("CurrentFiscalYearEndDateDEI"):
+                continue
+            start = fiscal_date("CurrentFiscalYearStartDateDEI", "periodStart")
+            filed = _edinet_date((metadata.get("submitDateTime") or "")[:10])
+            if (start and start > end) or (filed and filed < end):
+                raise ValueError("Invalid EDINET fiscal interval")
+            periods = {"CurrentYearDuration": (start, end)}
+            prior_end = fiscal_date("PreviousFiscalYearEndDateDEI")
+            prior_start = fiscal_date("PreviousFiscalYearStartDateDEI")
+            if prior_end:
+                if prior_end >= (start or end) or (prior_start and prior_start > prior_end):
+                    raise ValueError("Overlapping EDINET fiscal intervals")
+                periods["Prior1YearDuration"] = (prior_start, prior_end)
+            reviewed = EDINET_REVIEWED_ENDS.get(document, ())
+            if reviewed and end[:7] == reviewed[0] and (start == "2025-04-01" or filed == "2026-06-24"):
+                for year_offset, month in enumerate(reviewed[1:], 1):
+                    context = f"Prior{year_offset}YearDuration"
+                    if context in periods and periods[context][1][:7] != month:
+                        raise ValueError("EDINET comparison disagrees with reviewed fiscal month")
+                    periods.setdefault(context, (None, month))
+            for r in rows:
+                if len(r) < 9 or r[2] not in periods or "JPY" not in r[6:-1]:
+                    continue
+                if r[4].strip().lower() in {"個別", "非連結", "nonconsolidated", "non-consolidated"}:
                     continue
                 tag = r[0].split(":")[-1]
                 if tag in EDINET_REVENUE_TAGS:
@@ -158,27 +208,40 @@ def parse_edinet(payload, document):
                     metric, basis, note = EDINET_METRIC_TAGS[tag]
                 else:
                     continue
-                if metric in seen:
-                    continue
                 value = _parse_int_amount(r[-1])
                 if value is None:
                     continue
-                seen.add(metric)
-                item = dict(
-                    company="Kioxia",
-                    metric=metric,
-                    period=end,
-                    unit="JPY",
-                    value=value,
-                    filing=document,
-                    basis=basis,
-                )
+                first, last = periods[r[2]]
+                item = dict(company="Kioxia", metric=metric, period=last, start=first, unit="JPY",
+                            value=value, filing=document, basis=basis, concept=tag, context=r[2],
+                            scope="consolidated reported accounts", source_date=filed, form="120")
                 if note:
                     item["note"] = note
-                result.append(item)
-            if result:
-                return result
-    return result
+                key = (metric, last)
+                if key in result and result[key]["value"] != value:
+                    raise ValueError("Conflicting EDINET values")
+                result.setdefault(key, item)
+    return list(result.values())
+
+
+def _edinet_history(rows):
+    """Attach previous evidence without adding duplicate economic observations."""
+    groups = {}
+    for r in rows:
+        groups.setdefault((r["metric"], r["period"][:7], r["basis"], r["unit"], r["scope"]), []).append(r)
+    for versions in groups.values():
+        ends = {r["period"] for r in versions if len(r["period"]) == 10}
+        if len(ends) > 1:
+            raise ValueError("Conflicting EDINET year ends")
+        if len({r["start"] for r in versions if r["start"]}) > 1:
+            raise ValueError("Conflicting EDINET fiscal starts")
+        versions.sort(key=lambda r: (r["source_date"] or "", r["context"] == "Prior1YearDuration"))
+        if len(versions) > 1 and (any(not r["source_date"] for r in versions) or
+                                  len({r["source_date"] for r in versions}) != len(versions)):
+            raise ValueError("Ambiguous EDINET filing order")
+        evidence = [{k: r[k] for k in ("filing", "source_date", "form", "concept", "value", "context")}
+                    for r in versions[:-1]]
+        yield dict(versions[-1], period=next(iter(ends), versions[-1]["period"]), prior_filings=evidence)
 
 
 def find_latest_edinet_doc(
@@ -285,6 +348,53 @@ def _dart_cash_quarters(reports):
     return result
 
 
+def _edinet_documents(client, now, start_year, unavailable):
+    """Issuer IR dates are lookup hints. EDINET must confirm each report."""
+    explicit = os.getenv("JP_EDINET_DOCUMENT_ID", "").strip()
+    if explicit:
+        if EDINET_DOC_ID_RE.fullmatch(explicit):
+            return {explicit: {}}
+        unavailable.append(["Kioxia", "Invalid EDINET document ID"])
+        return {}
+    # https://www.kioxia-holdings.com/ja-jp/ir/news.html
+    announced = {2025: "2025-06-26", 2026: "2026-06-24"}
+    found = {}
+    for year in range(now.year, max(start_year, min(announced)) - 1, -1):
+        if year == now.year and now.month < 6:
+            continue
+        days = [date(year, 7, 5) - timedelta(days=i) for i in range(35)]
+        if year in announced:
+            days.insert(0, date.fromisoformat(announced[year]))
+        for day in dict.fromkeys(days):
+            if day > now or day.weekday() >= 5:
+                continue
+            try:
+                response = client.get("https://api.edinet-fsa.go.jp/api/v2/documents.json",
+                    params={"date":day.isoformat(), "type":2, "Subscription-Key":os.environ["JP_EDINET_API_KEY"]})
+                response.raise_for_status()
+                payload = response.json()
+                if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+                    raise ValueError("Invalid EDINET index")
+                doc = find_latest_edinet_doc(payload)
+                if not doc:
+                    continue
+                row = next(r for r in payload["results"] if isinstance(r, dict) and r.get("docID") == doc)
+                if (row.get("periodEnd") != f"{year}-03-31" or
+                        (row.get("submitDateTime") or "")[:10] != day.isoformat() or
+                        str(row.get("csvFlag", "1")) != "1"):
+                    continue
+                found[doc] = row
+                break
+            except (ValueError, httpx.HTTPError) as exc:
+                unavailable.append(["Kioxia", f"EDINET index {day} {type(exc).__name__}"])
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in {401, 403, 429}:
+                    return {}
+                break
+        else:
+            unavailable.append(["Kioxia", f"No verified annual document in {year} window"])
+    return found
+
+
 def keyed_filings(client, writer, output, *, start_year=2015):
     now = datetime.now(UTC)
     jobs = []
@@ -299,27 +409,10 @@ def keyed_filings(client, writer, output, *, start_year=2015):
                     jobs.append(("filings_kr_dart", key, "https://opendart.fss.or.kr/api/fnlttSinglAcntAll.json",
                                  dict(crtfc_key=os.environ["KR_DART_API_KEY"], corp_code=corp,
                                       bsns_year=str(year), reprt_code=report, fs_div="CFS"), company))
-    doc = os.getenv("JP_EDINET_DOCUMENT_ID", "")
-    if os.getenv("JP_EDINET_API_KEY") and not doc:
-        # Search the annual filing window for the March year-end issuer.
-        now = datetime.now(UTC).date()
-        june = now.year if now.month >= 6 else now.year - 1
-        for offset in range(35):
-            day = now.replace(year=june, month=7, day=5) - timedelta(days=offset)
-            if day > now or day.weekday() >= 5:
-                continue
-            try:
-                response = client.get("https://api.edinet-fsa.go.jp/api/v2/documents.json",
-                    params={"date":day.isoformat(),"type":2,"Subscription-Key":os.environ["JP_EDINET_API_KEY"]})
-                response.raise_for_status()
-                doc = find_latest_edinet_doc(response.json())
-                if doc:
-                    break
-            except (ValueError, httpx.HTTPError):
-                break
-        if not doc:
-            output["unavailable"].append(["Kioxia", "No verified annual document"])
-    if os.getenv("JP_EDINET_API_KEY") and re.fullmatch(r"S[A-Z0-9]{7}", doc or ""):
+    edinet_rows = []
+    documents = (_edinet_documents(client, now.date(), start_year, output["unavailable"])
+                 if os.getenv("JP_EDINET_API_KEY") else {})
+    for doc in documents:
         jobs.append(("filings_jp_edinet", doc, "https://api.edinet-fsa.go.jp/api/v2/documents/" + doc,
                      {"type": 5, "Subscription-Key": os.environ["JP_EDINET_API_KEY"]}, "Kioxia"))
     limited = False
@@ -337,7 +430,7 @@ def keyed_filings(client, writer, output, *, start_year=2015):
             stamp = datetime.now(UTC).isoformat()
             jp = source == "filings_jp_edinet"
             if jp:
-                rows = parse_edinet(response.content, key)
+                rows = parse_edinet(response.content, key, metadata=documents[key])
             else:
                 payload = response.json()
                 if not isinstance(payload, dict):
@@ -357,15 +450,24 @@ def keyed_filings(client, writer, output, *, start_year=2015):
                          params={k:v for k,v in params.items() if "key" not in k.lower()},
                          http_status=200, retrieved_at=stamp)
             for row in rows:
-                link = url
+                link = f"https://disclosure2dl.edinet-fsa.go.jp/searchdocument/pdf/{key}.pdf" if jp else url
                 if not jp and re.fullmatch(r"\d{14}", str(row["filing"])):
                     link = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=" + str(row["filing"])
                 row.update(url=link, source=source, retrieved=stamp, vintage=output["vintage"])
-            output["financials"].extend(rows)
-            if not jp:
+            if jp:
+                edinet_rows.extend(r for r in rows if int(r["period"][:4]) >= start_year)
+            else:
+                output["financials"].extend(rows)
                 q = DART_REPORTS.index(params["reprt_code"]) + 1
                 reports.setdefault((company, params["bsns_year"]), {})[q] = rows
         except (ValueError, KeyError, BadZipFile, httpx.HTTPError) as exc:
             output["unavailable"].append([company, f"{key} {type(exc).__name__}"])
     for series in reports.values():
         output["financials"].extend(_dart_cash_quarters(series))
+
+    try:
+        history = list(_edinet_history(edinet_rows))
+    except ValueError as exc:
+        output["unavailable"].append(["Kioxia", str(exc)])
+    else:
+        output["financials"].extend(history)

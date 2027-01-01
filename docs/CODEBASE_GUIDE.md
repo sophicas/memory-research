@@ -518,6 +518,26 @@ magnitude from operating cash flow for FCF. The source link targets the
 current report. The calculation displays both filing numbers. The report
 code and receipt number do not establish an original publication date.
 
+### Kioxia annual history
+
+With EDINET configured, context refresh uses [Kioxia IR announcements](https://www.kioxia-holdings.com/ja-jp/ir/news.html)
+as search hints for the 2025 and 2026 annual submissions. It searches the
+June filing window through July 5 for later years. The list response must
+confirm issuer E35948, annual report type 120, submission day, March year
+end and an available report. Setting JP_EDINET_DOCUMENT_ID explicitly
+restricts the refresh to that document. Earlier annual filings and
+amendments outside this window require separate verification.
+
+Use only consolidated yen values. Previous fiscal year dates can anchor
+Prior1YearDuration. The consolidated IFRS table on page 2 of
+[report S100YJ18](https://disclosure2dl.edinet-fsa.go.jp/searchdocument/pdf/S100YJ18.pdf)
+also identifies March 2022 through March 2026. The reviewed mapping applies
+to that report alone. Preserve month precision unless a filing establishes
+a day. Never invent an amount when the CSV lacks a comparative. Group
+overlapping disclosures by metric, basis, scope, unit and fiscal month.
+Retain the latest dated figure and link the earlier evidence. Reject
+conflicting year ends and ambiguous filing order.
+
 ### Policy history during source outages
 
 Local policy refreshes read the active timeline before fetching. Release

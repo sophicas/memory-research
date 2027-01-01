@@ -959,3 +959,23 @@ for(const zh of [false,true]){
     await expect(table).toContainText("81 USD");
   });
 }
+
+for(const zh of [false,true]){
+  test("Kioxia comparative links preserve original and later filing "+(zh?"ZH":"EN"),async({page})=>{
+    if(zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+    const financials=[{company:"Kioxia",metric:"Revenue",value:25,unit:"JPY",period:"2025-03-31",
+      basis:"annual",context:"Prior1YearDuration",source:"filings_jp_edinet",filing:"S100YJ18",
+      source_date:"2026-06-24",url:"https://disclosure2dl.edinet-fsa.go.jp/searchdocument/pdf/S100YJ18.pdf",
+      prior_filings:[{filing:"S100TEST",form:"120",source_date:"2025-06-26",value:24,concept:"RevenueIFRS"}]}];
+    await page.route("**/api/context",r=>r.fulfill({json:{financials}}));
+    await page.route("**/api/industry/mix",r=>r.fulfill({json:{rows:[]}}));
+    await page.goto("/industry");
+    const table=page.getByRole("table",{name:zh?"财务历史":"Financial history"});
+    await expect(table.getByRole("button")).toHaveCount(1);
+    await table.getByRole("button").click();
+    await expect(table).toContainText(zh?"比较期数据":"Comparative figure");
+    await table.locator("summary").click();
+    await expect(table.getByRole("link",{name:"S100TEST"})).toHaveAttribute("href",/S100TEST.pdf$/);
+    await expect(table.getByRole("link",{name:"filings_jp_edinet"})).toHaveAttribute("href",/S100YJ18.pdf$/);
+  });
+}

@@ -338,3 +338,76 @@ def test_parse_edinet_extracts_cashflow_capex_fallback():
     assert by_metric["Capex (cash flow)"]["basis"] == "cash_flow_investing"
     assert "property, plant and equipment" in by_metric["Capex (cash flow)"]["note"].lower()
 
+
+
+def _annual_rows(end, value):
+    return [
+        _edinet_row("jpdei_cor:EDINETCodeDEI", "FilingDateInstant", "string", "E35948"),
+        _edinet_row("jpdei_cor:CurrentFiscalYearEndDateDEI", "FilingDateInstant", "string", end),
+        _edinet_row("jpcrp_cor:RevenueIFRS", "CurrentYearDuration", "JPY", str(value)),
+    ]
+
+
+def test_edinet_comparatives_require_dates_and_consolidated_context():
+    rows = _annual_rows("2026-03-31", 15)
+    rows.append(_edinet_row("jp:RevenueIFRS", "Prior1YearDuration", "JPY", "0"))
+    rows.append(_edinet_row("jp:RevenueIFRS", "Prior2YearDuration", "JPY", "80"))
+    rows.append(_edinet_row("jp:RevenueIFRS", "Prior1YearDuration_NonConsolidatedMember", "JPY", "99"))
+    assert len(parse_edinet(_make_edinet_zip(rows), "S100TEST")) == 1
+    rows.append(_edinet_row("jp:PreviousFiscalYearEndDateDEI", "FilingDateInstant", "string", "2025-03-31"))
+    facts = parse_edinet(_make_edinet_zip(rows), "S100TEST")
+    assert [(r["period"], r["value"]) for r in facts] == [("2026-03-31", 15), ("2025-03-31", 0)]
+    with pytest.raises(ValueError, match="dates"):
+        parse_edinet(_make_edinet_zip(rows), "S100TEST", metadata={"periodEnd":"2026-06-30"})
+    rows.append(_edinet_row("jp:NetSales", "CurrentYearDuration", "JPY", "20"))
+    with pytest.raises(ValueError, match="Conflicting"):
+        parse_edinet(_make_edinet_zip(rows), "S100TEST")
+
+
+def test_edinet_discovery_and_comparative_history(monkeypatch):
+    from datetime import datetime
+    from unittest.mock import Mock
+    import httpx
+    from memory_intel.orchestration import filings
+
+    monkeypatch.delenv("KR_DART_API_KEY", raising=False)
+    monkeypatch.delenv("JP_EDINET_DOCUMENT_ID", raising=False)
+    monkeypatch.setenv("JP_EDINET_API_KEY", "fixture-only")
+    clock = Mock()
+    clock.now.return_value = datetime(2027, 1, 1)
+    monkeypatch.setattr(filings, "datetime", clock)
+    dates = {"2026-06-24":"S100YJ18", "2025-06-26":"S100TEST"}
+    reports = _annual_rows("2026-03-31", 30)
+    for i, value in enumerate([25, 20, 15, 10], 1):
+        reports.append(_edinet_row("jp:RevenueIFRS", f"Prior{i}YearDuration", "JPY", str(value)))
+
+    def handler(request):
+        if request.url.path.endswith("documents.json"):
+            day = request.url.params["date"]
+            year = int(day[:4])
+            return httpx.Response(200, json={"results":[dict(edinetCode="E35948", docTypeCode="120",
+                docID=dates[day], periodStart=f"{year-1}-04-01", periodEnd=f"{year}-03-31",
+                submitDateTime=day+" 10:00", csvFlag="1")]})
+        data = reports if request.url.path.endswith("S100YJ18") else _annual_rows("2025-03-31", 24)
+        return httpx.Response(200, content=_make_edinet_zip(data))
+
+    output = dict(vintage="v1", financials=[], unavailable=[])
+    writer = Mock()
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        filings.keyed_filings(client, writer, output)
+    assert not output["unavailable"] and writer.write.call_count == 2
+    rows = output["financials"]
+    assert len(rows) == 5
+    assert {r["period"] for r in rows} == {"2026-03-31","2025-03-31","2024-03","2023-03","2022-03"}
+    prior = next(r for r in rows if r["period"] == "2025-03-31")
+    assert prior["value"] == 25 and prior["prior_filings"][0]["value"] == 24
+    assert prior["source_date"] == "2026-06-24" and prior["prior_filings"][0]["source_date"] == "2025-06-26"
+    assert prior["url"].endswith("/S100YJ18.pdf")
+    assert "fixture-only" not in str(output) + str(writer.mock_calls)
+
+
+def test_edinet_unordered_disclosures_never_picked_arbitrarily():
+    from memory_intel.orchestration.filings import _edinet_history
+    first = parse_edinet(_make_edinet_zip(_annual_rows("2025-03-31", 10)), "S100OLD1")
+    with pytest.raises(ValueError, match="Ambiguous"):
+        list(_edinet_history(first + [dict(first[0], filing="S100NEW1")]))

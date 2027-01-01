@@ -5,7 +5,7 @@ import { useI18n } from "../i18n";
 export type Fact = {
   company:string; metric:string; value:number|null; unit:string; source:string;
   period:string; basis:string; start?:string; filing?:string; scope?:string;
-  form?:string; concept?:string; calculated?:boolean;
+  context?:string; form?:string; concept?:string; calculated?:boolean;
   cumulative_inputs?:{start:string;period:string;filing:string;source_date?:string|null;form:string;value:number}[];
   input_filings?:string[];
   prior_filings?:{filing:string; form:string; source_date?:string; concept:string; value:number}[];
@@ -143,6 +143,9 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
                 <td>{i>=rows.length?t("Opening inventory","期初存货"):label(r.metric)} {r.derived||r.calculated||["FCF","Gross margin"].includes(r.metric) ? t("(calculated)","（计算）") : ""}</td>
                 <td>{format(r,true)}</td><td>{r.start && r.start+" – "}{r.period}</td>
                 <td>{r.form} {r.filing||"—"}
+                  {!r.derived && r.context?.startsWith("Prior") && <div className="text-slate-600">
+                    {t("Comparative figure","比较期数据")} · {r.context}
+                  </div>}
                   {!r.derived && r.concept && <div className="text-slate-500">{r.concept}</div>}
                   {!r.derived && r.cumulative_inputs?.length===2 && <details className="mt-1">
                     <summary className="cursor-pointer text-teal-900">{t("Quarter calculation","单季计算")}</summary>
@@ -159,7 +162,9 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
                       "Same fiscal interval. A changed figure or accounting tag alone does not confirm a restatement.",
                       "同一财报期间。仅凭数值或会计标签变化无法确认财报重述。")}</p>
                     <ol>{r.prior_filings.map(v=><li key={v.filing} className="border-t py-1">
-                      {v.source_date||"—"} · {v.form} · {v.filing}
+                      {v.source_date||"—"} · {v.form} · {r.source==="filings_jp_edinet" && /^S[A-Z0-9]{7}$/.test(v.filing)
+                        ? <a className="underline" href={"https://disclosure2dl.edinet-fsa.go.jp/searchdocument/pdf/"+v.filing+".pdf"} target="_blank" rel="noreferrer">{v.filing}</a>
+                        : v.filing}
                       <div>{v.concept} · {format({...r,value:v.value},true)}</div>
                     </li>)}</ol>
                   </details>}
