@@ -52,7 +52,7 @@ def _compare_financials(previous, current, output):
                 if prior.get("filing") != current_row.get("filing"):
                     status = "refiled"
                 elif any(prior.get(k) != current_row.get(k) for k in (
-                        "concept", "source_date", "prior_filings", "cumulative_inputs", "input_filings", "calculated")):
+                        "concept", "source_date", "prior_filings", "cumulative_inputs", "input_filings", "debt_inputs", "includes_finance_leases", "calculated")):
                     status = "evidence_changed"
                 else:
                     status = "unchanged"

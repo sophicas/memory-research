@@ -10,6 +10,10 @@ from pathlib import Path
 FIELDS = ("company", "source", "basis", "metric", "start", "period", "unit", "scope")
 
 
+BALANCES = {"Total debt", "Noncurrent long-term debt", "Cash", "Inventory",
+            "Total assets", "Total liabilities", "Total equity"}
+
+
 def compare(context, controls):
     """Require one observation per control and allow only stated reporting precision."""
     index = defaultdict(list)
@@ -19,10 +23,13 @@ def compare(context, controls):
     seen = set()
     for check in controls:
         key = tuple(check[k].strip() for k in FIELDS)
-        if key in seen or not all(key):
+        fields = dict(zip(FIELDS, key))
+        balance = fields["metric"] in BALANCES
+        if key in seen or any(not v for k, v in fields.items() if k != "start") or bool(fields["start"]) == balance:
             raise ValueError("Duplicate or incomplete filing control")
         seen.add(key)
-        if date.fromisoformat(check["period"]) < date.fromisoformat(check["start"]):
+        end = date.fromisoformat(fields["period"])
+        if not balance and end < date.fromisoformat(fields["start"]):
             raise ValueError("Reversed fiscal period")
         if not check["reference"].startswith("https://"):
             raise ValueError("Missing filing reference")
@@ -38,9 +45,18 @@ def compare(context, controls):
             value = row.get("value")
             result.update(filing=row.get("filing"), concept=row.get("concept"), actual=value,
                           inputs=[x["filing"] for x in row.get("cumulative_inputs", [])])
+            if fields["metric"] == "Total debt":
+                result.update(debt_inputs=row.get("debt_inputs"), includes_finance_leases=row.get("includes_finance_leases"))
             if value is None:
                 result["status"] = "missing"
             elif not row.get("filing"):
+                result["status"] = "unverified"
+            elif check.get("filing") and check["filing"] != row["filing"]:
+                result["status"] = "filing_mismatch"
+            elif check.get("leases") and check["leases"] != str(row.get("includes_finance_leases")).lower():
+                result["status"] = "scope_mismatch"
+            elif fields["metric"] == "Total debt" and row.get("calculated") and (
+                    not row.get("debt_inputs") or sum(row["debt_inputs"].values()) != value):
                 result["status"] = "unverified"
             else:
                 actual = Decimal(str(value))

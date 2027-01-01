@@ -1044,3 +1044,24 @@ for(const zh of [false,true]){
     await expect(table).toContainText(zh?"终止经营业务":"discontinued operations");
   });
 }
+
+for(const zh of [false,true]){
+  test("Debt coverage and lease scope "+(zh?"ZH":"EN"),async({page})=>{
+    if(zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+    const row={basis:"annual",period:"2026-06-30",source:"SEC EDGAR",unit:"USD",metric:"Total debt",calculated:true};
+    const financials=[
+      {...row,company:"Microsoft",value:1234,includes_finance_leases:false,
+        debt_inputs:{LongTermDebtCurrent:234,LongTermDebtNoncurrent:1000}},
+      {...row,company:"Micron",value:200,includes_finance_leases:true,
+        debt_inputs:{LongTermDebtAndFinanceLeaseObligationsCurrent:200,LongTermDebtAndFinanceLeaseObligationsNoncurrent:0}}];
+    await page.route("**/api/context",r=>r.fulfill({json:{financials}}));
+    await page.route("**/api/industry/mix",r=>r.fulfill({json:{rows:[]}}));
+    await page.goto("/industry");
+    const table=page.getByRole("table",{name:zh?"财务历史":"Financial history"});
+    await expect(table).toContainText(zh?"债务总额":"Total debt");
+    await expect(table.getByText(zh?"含融资租赁":"Incl. finance leases",{exact:true})).toBeVisible();
+    await expect(table.getByText(zh?"不含融资租赁":"Excl. finance leases",{exact:true})).toBeVisible();
+    await table.getByRole("button",{name:/Microsoft/}).click();
+    await expect(table).toContainText("LongTermDebtCurrent · 234 USD");
+  });
+}

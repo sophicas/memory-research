@@ -323,6 +323,8 @@ def parse_sec(company, payload, meta):
             for quarter in _flow_quarters(entries, reported, label, cash=cash, company=company):
                 result.append(dict(meta, **quarter, company=company, metric=label, unit=currency,
                                    basis="quarterly", scope="consolidated issuer results"))
+    from .sec_debt import debt_facts
+    result.extend(debt_facts(company, facts, meta))
     # Both legs must have the same interval and filing chain.
     periods = {}
     for row in result:

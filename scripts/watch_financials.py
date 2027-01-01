@@ -22,6 +22,8 @@ def snapshot(company, payload):
         if key in facts or not math.isfinite(row["value"]) or not row["filing"]:
             raise ValueError("Invalid SEC observation")
         evidence = [row.get(k) for k in ("source_date", "concept", "form", "prior_filings", "cumulative_inputs", "input_filings")]
+        if "debt_inputs" in row:
+            evidence.extend([row["debt_inputs"], row["includes_finance_leases"]])
         digest = hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
         facts[key] = [hashlib.sha256(str(row["value"]).encode()).hexdigest(), row["filing"], digest]
     if not facts or not any("|Revenue|" in k for k in facts):
@@ -81,7 +83,7 @@ def metric_coverage(facts, company):
     """Match flow intervals exactly. Balance-sheet observations only need an end date."""
     from collections import defaultdict
 
-    balances = {"Inventory", "Cash", "Noncurrent long-term debt"}
+    balances = {"Inventory", "Cash", "Noncurrent long-term debt", "Total debt"}
     expected = {"Revenue", "Gross profit", "Operating income", "Net income", "Capex",
                 "Operating cash flow", "FCF", "R&D"} | balances
     if company == "Lam Research":

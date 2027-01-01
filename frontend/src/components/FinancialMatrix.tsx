@@ -10,6 +10,7 @@ export type Fact = {
   context?:string; form?:string; concept?:string; calculated?:boolean;
   cumulative_inputs?:{start:string;period:string;filing:string;source_date?:string|null;form:string;value:number}[];
   input_filings?:string[];
+  debt_inputs?:Record<string,number>; includes_finance_leases?:boolean;
   retained?:boolean;
   revisions?:{source_date?:string|null; retrieved:string; value:number}[];
   prior_filings?:{filing:string; form:string; source_date?:string; concept:string; value:number}[];
@@ -22,7 +23,7 @@ const labels: Record<string,string> = {
   Capex:"资本开支", "Capex / revenue":"资本开支占营收比", Inventory:"存货",
   "Capex including intangibles":"资本开支（含无形资产）",
   "Cash flow after Capex including intangibles":"扣除含无形资产资本开支后的现金流",
-  "Inventory growth":"期内存货增长率", "Inventory days":"存货周转天数", Cash:"现金", "Noncurrent long-term debt":"非流动长期债务",
+  "Inventory growth":"期内存货增长率", "Inventory days":"存货周转天数", Cash:"现金", "Noncurrent long-term debt":"非流动长期债务", "Total debt":"债务总额",
   "Operating cash flow":"经营现金流", FCF:"自由现金流", "R&D":"研发支出",
   "Total assets":"总资产", "Total liabilities":"总负债", "Total equity":"权益总额",
   "Capex (overview)":"资本开支（概览）","Capex (cash flow)":"资本开支（现金流）",
@@ -153,8 +154,10 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
               const items=rows.filter(r=>r.metric===k);
               return <td key={k} className="p-2">{distinct(items)
                 ? <span className="text-amber-900">{t("Review","待核查")}</span>
-                : items.length ? <>{display(items[0])}{(items[0].cumulative_inputs || items[0].input_filings) &&
-                    <span className="block text-xs text-slate-600">{t("Calculated","计算值")}</span>}</> : "—"}</td>;
+                : items.length ? <>{display(items[0])}{(items[0].cumulative_inputs || items[0].input_filings || items[0].debt_inputs) &&
+                    <span className="block text-xs text-slate-600">{items[0].debt_inputs
+                      ? items[0].includes_finance_leases ? t("Incl. finance leases","含融资租赁") : t("Excl. finance leases","不含融资租赁")
+                      : t("Calculated","计算值")}</span>}</> : "—"}</td>;
             })}
           </tr>
           {expanded===id && <tr><td colSpan={columns.length+1} className="bg-slate-50 p-3 text-left">
@@ -194,6 +197,11 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
                   </div>}
                   {!r.derived && r.context?.startsWith("Prior") && <div className="text-slate-600">
                     {t("Comparative figure","比较期数据")} · {r.context}
+                  </div>}
+                  {r.debt_inputs && <div className="max-w-xs whitespace-normal break-words">
+                    <p>{t("Debt at carrying value. Noncurrent debt is already included.",
+                      "按账面价值计算的债务总额，已包含非流动长期债务。")}</p>
+                    {Object.entries(r.debt_inputs).map(([tag,value])=><div key={tag}>{tag} · {format({...r,value},true)}</div>)}
                   </div>}
                   {!r.derived && r.concept && <div className="text-slate-500">{r.concept}</div>}
                   {!r.derived && r.cumulative_inputs?.length===2 && <details className="mt-1">
