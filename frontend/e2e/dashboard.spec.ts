@@ -907,3 +907,39 @@ for (const zh of [false,true]) {
     await expect(toggle).toHaveAttribute("aria-expanded","false");
   });
 }
+
+for(const zh of [false,true]){
+  test("Issuer history separates fiscal bases and conflicting evidence "+(zh?"ZH":"EN"),async({page})=>{
+    if(zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+    const base={company:"Issuer A",metric:"Revenue",unit:"USD",period:"2025-06-30",basis:"annual",source:"SEC",
+      filing:"annual-a",start:"2024-07-01",url:"https://example.org/report",value:200};
+    const financials=[base,{...base,metric:"Operating income",value:50},
+      {...base,metric:"Gross profit",value:120,filing:"different"},
+      {...base,metric:"Capex",value:0},{...base,metric:"Capex",value:5,filing:"other"},
+      {...base,period:"2024-06-30",start:"2023-07-01",metric:"Inventory",value:12},
+      {...base,basis:"ytd",value:99},{...base,basis:"quarterly",value:15},
+      {...base,basis:"instant",metric:"Total equity",value:81}];
+    await page.route("**/api/context",r=>r.fulfill({json:{financials}}));
+    await page.route("**/api/industry/mix",r=>r.fulfill({json:{rows:[]}}));
+    await page.goto("/industry");
+    const table=page.getByRole("table",{name:zh?"财务历史":"Financial history"});
+    await expect(table).toContainText("25 %");
+    await expect(table).not.toContainText("60 %");
+    await expect(table).toContainText(zh?"待核查":"Review");
+    await expect(table).not.toContainText("12 USD");
+    await table.getByRole("button",{name:/Issuer A/}).click();
+    await expect(table).toContainText("0 USD");
+    await expect(table).toContainText("2024-07-01 – 2025-06-30");
+    await expect(table.getByRole("link").first()).toHaveAttribute("href",base.url);
+    await page.getByLabel(zh?"报告期结束年份":"Period end year").selectOption("2024");
+    await expect(table).toContainText("12 USD");
+    const basis=page.getByLabel(zh?"报告期":"Reporting period",{exact:true});
+    await basis.selectOption("ytd");
+    await expect(table).toContainText("99 USD");
+    await expect(table).not.toContainText("15 USD");
+    await basis.selectOption("quarter");
+    await expect(table).toContainText("15 USD");
+    await basis.selectOption("instant");
+    await expect(table).toContainText("81 USD");
+  });
+}

@@ -1,3 +1,4 @@
+import { FinancialMatrix, type Fact } from "../components/FinancialMatrix";
 import { MixEvidence, type Mix } from "../components/MixEvidence";
 import { ProvisionalImports } from "../components/ProvisionalImports";
 import { useEffect, useState } from "react";
@@ -9,16 +10,6 @@ type ProxyRow = {
   reporter: string;
   code: string;
   usd: number;
-};
-type Fact = {
-  company: string;
-  metric: string;
-  value: number | null;
-  period: string;
-  basis: string;
-  unit: string;
-  url?: string;
-  source: string;
 };
 type Series = {
   code: string;
@@ -53,24 +44,6 @@ const palette = [
   "#ac725f",
   "#547572",
   "#9bb2c4",
-];
-const metrics = [
-  "Revenue",
-  "Gross margin",
-  "Capex",
-  "Inventory",
-  "Cash",
-  "Noncurrent long-term debt",
-  "FCF",
-];
-const zh = [
-  "营收",
-  "毛利率",
-  "资本开支",
-  "存货",
-  "现金",
-  "非流动长期债务",
-  "自由现金流",
 ];
 const seriesNames: Record<string, string> = {
   PCU334413334413: "半导体生产者价格指数",
@@ -149,7 +122,6 @@ export function IndustryPage() {
   const [scale, setScale] = useState("share");
   const [chosen, setChosen] = useState("");
   const [flow, setFlow] = useState("export");
-  const [basis, setBasis] = useState("annual");
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
@@ -263,18 +235,6 @@ export function IndustryPage() {
   const series = proxies.filter(
     (r) => r.reporter + " · " + r.source === (proxySource || proxyKeys[0]),
   );
-  const facts = (context?.financials || []).filter(
-    (f) =>
-      (basis === "annual"
-        ? f.basis === "annual"
-        : basis === "month"
-          ? f.basis === "month"
-          : basis === "ytd"
-            ? f.metric === "Revenue (YTD)"
-            : ["quarter", "quarterly"].includes(f.basis)) &&
-      (metrics.includes(f.metric) || f.metric === "Revenue (YTD)"),
-  );
-  const companies = [...new Set(facts.map((r) => r.company))].sort();
   const events = [
     ...(context?.policy || []),
     ...(context?.news || []),
@@ -545,85 +505,7 @@ export function IndustryPage() {
           )}
         </p>
       </section>
-      <section className={card}>
-        <div className="flex justify-between gap-3">
-          <h2 className={heading}>
-            {tr("Latest company filings", "最新公司财报")}
-          </h2>
-          <select
-            className={select}
-            aria-label={tr("Reporting period", "报告期")}
-            value={basis}
-            onChange={(e) => setBasis(e.target.value)}
-          >
-            <option value="annual">{tr("Annual", "年度")}</option>
-            <option value="quarter">{tr("Quarterly", "季度")}</option>
-            <option value="month">{tr("Monthly", "月度")}</option>
-            <option value="ytd">{tr("Year to date", "年初至今")}</option>
-          </select>
-        </div>
-        {companies.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full whitespace-nowrap text-right text-xs tabular-nums">
-              <thead>
-                <tr>
-                  <th className="text-left">
-                    {tr("Issuer / period", "公司 / 期间")}
-                  </th>
-                  {metrics.map((k, i) => (
-                    <th key={k} className="p-2">
-                      {tr(k, zh[i])}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {companies.map((c) => {
-                  const data = facts
-                    .filter((f) => f.company === c)
-                    .sort((a, b) => b.period.localeCompare(a.period));
-                  const last = data[0];
-                  return (
-                    <tr className="border-t" key={c}>
-                      <td className="text-left py-3">
-                        <a href={safe(last.url)} className="underline">
-                          {c}
-                        </a>
-                        <br />
-                        {last.period} · {last.source}
-                      </td>
-                      {metrics.map((k) => {
-                        const f = data.find(
-                          (v) =>
-                            (v.metric === k ||
-                              (k === "Revenue" &&
-                                v.metric === "Revenue (YTD)")) &&
-                            v.period === last.period,
-                        );
-                        return (
-                          <td className="p-2" key={k}>
-                            {f?.value != null
-                              ? fmt(f.value) + " " + f.unit
-                              : "—"}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p>{empty}</p>
-        )}
-        <p className="text-xs">
-          {tr(
-            "Consolidated results. Gross margin = gross profit / revenue. FCF = operating cash flow − capital expenditure. Dashes indicate missing values.",
-            "公司合并口径。毛利率 = 毛利 / 营收。自由现金流 = 经营现金流 − 资本开支。横线表示数据缺失。",
-          )}
-        </p>
-      </section>
+      <FinancialMatrix facts={context?.financials ?? []} empty={empty} />
       <section className={card}>
         <h2 className={heading}>
           {tr("Policy, news and fab risks", "政策、新闻与晶圆厂风险")}
