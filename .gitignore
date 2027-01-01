@@ -44,3 +44,6 @@ desktop.ini
 #
 /frontend/test-results/
 /frontend/playwright-report/
+
+# Local SEC watch comparisons
+/financial-watch/

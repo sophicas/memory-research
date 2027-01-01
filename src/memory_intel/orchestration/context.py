@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 
 from memory_intel.ingestion.raw_writer import RawArtifactWriter
+from .sec_candidates import CANDIDATES, annual_form as issuer_annual_form
 
 SEC_ISSUERS = (
     ("0000723125", "Micron"), ("0002023554", "Sandisk"), ("0000106040", "Western Digital"),
@@ -250,7 +251,7 @@ def parse_sec(company, payload, meta):
     result = []
     facts = payload["facts"].get("us-gaap", {})
     currency = "EUR" if company == "ASML" else "USD"
-    annual_form = "20-F" if company == "ASML" else "10-K"
+    annual_form = issuer_annual_form(company)
     flows = {
         "RevenueFromContractWithCustomerExcludingAssessedTax": "Revenue",
         "OperatingIncomeLoss": "Operating income", "NetIncomeLoss": "Net income",
@@ -267,7 +268,10 @@ def parse_sec(company, payload, meta):
     }
     for field, label in (flows | balances).items():
         tags = [field]
-        if company == "Alphabet" and label == "Revenue":
+        if company in CANDIDATES and label == "Revenue":
+            # Conflicting values for one accession still fail closed below.
+            tags = ["SalesRevenueNet", "Revenues", field]
+        elif company == "Alphabet" and label == "Revenue":
             # Prefer total revenue on same-accession ties. Keep the selected concept for audits.
             tags.append("Revenues")
         elif company == "Amazon" and label == "Capex":

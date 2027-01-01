@@ -1,6 +1,7 @@
 """Reconcile a local context against independently reviewed filing figures."""
 import argparse
 import csv
+import hashlib
 import json
 from collections import Counter, defaultdict
 from datetime import date
@@ -70,14 +71,59 @@ def compare(context, controls):
     return dict(vintage=context["vintage"], counts=dict(Counter(r["status"] for r in results)), rows=results)
 
 
+def compare_discovery(state, report, controls):
+    """Compare supplied controls exactly. Only identifiers and digests exist in the watch."""
+    results = []
+    seen = set()
+    for control in controls:
+        company = control["company"]
+        if company in seen or not company:
+            raise ValueError("Duplicate or missing issuer control")
+        seen.add(company)
+        record = report["discovery"].get(company, {})
+        key = "|".join(control[field] for field in ("basis", "period", "start", "metric", "unit"))
+        fact = state.get(control["cik"], {}).get("facts", {}).get(key)
+        expected = Decimal(control["expected"])
+        if not expected.is_finite() or expected < 0 or expected != expected.to_integral_value():
+            raise ValueError("An exact nonnegative whole-dollar control is required")
+        if not control["reference"].startswith("https://www.sec.gov/Archives/edgar/data/"):
+            raise ValueError("Missing official issuer reference")
+        if record.get("error") or record.get("status") not in {"baseline", "changed", "unchanged"}:
+            status = "unchecked"
+        elif (record.get("cik") != control["cik"] or record.get("reference") != control["reference"]
+              or record.get("control_interval") != key):
+            status = "identity_mismatch"
+        elif not fact:
+            status = "missing"
+        elif fact[1] != control["filing"] or record.get("filing_check") != "same_filing":
+            status = "filing_mismatch"
+        elif fact[0] in {hashlib.sha256(value.encode()).hexdigest()
+                         for value in (str(int(expected)), str(int(expected)) + ".0")}:
+            status = "matched"
+        else:
+            status = "mismatch"
+        results.append(dict(company=company, status=status, interval=key, reference=control["reference"]))
+    if not results or seen != set(report["discovery"]):
+        raise ValueError("Controls must cover the entire discovery list")
+    return dict(checked=report["checked"], counts=dict(Counter(r["status"] for r in results)), rows=results)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("context", type=Path)
     parser.add_argument("controls", type=Path)
+    parser.add_argument("--discovery", action="store_true",
+                        help="Read a financial-watch artifact directory instead of a context JSON")
     args = parser.parse_args()
-    context = json.loads(args.context.read_text(encoding="utf-8"))
+    def read(path):
+        return json.loads(path.read_text(encoding="utf-8"))
+
     with args.controls.open(encoding="utf-8-sig", newline="") as stream:
-        report = compare(context, csv.DictReader(stream))
+        controls = csv.DictReader(stream)
+        if args.discovery:
+            report = compare_discovery(read(args.context / "discovery.json"), read(args.context / "report.json"), controls)
+        else:
+            report = compare(read(args.context), controls)
     print(json.dumps(report, ensure_ascii=True, allow_nan=False, indent=2))
     return int(set(report["counts"]) != {"matched"})
 

@@ -13,6 +13,19 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.context import LAM_PURCHASES, LAM_RESIDUAL, SEC_ISSUERS, parse_sec
+from memory_intel.orchestration.sec_candidates import CANDIDATES, annual_form, review_summary
+
+
+def _parser_version():
+    # HTTP validators describe upstream bytes, not our interpretation of them.
+    folder = Path(__file__).resolve().parents[1] / "src/memory_intel/orchestration"
+    digest = hashlib.sha256()
+    for path in (folder / "context.py", folder / "sec_debt.py", folder / "sec_candidates.py", Path(__file__)):
+        digest.update(path.read_text(encoding="utf8").encode())
+    return digest.hexdigest()
+
+
+PARSER_VERSION = _parser_version()
 
 
 def snapshot(company, payload):
@@ -40,7 +53,7 @@ def outside_window(key, facts):
 
 def check(client, cik, company, old, agent):
     headers = {"User-Agent": agent}
-    if old.get("facts") and old.get("concept_version") == 4:
+    if old.get("facts") and old.get("concept_version") == PARSER_VERSION:
         for name, header in (("etag", "If-None-Match"), ("modified", "If-Modified-Since")):
             if old.get(name):
                 headers[header] = old[name]
@@ -74,7 +87,7 @@ def check(client, cik, company, old, agent):
         if prior and not prior.keys() & facts.keys():
             raise ValueError("No comparable facts")
         status = "baseline" if not prior else "changed" if any(changes.values()) else "unchanged"
-        return {"facts": facts, "full_history": True, "cash_quarters": True, "concept_version": 4, "etag": response.headers.get("etag"),
+        return {"facts": facts, "full_history": True, "cash_quarters": True, "concept_version": PARSER_VERSION, "etag": response.headers.get("etag"),
                 "modified": response.headers.get("last-modified")}, dict(status=status, **changes)
     raise RuntimeError("SEC unavailable")
 
@@ -94,7 +107,7 @@ def metric_coverage(facts, company):
         periods[basis][metric].add((start, end))
     coverage = {}
     today = datetime.now(UTC).date()
-    for basis in (["annual"] if company == "ASML" else ["annual", "quarterly"]):
+    for basis in (["annual"] if annual_form(company) == "20-F" else ["annual", "quarterly"]):
         threshold = 465 if basis == "annual" else 165
         metrics = periods[basis]
         revenue = metrics["Revenue"]
@@ -120,7 +133,7 @@ def metric_coverage(facts, company):
     return coverage
 
 
-def watch(client, registry, previous):
+def watch(client, registry, previous, *, issuers=None):
     gate = registry.app_config["gate_status"]
     if not (gate["gate_1_approved"] and gate["live_ingestion_enabled"]) or registry.get_source_config(
             "filings_sec_edgar").is_blocked:
@@ -130,14 +143,14 @@ def watch(client, registry, previous):
         raise ValueError("SEC_USER_AGENT required")
     state = previous.copy()
     report = {}
-    for cik, company in SEC_ISSUERS:
+    for cik, company in (SEC_ISSUERS if issuers is None else issuers):
         try:
             state[cik], result = check(client, cik, company, previous.get(cik, {}), agent)
             facts = state[cik]["facts"]
             latest = max(k.split("|")[1] for k in facts if "|Revenue|" in k)
             age = (datetime.now(UTC).date() - date.fromisoformat(latest)).days
             # Fiscal period end plus one reporting interval and a filing grace period.
-            threshold = 465 if company == "ASML" else 165
+            threshold = 465 if annual_form(company) == "20-F" else 165
             report[company] = dict(result, count=len(facts), latest=latest, age_days=age,
                                    coverage=metric_coverage(facts, company),
                                    stale=age > threshold, stale_after_days=threshold)
@@ -153,18 +166,38 @@ def watch(client, registry, previous):
     return state, report
 
 
+def discovery(client, registry, previous, primary_report):
+    """Never mix unverified issuers with the state consumed by stage_financials."""
+    issuers = [(c.cik, name) for name, c in CANDIDATES.items()]
+    allowed = {cik for cik, _ in issuers}
+    state = {key: value for key, value in previous.items() if key in allowed}
+    report = {}
+    if not any(row.get("http") in (403, 429) for row in primary_report.values()):
+        state, report = watch(client, registry, state, issuers=issuers)
+    for name, candidate in CANDIDATES.items():
+        row = report.setdefault(name, {"status": "skipped_after_access_or_quota_response"})
+        current = state.get(candidate.cik, {}) if "error" not in row and "http" not in row and row.get("count") else {}
+        row.update(review_summary(candidate, current.get("facts", {})))
+    return state, report
+
+
 def main():
     previous = Path("previous/state.json")
+    research = previous.with_name("discovery.json")
+    registry = build_default_registry()
     with httpx.Client(timeout=90) as client:
-        state, report = watch(client, build_default_registry(),
-                              json.loads(previous.read_text()) if previous.exists() else {})
+        state, report = watch(client, registry, json.loads(previous.read_text()) if previous.exists() else {})
+        candidates, reviews = discovery(client, registry, json.loads(research.read_text()) if research.exists() else {}, report)
     out = Path("financial-watch")
     out.mkdir(exist_ok=True)
-    for name, payload in (("state", state), ("report", {"checked": datetime.now(UTC).isoformat(), "issuers": report})):
+    for name, payload in (("state", state), ("discovery", candidates),
+                          ("report", {"checked": datetime.now(UTC).isoformat(), "issuers": report, "discovery": reviews})):
         (out / f"{name}.json").write_text(json.dumps(payload, indent=2))
     for company, entry in report.items():
         print(company, entry.get("status"), entry.get("latest"), entry.get("count"),
               entry.get("error", ""), entry.get("http", ""))
+    for name, row in reviews.items():
+        print("Research only", name, row.get("error") or row.get("status"), row["filing_check"])
     return int(any("error" in row for row in report.values()))
 
 

@@ -340,3 +340,74 @@ def test_wdc_cumulative_cash_cannot_bridge_pre_and_post_separation_filings():
     payload = {"facts":{"us-gaap":{tag:{"units":{"USD":facts}}}}}
     assert monitor.parse_sec("Western Digital", payload, {}) == []
     assert monitor.parse_sec("Microsoft", payload, {})[0]["value"] == 10
+
+
+def test_research_only_issuer_watch_has_separate_state_and_form_coverage(registry):
+    from memory_intel.orchestration.context import SEC_ISSUERS
+    from memory_intel.orchestration.sec_candidates import CANDIDATES
+
+    assert len({c.cik for c in CANDIDATES.values()}) == len(CANDIDATES) == 6
+    assert not {c.cik for c in CANDIDATES.values()}.intersection(dict(SEC_ISSUERS))
+    def handler(request):
+        c = next(c for c in CANDIDATES.values() if c.cik in request.url.path)
+        assert f"/data/{int(c.cik)}/" in c.reference
+        annual = dict(start=c.start, end=c.end, accn=c.accession, form=c.form, val=345678,
+                      filed="2026-07-15", fp="FY", fy=2026)
+        data = {"cik":int(c.cik),"facts":{"us-gaap":{"Revenues":{"units":{"USD":[annual]}}}}}
+        return httpx.Response(200, json=data)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        state, report = monitor.discovery(client, registry, {"unrelated":{}}, {})
+    assert set(state) == {c.cik for c in CANDIDATES.values()}
+    for name, row in report.items():
+        assert row["publication"] == "held_for_review"
+        assert row["filing_check"] == "same_filing"
+        assert row["first_revenue_end"] == CANDIDATES[name].end
+        assert ("quarterly" in row["coverage"]) == (name not in {"Silicon Motion", "Nebius"})
+        assert row["coverage"]["annual"]["metrics"]["Revenue"]["status"] == "matched"
+    assert report["CoreWeave"]["role"] == report["Nebius"]["role"] != report["Oracle"]["role"]
+    from scripts.reconcile_financials import compare_discovery
+
+    controls = [dict(company=name, cik=c.cik, basis="annual", period=c.end, start=c.start, metric="Revenue",
+                     unit="USD", expected="345678", filing=c.accession, reference=c.reference)
+                for name, c in CANDIDATES.items()]
+    audit = dict(checked="test", discovery=report)
+    assert compare_discovery(state, audit, controls)["counts"] == {"matched":6}
+    with pytest.raises(ValueError):
+        compare_discovery(state, audit, controls[:-1])
+    controls[0]["expected"] = "345679"
+    controls[1]["filing"] = "other"
+    controls[2]["cik"] = "wrong"
+    report[controls[3]["company"]]["error"] = "request failed"
+    assert compare_discovery(state, audit, controls)["counts"] == {
+        "matched":2, "mismatch":1, "filing_mismatch":1, "identity_mismatch":1, "unchecked":1}
+    assert "345678" not in json.dumps([state])
+    assert "private-contact" not in json.dumps([state, report])
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_discovery_respects_primary_and_research_quota_stops(registry, status):
+    calls = []
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(status)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        _, skipped = monitor.discovery(client, registry, {}, {"ASML":{"http":status}})
+        assert not calls and all(r["status"].startswith("skipped") for r in skipped.values())
+        _, partial = monitor.discovery(client, registry, {}, {})
+        assert len(calls) == 1
+        assert sum(r.get("http") == status for r in partial.values()) == 1
+        assert all(r["publication"] == "held_for_review" for r in partial.values())
+
+
+def test_stale_parser_cache_requires_new_parsing_even_if_http_validator_exists(registry):
+    def handler(request):
+        assert "If-None-Match" not in request.headers
+        assert "If-Modified-Since" not in request.headers
+        return httpx.Response(200, json=filing())
+    old = {"0000937966":{"facts":monitor.snapshot("ASML", filing()),"etag":"old","modified":"before",
+                        "concept_version":4}}
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        state, report = monitor.watch(client, registry, old)
+    assert state["0000937966"]["concept_version"] == monitor.PARSER_VERSION
+    assert report["ASML"]["status"] == "unchanged"
