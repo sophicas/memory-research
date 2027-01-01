@@ -9,14 +9,13 @@ manifest, log or raw artifact.
 from __future__ import annotations
 
 import argparse
-import calendar
 import html
 import json
 import math
 import os
 import re
 import sys
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -28,56 +27,23 @@ from dotenv import load_dotenv
 import httpx
 
 from memory_intel.orchestration.disclosures import SCHEMA_VERSION, load_disclosures
+from memory_intel.orchestration.twse import (
+    INCOME_URL, TWSE_COMPANIES, amount as _num, exchange_date as _roc_date,
+    statement_period as _period, income_records,
+)
 from memory_intel.orchestration.tpex import fetch_phison, period as revenue_month
 
 TWSE_URLS = {
-    "income": "https://openapi.twse.com.tw/v1/opendata/t187ap06_L_ci",
+    "income": INCOME_URL,
     "balance": "https://openapi.twse.com.tw/v1/opendata/t187ap07_L_ci",
     "monthly": "https://openapi.twse.com.tw/v1/opendata/t187ap05_L",
 }
-TWSE_COMPANIES = {"2408": ("Nanya Technology", "TW:2408"), "2344": ("Winbond Electronics", "TW:2344"),
-                  "2337": ("Macronix", "TW:2337"), "8299": ("Phison", "TW:8299")}
 SK_URL = "https://news.skhynix.com/en/wp-json/wp/v2/posts"
 
 
 def _clean_url(url: str) -> str:
     p = urlsplit(url)
     return urlunsplit((p.scheme, p.netloc, p.path, "", ""))
-
-
-def _num(value: object) -> float | None:
-    if value is None:
-        return None
-    s = str(value).strip().replace(",", "")
-    if not s or s in {"-", "--", "N/A", "不適用"}:
-        return None
-    try:
-        amount = float(s)
-        return amount if math.isfinite(amount) else None
-    except ValueError:
-        return None
-
-
-def _roc_date(value: object) -> str | None:
-    s = re.sub(r"[^0-9]", "", str(value or ""))
-    if len(s) not in (7, 8):
-        return None
-    try:
-        year = int(s[:-4]) + (1911 if len(s) == 7 else 0)
-        return date(year, int(s[-4:-2]), int(s[-2:])).isoformat()
-    except ValueError:
-        return None
-
-
-def _period(row: dict) -> tuple[str | None, str | None]:
-    year, quarter = str(row.get("年度", "")).strip(), str(row.get("季別", "")).strip()
-    if not re.fullmatch(r"[0-9]{3,4}", year) or not re.fullmatch(r"0?[1-4]", quarter):
-        return None, None
-    y = int(year) + (1911 if len(year) == 3 else 0)
-    if y < 1912:
-        return None, None
-    month = int(quarter) * 3
-    return date(y, month, calendar.monthrange(y, month)[1]).isoformat(), "annual" if month == 12 else "ytd"
 
 
 def fetch_twse(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[list[dict], list[dict]]:
@@ -91,6 +57,9 @@ def fetch_twse(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[lis
         if response.status_code != 200:
             raise RuntimeError(f"TWSE {kind} HTTP {response.status_code}")
         (raw_dir / f"twse_{kind}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        if kind == "income":
+            rows.extend(income_records(payload, retrieved))
+            continue
         for item in payload:
             code = str(item.get("公司代號", "")).strip()
             if code not in TWSE_COMPANIES or code == "8299":
@@ -98,13 +67,7 @@ def fetch_twse(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[lis
             company, company_id = TWSE_COMPANIES[code]
             source_date = _roc_date(item.get("出表日期"))
             period, basis = _period(item)
-            if kind == "income" and period:
-                mapping = {"營業收入": "Revenue", "營業毛利（毛損）": "Gross profit", "營業利益（損失）": "Operating income", "本期淨利（淨損）": "Net income"}
-                for key, metric in mapping.items():
-                    value = _num(item.get(key))
-                    if value is not None:
-                        rows.append({"company": company, "company_id": company_id, "period": period, "basis": basis, "metric": metric, "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": "TWSE MOPS", "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date or retrieved[:10], "source_date": source_date, "filing": None, "scope": "consolidated reported accounts"})
-            elif kind == "balance" and period:
+            if kind == "balance" and period:
                 for key, metric in {"資產總計": "Total assets", "負債總計": "Total liabilities", "權益總計": "Total equity"}.items():
                     value = _num(item.get(key))
                     if value is not None:

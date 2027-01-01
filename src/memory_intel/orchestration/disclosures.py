@@ -82,3 +82,19 @@ def load_disclosures(root: Path) -> dict[str, Any]:
     except (OSError, ValueError, UnicodeDecodeError):
         return _blank(root)
     return _validate(obj, root)
+
+
+def merge_financials(context, disclosures):
+    """Retain distinct evidence and prefer the disclosure chain for identical facts."""
+    from .twse import canonical_income
+
+    merged = {}
+    for row in [*context, *disclosures]:
+        row = canonical_income(row)
+        key = tuple(row.get(field) for field in (
+            "company_id", "company", "metric", "basis", "start", "period", "source",
+            "scope", "currency", "unit", "value"))
+        prior = merged.get(key)
+        if prior is None or (row.get("source_date") or "") >= (prior.get("source_date") or ""):
+            merged[key] = row
+    return list(merged.values())

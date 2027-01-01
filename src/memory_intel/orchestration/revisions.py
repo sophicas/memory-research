@@ -17,10 +17,13 @@ def _active(root, section):
 
 
 def _financials(root):
+    from .twse import canonical_income
+
     path = _active(root, "context").with_suffix(".json")
     rows = json.loads(path.read_text(encoding="utf8"))["financials"]
     result = {}
     for row in rows:
+        row = canonical_income(row)
         key = tuple(row.get(field) for field in
                     ("source", "company", "period", "metric", "basis", "unit", "start"))
         if key in result or not all(key[:4]):

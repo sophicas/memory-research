@@ -109,7 +109,8 @@ def refresh_context(data_dir: Path, *, allow_live=False, start_year=None):
             output["unavailable"].append(["BIS", str(exc)[:80]])
 
         try:
-            r, meta = get("filings_tw_mops", "income", "https://openapi.twse.com.tw/v1/opendata/t187ap06_L_ci", {})
+            from .twse import INCOME_URL
+            r, meta = get("filings_tw_mops", "income", INCOME_URL, {})
             output["financials"].extend(parse_twse(r.json(), meta))
         except (ValueError, KeyError, httpx.HTTPError) as exc:
             output["unavailable"].append(["TWSE", str(exc)[:80]])
@@ -167,13 +168,8 @@ def parse_world_bank(payload: bytes, start_year=2017) -> dict[str, list[list[str
     return result
 
 def parse_twse(rows, meta):
-    result = []
-    for row in rows:
-        if row["公司代號"] not in {"2408", "2344", "2337"}:
-            continue
-        result.append(dict(**meta, company=row["公司名稱"], period=f"{int(row['年度'])+1911} Q{int(row['季別'])}",
-                           metric="Revenue (YTD)", value=float(row["營業收入"].replace(",", "")), unit="TWD thousands"))
-    return result
+    from .twse import income_records
+    return [dict(row, vintage=meta["vintage"]) for row in income_records(rows, meta["retrieved"])]
 
 
 LAM_PURCHASES = "Capex including intangibles"

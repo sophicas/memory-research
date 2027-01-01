@@ -394,6 +394,14 @@ The weekly comparison checks the 733,292 detail rows against 216,435 HS6
 declarations by month, reporter, partner and flow, excluding historical AN.
 CN8 from 2022 onward still needs the corresponding production archive.
 
+Taiwan income statements use the same parser in both context and disclosures.
+TWSE amounts in thousands become TWD once. Q1–Q3 remain cumulative and Q4
+is annual. The API and release comparison normalize the older 旺宏, 華邦電 and
+南亞科 revenue rows in memory. Equivalent records share one display entry.
+Different values, scopes, currencies or reporting periods remain separate.
+The exchange output date identifies a snapshot and may differ from the
+original announcement date. Phison stays on the TPEx feed.
+
 National matches require the same month, reporter, partner, flow and product.
 A new historical observation is an addition. A missing observation is a
 removal even if its earlier amount was zero. Changes in source, classification,
