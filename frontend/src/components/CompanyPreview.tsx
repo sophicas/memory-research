@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useI18n } from "../i18n";
 import { FinancialMatrix, labels, type Fact } from "./FinancialMatrix";
-import { buildSeries, periodEnd, windowEnd } from "./companySeries";
+import { buildSeries, compareFiscal, fiscalStart, periodEnd, windowEnd } from "./companySeries";
 
 const groups=[
   ["Memory","存储厂商",["Micron","SK hynix","Samsung Electronics","Sandisk","Kioxia","Nanya Technology","Winbond Electronics","Macronix"]],
@@ -75,22 +75,49 @@ export default function CompanyPreview({facts,mode}:{facts:Fact[];mode:Mode}){
       </details>
     </div>
   }
+  const signedNumber=(n:number)=>n.toLocaleString(chinese?"zh-CN":"en-US",
+    {signDisplay:"exceptZero",maximumFractionDigits:1});
+  const dates=(r:Fact)=>[fiscalStart(r),periodEnd(r)].filter(Boolean).join(" → ");
   function change(name:string,m:string){
     const now=get(name,m,end),before=get(name,m,end-(annual?1:4));
     const a=now.row,b=before.row;
-    if(!a||!b||now.value==null||before.value==null||a.source!==b.source||a.scope!==b.scope||
-      a.unit!==b.unit||a.includes_finance_leases!==b.includes_finance_leases||
-      (name==="Western Digital"&&periodEnd(b)<"2025-02-21")) return null;
-    const days=(Date.parse(periodEnd(a))-Date.parse(periodEnd(b)))/86400000;
-    if(!(days>=357&&days<=372)) return null;
-    const diff=now.value-before.value;
-    const pct=a.unit==="%",duration=a.unit==="days";
-    if(!pct&&!duration&&before.value<=0) return null;
-    const delta=pct||duration?diff:diff/before.value*100;
-    return <span className="block text-sm text-slate-700 tabular-nums">
-      {t("YoY","同比")} {delta.toLocaleString(chinese?"zh-CN":"en-US",{signDisplay:"exceptZero",maximumFractionDigits:1})}
-      {pct?t(" pp"," 个百分点"):duration?t(" days"," 天"):"%"}
-    </span>
+    if(!a) return null;
+    const sources=(records:Fact[])=>records.map((r,i)=>
+      <button key={i} type="button" onClick={()=>show(r)}
+        className="block text-left underline text-teal-800 py-1 break-words">
+        {dates(r)} · {r.source} {r.filing}
+      </button>);
+    if(now.value==null) return <div className="text-xs font-normal">{sources(now.records)}</div>;
+    const comparison=compareFiscal(now,before,annual);
+    const pp=t(" pp"," 个百分点");
+    if("reason" in comparison){
+      const reasons={
+        missing:t("No comparable prior value","缺少可比上年值"),
+        scope:t("Source or scope changed","来源或口径变化"),
+        period:t("Fiscal windows cannot be aligned","无法匹配财报区间"),
+        base:t("Prior value is zero or negative","上年值为零或负数"),
+        fx:t("Exchange rates cannot be verified","无法核实汇率")};
+      return <div className="text-xs font-normal text-slate-600 mt-1">
+        {t("YoY unavailable","暂无同比")} · {reasons[comparison.reason]}
+        {before.records.length>0&&<details><summary className="cursor-pointer">{t("Compare filings","对照申报")}</summary>
+          {sources([...now.records,...before.records])}</details>}
+      </div>;
+    }
+    const {delta,unit,local,translation}=comparison;
+    return <div className="text-sm text-slate-700 tabular-nums font-normal">
+      {t("YoY","同比")} {signedNumber(delta)}{unit==="points"?pp:unit==="days"?t(" days"," 天"):"%"}
+      {translation!=null&&local!=null&&<p className="text-xs mt-1">
+        {a.unit} {signedNumber(local)}% · {t("FX effect","汇率影响")} {signedNumber(translation)}{pp}
+      </p>}
+      <details className="text-xs mt-1">
+        <summary className="cursor-pointer text-teal-800">{t("How this changed","同比计算依据")}</summary>
+        {translation!=null&&<p className="mt-1">{t(
+          "Growth at the prior exchange rate plus the translation effect equals USD growth, before rounding. This measures conversion only.",
+          "按上年汇率计算的增长率加上汇率折算影响，等于舍入前的美元增长率。该项仅反映货币折算。")}</p>}
+        {(!a.scope||!b?.scope)&&<p>{t("Reporting scope unspecified.","披露口径未注明。")}</p>}
+        {sources([...now.records,...before.records])}
+      </details>
+    </div>
   }
   const panel="min-w-0 border border-slate-200 bg-white p-4 rounded";
   const profileMetrics=[...new Set([metric,"Revenue","Gross margin","Capex / revenue","Inventory days","FCF","Operating cash flow"])].slice(0,6);
@@ -135,7 +162,7 @@ export default function CompanyPreview({facts,mode}:{facts:Fact[];mode:Mode}){
                 <span className={"absolute h-full "+(value<0?"bg-orange-600":"bg-teal-700")}
                   style={{left:(signed?50+Math.min(0,value)/max*50:0)+"%",width:Math.abs(value)/max*(signed?50:100)+"%"}}/>
               </span>
-              <small className="break-words">{row.start||row.fx?.start} {row.start||row.fx?.start?"→":""} {periodEnd(row)} · {row.source}{checked&&t(" · DART preferred over rounded release"," · 优先采用 DART，公告值经取整")}</small>
+              <small className="break-words">{dates(row)} · {row.source}{checked&&t(" · DART preferred over rounded release"," · 优先采用 DART，公告值经取整")}</small>
             </>}
           </button>)}
       </div>
