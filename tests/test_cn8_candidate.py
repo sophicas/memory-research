@@ -46,3 +46,36 @@ def test_historical_cn8_isolated_with_annual_classification(tmp_path):
     row = pq.read_table(root / "detail_2010-01.parquet").to_pylist()[0]
     assert row["cn8"] == "85423210" and "hs6" not in row
     assert row["revision"] == "HS2007" and row["cn_year"] == 2010 and row["usd"] == 5
+
+    from scripts.compare_cn8_live import controls
+    months = [p["month"] for p in report["periods"]]
+    assert len(controls(root, months)) == 24
+    (root / "detail_2010-01.parquet").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="digest"):
+        controls(root, months)
+
+
+def test_live_comparison_checks_native_rows_and_completeness():
+    from scripts.compare_cn8_live import compare, COMEXT, VINTAGE
+
+    month = "2010-01"
+    key = month, "DE", "AN", "export"
+    expected = {key: dict(revision="HS2007", euros=0, usd=0, kg=None)}
+    row = dict(period_key=month, reporter_code_native="DE", partner_code_native="AN",
+               flow_code="export", vintage_id=VINTAGE, is_synthetic=False, source_id=COMEXT,
+               native_currency="EUR", product_code_native="854232", classification_revision="HS2007",
+               native_value=0, canonical_usd_value=0, quantity_1=None)
+    def run(rows, total=1):
+        def get(url, params):
+            assert params["counting"] == "declarations"
+            return json.dumps(dict(rows=rows, total_count=total, page=1, page_size=500,
+                                   counting="declarations", snapshot_meta=dict(snapshot_id="history:"+VINTAGE)))
+        return compare(expected, [month], get)
+    assert run([row])["matched"] == {"exact_historical": 1}
+    assert run([dict(row, native_value=None)])["differences"][month] == {"eur": 1}
+    assert run([dict(row, partner_code_native="US")])["differences"][month] == {
+        "candidate_only": 1, "live_only": 1}
+    with pytest.raises(ValueError, match="Duplicate"):
+        run([row, row], 2)
+    with pytest.raises(ValueError, match="incomplete"):
+        run([])
