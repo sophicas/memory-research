@@ -83,6 +83,8 @@ _EUROSTAT_FLOW_MAP: dict[str, tuple[str, str, str]] = {
 }
 
 # Official T010001 market spellings. Keep multi-economy regions out of country totals.
+# Enterprise Singapore StatLink glossary §8. Residual areas are not partners.
+SINGSTAT_RESIDUALS = frozenset({"OC ASIA", "OC AFRICA"})
 SINGSTAT_REGIONS = frozenset({
     "APEC", "ASEAN", "CARRIBBEAN", "CARIBBEAN", "CENTRAL ASIA", "CLMV", "EAST ASIA + TAIWAN",
     "EUROPEAN UNION", "GCC", "LATIN AMERICA", "MIDDLE EAST", "NAFTA", "SOUTH ASIA",

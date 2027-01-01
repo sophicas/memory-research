@@ -1,0 +1,62 @@
+import json
+
+import pyarrow.parquet as pq
+import pytest
+
+from scripts.sg_candidate import split, write_candidate
+
+
+def sample():
+    return [dict(currency="SGD", table_id="T010001", period_native="2008 Jan", partner_name_native=market, trade_type_native=kind, product_code_native=code,
+                 value=value) for market in ("WORLD", "MAINLAND CHINA", "ASEAN")
+            for code in ("854232", "85423200")
+            for kind, value in (("MERCHANDISE IMPORTS", 0), ("DOMESTIC EXPORTS", 2),
+                                ("RE-EXPORTS", 5), ("MERCHANDISE EXPORTS", 7))]
+
+
+def test_candidate_round_trip_and_no_activation(tmp_path):
+    root = tmp_path / "candidate"
+    report = write_candidate(root, [("2008-01", sample(), ["digest"], .75)], {"classification": "AHTN2022"})
+    assert not report["review_months"]
+    assert report["totals"] == {"panel": 2, "reexports": 1, "evidence": 24}
+    assert json.loads((root / "manifest.json").read_text())["status"] == "research_only"
+    assert not list(tmp_path.rglob("active.txt"))
+    panel = pq.read_table(root / "panel_SG_2008-01.parquet").to_pylist()
+    assert [(r["partner"], r["flow"], r["usd"], r["revision"]) for r in panel] == [
+        ("CN", "import", 0, "HS2022"), ("CN", "export", 1500, "HS2022")]
+    assert panel[1]["re_export_flag"] == "direct_only"
+    assert pq.read_table(root / "reexports_SG_2008-01.parquet")["usd"].to_pylist() == [3750]
+
+
+def test_no_guessing_legacy_codes_or_replacing_disputed_exports():
+    rows = sample()
+    rows.extend([dict(r, partner_name_native="182") for r in rows[:8]])
+    for row in rows:
+        if row["partner_name_native"] == "MAINLAND CHINA" and row["trade_type_native"] == "MERCHANDISE EXPORTS":
+            row["value"] = 8
+    groups, report = split(rows, "2008-01", .75)
+    assert set(report["review"]) == {"unassigned", "world", "components"}
+    assert report["unmatched"] == ["182"]
+    assert all(r["partner"] is None for r in groups["evidence"] if r["market"] == "182")
+    assert groups["panel"][1]["native_value"] == 2000
+    assert groups["reexports"][0]["native_value"] == 5000
+
+
+@pytest.mark.parametrize("fx", [0, float("nan"), -1])
+def test_invalid_fx_fails(fx):
+    with pytest.raises(ValueError):
+        split(sample(), "2008-01", fx)
+
+
+def test_candidate_rejects_wrong_period():
+    with pytest.raises(ValueError, match="period mismatch"):
+        split(sample(), "2008-02", .75)
+
+
+def test_continental_residuals_are_neither_countries_nor_unknown_codes():
+    rows = sample() + [dict(r, partner_name_native="OC AFRICA") for r in sample()[:8]]
+    groups, report = split(rows, "2008-01", .75)
+    assert report["residuals"] == ["OC AFRICA"] and report["unmatched"] == []
+    assert len(groups["panel"]) == 2
+    assert all(r["partner"] is None and r["role"] == "residual"
+               for r in groups["evidence"] if r["market"] == "OC AFRICA")

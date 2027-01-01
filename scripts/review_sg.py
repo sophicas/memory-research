@@ -14,7 +14,7 @@ from memory_intel.ingestion.base import check_global_gate
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.national import historical_fx, resolve_partner, singstat_rows
 from memory_intel.orchestration.singstat_audit import component_checks, metadata, needs_review
-from memory_intel.orchestration.wave1 import SINGSTAT_REGIONS, parse_singstat_period
+from memory_intel.orchestration.wave1 import SINGSTAT_REGIONS, SINGSTAT_RESIDUALS, parse_singstat_period
 
 
 class NoProductRows(ValueError):
@@ -58,6 +58,7 @@ def summarize(rows):
     kinds = Counter()
     unmatched = set()
     regions = set()
+    residuals = set()
     unique = set()
     totals = defaultdict(dict)
     for r in rows:
@@ -69,7 +70,10 @@ def summarize(rows):
             raise ValueError("Duplicate SingStat product, partner and flow")
         unique.add(key)
         geo = resolve_partner(dict(reporter="SG", partner_name=partner, partner_native=partner))
-        if partner.upper() in SINGSTAT_REGIONS:
+        if partner.upper() in SINGSTAT_RESIDUALS:
+            residuals.add(partner.upper())
+            geo = None
+        elif partner.upper() in SINGSTAT_REGIONS:
             regions.add(partner)
             geo = None
         elif (not geo or geo == "SG") and partner.upper() != "WORLD":
@@ -90,7 +94,8 @@ def summarize(rows):
             checks[flow] = "incomplete"
         else:
             checks[flow] = "within_one_percent" if abs(sum(parts.values()) - world) <= world * .01 else "review"
-    return dict(counts=dict(kinds), unmatched=sorted(unmatched), regions=sorted(regions), mapped_hs6_checks=checks)
+    return dict(counts=dict(kinds), unmatched=sorted(unmatched), regions=sorted(regions),
+                residuals=sorted(residuals), mapped_hs6_checks=checks)
 
 
 def window(start, end, product):
