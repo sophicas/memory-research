@@ -86,3 +86,23 @@ def test_japan_historical_partners(number, label, iso):
                partner_name=number+"_"+label)
     assert resolve_partner(row) == iso
     assert resolve_partner(dict(row, partner_native="50999")) is None
+
+
+def test_early_commodity_pdf_uses_values_only_and_keeps_zeros():
+    from scripts.japan_commodity import pdf_cells, PDF, CSV
+    assert len(set(PDF.values())) == 48 and len(set(CSV.values())) == 16
+    row = " 8542.32-100 NO 17 0 200 99"
+    assert pdf_cells(row) == {"854232100": (0, 99000)}
+    for bad in (row+"\n"+row, row.replace("NO", "KG"), "8542.32-100 NO 4 - 44 6", ""):
+        with pytest.raises(ValueError):
+            pdf_cells(bad)
+
+
+def test_early_world_includes_groups_and_never_imputes_absent_cells():
+    from scripts.japan_commodity import compare
+    r = dict(month="2007-02", flow="export", native_code="854232100", currency="JPY",
+             source_id="trade_jp_estat", partner="US", amount=5000)
+    world = {("2007-02","export","854232"): 7000, ("2007-02","import","854232"): 0}
+    assert compare([r, dict(r, partner=None, amount=2000)], world) == {
+        "2007-02-export":"exact", "2007-02-import":"missing"}
+    assert compare([r],world)["2007-02-export"] == "different"
