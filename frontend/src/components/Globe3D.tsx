@@ -16,6 +16,7 @@ export interface GlobeCountryValue {
   import_usd: number;
   total_usd: number;
   obs_count: number;
+  flow_coverage?: Partial<Record<"export"|"import", {first:string; last:string; count:number}>>;
 }
 
 export interface GlobeFlowArc {

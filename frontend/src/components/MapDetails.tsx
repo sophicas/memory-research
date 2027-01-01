@@ -1,3 +1,4 @@
+import type { GlobeCountryValue } from "./Globe3D";
 import { Link } from "react-router-dom";
 import { corridorPath } from "../lib/corridor";
 import { CorridorHistory } from "./CorridorHistory";
@@ -89,13 +90,18 @@ export function directionMark(
   ctx.restore();
 }
 
+// Older cached payloads cannot distinguish an empty direction from reported zero.
+export function hasDeclaration(row: GlobeCountryValue, flow: "export"|"import") {
+  return row.flow_coverage ? Boolean(row.flow_coverage[flow]) : row[`${flow}_usd`] !== 0;
+}
+
 export type MapDetail = {
   name: string;
   code?: string;
   right: boolean;
   partnerOnly?: boolean;
   selected?: boolean;
-  amount?: { total_usd: number; export_usd: number; import_usd: number };
+  amount?: GlobeCountryValue;
   routeValue?: number;
   route?: LeadingRoute;
   reverse?: LeadingRoute;
@@ -164,22 +170,25 @@ export function MapDetails({
       {detail.clickCountry && <p className="text-teal-200 mt-1.5">{tr("Click to select", "点击选择")} · {detail.clickCountry}</p>}
       {amount && (
         <div className="border-t border-white/15 pt-1">
-          <div className="flex justify-between">
-            <span>
-              {partner || partnerOnly
-                ? tr("Exports to", "出口至")
-                : tr("Exports", "出口")}
-            </span>
-            <span>{fmtUsd(amount.export_usd)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>
-              {partner || partnerOnly
-                ? tr("Imports from", "进口自")
-                : tr("Imports", "进口")}
-            </span>
-            <span>{fmtUsd(amount.import_usd)}</span>
-          </div>
+          {(["export","import"] as const).map(flow => {
+            const observed = amount.flow_coverage?.[flow];
+            const label = flow === "export"
+              ? partner || partnerOnly ? tr("Exports to","出口至") : tr("Exports","出口")
+              : partner || partnerOnly ? tr("Imports from","进口自") : tr("Imports","进口");
+            return <div key={flow} className="my-1">
+              <div className="flex justify-between">
+                <span>{label}</span>
+                <span>{hasDeclaration(amount,flow) ? fmtUsd(amount[`${flow}_usd`]) : "—"}</span>
+              </div>
+              {onClose && observed && <div className="text-[10px] text-[#9fb3c8]">
+                {observed.first}{observed.last !== observed.first && " – "+observed.last}
+                {" · "}{tr(`${observed.count} reported month${observed.count===1?"":"s"}`,`已申报 ${observed.count} 个月`)}
+              </div>}
+            </div>;
+          })}
+          {onClose && <p className="text-[10px] text-[#9fb3c8]">{amount.flow_coverage
+            ? tr("Months with any declaration in scope. — means no report.","按所选范围内有申报的月份计。— 表示未申报。")
+            : tr("Monthly coverage unavailable. — means zero or unreported.","暂无月度覆盖信息。— 表示零值或未申报。")}</p>}
         </div>
       )}
       {partnerOnly && (

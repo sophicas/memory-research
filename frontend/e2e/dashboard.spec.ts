@@ -552,6 +552,8 @@ for (const zh of [false, true]) {
     await page.route("**/api/overview/history**", async route => {
       const response = await route.fetch();
       const json = await response.json();
+      json.country_map_values = [{adm0_a3:"MYT",name:"Mayotte",entity_id:"MYT",total_usd:0,
+        obs_count:2,export_usd:0,import_usd:0,flow_coverage:{export:{first:"2025-01",last:"2025-03",count:2}}}];
       json.leading_routes = [];
       json.partner_routes = Object.values(cases).map(code =>
         ['DEU',code,10,1,'2026-01','2026-01',10,0,1,1]);
@@ -566,6 +568,10 @@ for (const zh of [false, true]) {
       await expect(card.locator('span[aria-live=polite]')).toContainText(/^1 /);
       if (query === "MYT") {
         const panel = card.locator("aside[role=region]");
+        await expect(panel).toContainText(zh?"已申报 2 个月":"2 reported months");
+        await expect(panel).toContainText("2025-01 – 2025-03");
+        await expect(panel).toContainText(zh?"出口$0":"Exports$0");
+        await expect(panel).toContainText(zh?"进口—":"Imports—");
         await expect(panel).toContainText("HHI 10000");
         await expect(panel.getByRole("link",{name:/DEU/})).toHaveAttribute("href",/corridor\/MYT-DEU/);
       }

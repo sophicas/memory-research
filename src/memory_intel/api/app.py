@@ -242,6 +242,16 @@ def _load_geojson_iso2_to_adm0(geojson_path: Path) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _finish_map_coverage(*maps: dict[str, dict[str, Any]]) -> None:
+    """Count distinct observed periods after geographical aliases have merged."""
+    for countries in maps:
+        for entry in countries.values():
+            entry["flow_coverage"] = {
+                flow: {"first": min(months), "last": max(months), "count": len(months)}
+                for flow, months in entry.pop("_periods", {}).items() if months
+            }
+
+
 def _numeric_usd(row: dict[str, Any]) -> float | None:
     status = str(row.get("quality_status") or "")
     if status not in {"observed_positive", "observed_true_zero"}:
@@ -918,6 +928,8 @@ def create_app(
                                     "obs_count": 0,
                                 },
                             )
+                            if period and is_direct:
+                                p_entry.setdefault("_periods", {}).setdefault(flow, set()).add(period)
                             p_entry["total_usd"] += val
                             if flow == "export":
                                 p_entry["export_usd"] += val
@@ -943,6 +955,8 @@ def create_app(
                                 "obs_count": 0,
                             },
                         )
+                        if period and is_direct:
+                            entry.setdefault("_periods", {}).setdefault(flow, set()).add(period)
                         entry["total_usd"] += val
                         if flow == "export":
                             entry["export_usd"] += val
@@ -997,6 +1011,7 @@ def create_app(
                     }
                 )
 
+        _finish_map_coverage(country_map, partner_map)
         top_reporters = [
             {"name": k, "value_usd": round(v, 2)}
             for k, v in sorted(reporters_val.items(), key=lambda item: item[1], reverse=True)[:10]
@@ -1690,7 +1705,8 @@ def create_app(
 
             rep_rows = con.execute(
                 """
-                SELECT reporter, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt
+                SELECT reporter, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt,
+                       LIST(DISTINCT month) FILTER (WHERE usd IS NOT NULL)
                 FROM filtered_panel
                 GROUP BY reporter, flow
                 """
@@ -1698,7 +1714,8 @@ def create_app(
 
             part_rows = con.execute(
                 """
-                SELECT partner, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt
+                SELECT partner, flow, SUM(usd) AS total_usd, COUNT(*) AS cnt,
+                       LIST(DISTINCT month) FILTER (WHERE usd IS NOT NULL)
                 FROM filtered_panel
                 GROUP BY partner, flow
                 """
@@ -1770,7 +1787,7 @@ def create_app(
         country_map: dict[str, dict[str, Any]] = {}
         exp_by_rep: dict[str, float] = defaultdict(float)
         rep_totals: dict[str, float] = defaultdict(float)
-        for rep, flow, val, cnt in rep_rows:
+        for rep, flow, val, cnt, months in rep_rows:
             eid, adm0, name, mappable = _resolve_iso2(rep)
             v = float(val or 0.0)
             rep_totals[name] += v
@@ -1784,11 +1801,12 @@ def create_app(
                     cm["import_usd"] += v
                 cm["total_usd"] += v
                 cm["obs_count"] += int(cnt or 0)
+                cm.setdefault("_periods", {}).setdefault(flow, set()).update(months or [])
 
         partner_map: dict[str, dict[str, Any]] = {}
         part_totals: dict[str, float] = defaultdict(float)
         non_mappable_rail: list[dict[str, Any]] = []
-        for part, flow, val, cnt in part_rows:
+        for part, flow, val, cnt, months in part_rows:
             eid, adm0, name, mappable = _resolve_iso2(part)
             v = float(val or 0.0)
             part_totals[name] += v
@@ -1800,6 +1818,7 @@ def create_app(
                     pm["import_usd"] += v
                 pm["total_usd"] += v
                 pm["obs_count"] += int(cnt or 0)
+                pm.setdefault("_periods", {}).setdefault(flow, set()).update(months or [])
             elif len(non_mappable_rail) < 25 and v > 0:
                 non_mappable_rail.append({
                     "reporter": "EU-27",
@@ -1811,6 +1830,7 @@ def create_app(
                 })
 
         corridors: list[dict[str, Any]] = []
+        _finish_map_coverage(country_map, partner_map)
         for rep, part, flow, val, cnt, coverage in corr_rows:
             r_eid, _, _, r_ok = _resolve_iso2(rep)
             p_eid, _, _, p_ok = _resolve_iso2(part)

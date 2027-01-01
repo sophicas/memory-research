@@ -470,6 +470,15 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path,
     assert all(r["pair_months"] <= r["reporter_months"] for r in detail["coverage"])
     assert api_client.get(path+"&hs6=848690").json()["coverage"] == []
     assert february["previous"] is None  # reverse direction and storage missing
+    scope = api_client.get("/api/overview/history?compact=true&date_from=2026-02&hs6=854232").json()
+    german = next(x for x in scope["country_map_values"] if x["adm0_a3"] == "DEU")
+    assert german["export_usd"] == 0
+    assert german["flow_coverage"] == {
+        "export": {"first": "2026-02", "last": "2026-02", "count": 1}
+    }
+    french = next(x for x in scope["partner_map_values"] if x["adm0_a3"] == "FRA")
+    assert french["flow_coverage"] == german["flow_coverage"]
+
 
     for mode, amount, count in [("routes", 215, 5), ("declarations", 375, 7), ("routes", 215, 5)]:
         args = dict(counting=mode)

@@ -9,17 +9,8 @@ import type { LeadingRoute, PartnerRoute } from "../types";
 import { Maximize2, Minimize2, RotateCcw, Table2, Globe2, GitBranch, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtUsd } from "../lib/format";
-import { Globe3D, type GlobeFlowArc } from "./Globe3D";
-
-interface CountryMapValue {
-  adm0_a3: string;
-  name: string;
-  entity_id: string;
-  export_usd: number;
-  import_usd: number;
-  total_usd: number;
-  obs_count: number;
-}
+import { hasDeclaration } from "./MapDetails";
+import { Globe3D, type GlobeFlowArc, type GlobeCountryValue as CountryMapValue } from "./Globe3D";
 
 interface NonMappableEntry {
   entity_name: string;
@@ -663,8 +654,8 @@ export function WorldMap({
                 <tr>
                   <th className="text-left px-4 py-2 font-semibold text-[#334e68]">{tr("Economy", "经济体")}</th>
                   <th className="text-left px-4 py-2 font-semibold text-[#334e68]">ADM0_A3</th>
-                  <th className="text-right px-4 py-2 font-semibold text-[#334e68]">{tr("Exports (USD)", "出口（美元）")}</th>
-                  <th className="text-right px-4 py-2 font-semibold text-[#334e68]">{tr("Imports (USD)", "进口（美元）")}</th>
+                  <th className="text-right px-4 py-2 font-semibold text-[#334e68]">{perspective==="partner" ? tr("Exports to (USD)","出口至（美元）") : tr("Exports (USD)", "出口（美元）")}</th>
+                  <th className="text-right px-4 py-2 font-semibold text-[#334e68]">{perspective==="partner" ? tr("Imports from (USD)","进口自（美元）") : tr("Imports (USD)", "进口（美元）")}</th>
                   <th className="text-right px-4 py-2 font-semibold text-[#334e68]">{tr("Total (USD)", "合计（美元）")}</th>
                   <th className="text-right px-4 py-2 font-semibold text-[#334e68]">{tr("Rows", "条数")}</th>
                 </tr>
@@ -681,20 +672,23 @@ export function WorldMap({
                     <tr
                       key={row.adm0_a3}
                       onClick={() => {
-                        setSelectedCode(row.adm0_a3.toUpperCase());
+                        const code = row.adm0_a3.toUpperCase();
+                        setSelected(old => [...old.filter(c=>c!==code),code]);
                         setViewMode("globe");
                       }}
                       className={`cursor-pointer hover:bg-[#eef2f6] ${
                         selected.includes(row.adm0_a3.toUpperCase()) ? "bg-[#dbeafe]/50" : ""
                       }`}
                     >
-                      <td className="px-4 py-2 font-medium text-[#051c2c]">{economyName(row.adm0_a3,row.name,chinese)}</td>
+                      <td className="px-4 py-2 font-medium text-[#051c2c]">
+                        <button type="button" className="text-left underline min-h-9">{economyName(row.adm0_a3,row.name,chinese)}</button>
+                      </td>
                       <td className="px-4 py-2 code-mono text-[#64748b]">{row.adm0_a3}</td>
                       <td className="px-4 py-2 text-right tabular-nums text-[#0f766e]">
-                        {fmtUsd(row.export_usd)}
+                        {hasDeclaration(row,"export") ? fmtUsd(row.export_usd) : "—"}
                       </td>
                       <td className="px-4 py-2 text-right tabular-nums text-[#2251ff]">
-                        {fmtUsd(row.import_usd)}
+                        {hasDeclaration(row,"import") ? fmtUsd(row.import_usd) : "—"}
                       </td>
                       <td className="px-4 py-2 text-right tabular-nums font-semibold text-[#051c2c]">
                         {fmtUsd(row.total_usd)}
