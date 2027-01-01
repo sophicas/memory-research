@@ -920,6 +920,10 @@ for(const zh of [false,true]){
       {...base,metric:"Capex",value:0},{...base,metric:"Capex",value:5,filing:"other"},
       {...base,period:"2024-06-30",start:"2023-07-01",metric:"Inventory",value:12},
       {...base,basis:"ytd",value:99},{...base,basis:"quarterly",value:15},
+      {...base,basis:"quarterly",start:"2025-04-01",metric:"Capex",value:12,calculated:true,
+        filing:"q2",cumulative_inputs:[
+          {start:"2025-01-01",period:"2025-06-30",form:"10-Q",filing:"q2",source_date:"2025-08-08",value:30},
+          {start:"2025-01-01",period:"2025-03-31",form:"10-Q",filing:"q1",source_date:"2025-05-05",value:18}]},
       {...base,basis:"instant",metric:"Total equity",value:81}];
     await page.route("**/api/context",r=>r.fulfill({json:{financials}}));
     await page.route("**/api/industry/mix",r=>r.fulfill({json:{rows:[]}}));
@@ -946,6 +950,11 @@ for(const zh of [false,true]){
     await expect(table).not.toContainText("15 USD");
     await basis.selectOption("quarter");
     await expect(table).toContainText("15 USD");
+    await expect(table.getByText(zh?"计算值":"Calculated",{exact:true})).toBeVisible();
+    await table.getByRole("button",{name:/Issuer A/}).click();
+    await table.getByText(zh?"单季计算":"Quarter calculation",{exact:true}).click();
+    await expect(table.getByText(/30 USD.*2025-06-30/)).toBeVisible();
+    await expect(table.getByText(/− 18 USD.*2025-03-31/)).toBeVisible();
     await basis.selectOption("instant");
     await expect(table).toContainText("81 USD");
   });

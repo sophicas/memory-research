@@ -6,6 +6,8 @@ export type Fact = {
   company:string; metric:string; value:number|null; unit:string; source:string;
   period:string; basis:string; start?:string; filing?:string; scope?:string;
   form?:string; concept?:string; calculated?:boolean;
+  cumulative_inputs?:{start:string;period:string;filing:string;source_date:string;form:string;value:number}[];
+  input_filings?:string[];
   prior_filings?:{filing:string; form:string; source_date?:string; concept:string; value:number}[];
   source_date?:string; url?:string; derived?:boolean; opening?:Fact;
 };
@@ -128,7 +130,8 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
               const items=rows.filter(r=>r.metric===k);
               return <td key={k} className="p-2">{distinct(items)
                 ? <span className="text-amber-900">{t("Review","待核查")}</span>
-                : items.length ? format(items[0]) : "—"}</td>;
+                : items.length ? <>{format(items[0])}{(items[0].cumulative_inputs || items[0].input_filings) &&
+                    <span className="block text-xs text-slate-600">{t("Calculated","计算值")}</span>}</> : "—"}</td>;
             })}
           </tr>
           {expanded===id && <tr><td colSpan={columns.length+1} className="bg-slate-50 p-3 text-left">
@@ -141,6 +144,15 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
                 <td>{format(r,true)}</td><td>{r.start && r.start+" – "}{r.period}</td>
                 <td>{r.form} {r.filing||"—"}
                   {!r.derived && r.concept && <div className="text-slate-500">{r.concept}</div>}
+                  {!r.derived && r.cumulative_inputs?.length===2 && <details className="mt-1">
+                    <summary className="cursor-pointer text-teal-900">{t("Quarter calculation","单季计算")}</summary>
+                    <p>{t("Cumulative amount less prior cumulative amount","本期累计值减去上期累计值")}</p>
+                    {r.cumulative_inputs.map((v,j)=><div className="border-t py-1" key={v.filing}>
+                      {j===1?"− ":""}{format({...r,value:v.value},true)} · {v.start} – {v.period}<br/>
+                      {v.form} · {v.filing} · {v.source_date}
+                    </div>)}
+                  </details>}
+                  {!r.derived && r.input_filings && <div>{t("Input filings","计算所用申报")} · {r.input_filings.join(" / ")}</div>}
                   {!r.derived && !!r.prior_filings?.length && <details className="mt-1">
                     <summary className="cursor-pointer text-teal-900">{t("Earlier filings","早期申报")} ({r.prior_filings.length})</summary>
                     <p className="max-w-sm whitespace-normal">{t(

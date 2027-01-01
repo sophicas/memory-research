@@ -21,7 +21,7 @@ def snapshot(company, payload):
         key = "|".join(row[k] or "" for k in ("basis", "period", "start", "metric", "unit"))
         if key in facts or not math.isfinite(row["value"]) or not row["filing"]:
             raise ValueError("Invalid SEC observation")
-        evidence = [row.get(k) for k in ("source_date", "concept", "form", "prior_filings")]
+        evidence = [row.get(k) for k in ("source_date", "concept", "form", "prior_filings", "cumulative_inputs", "input_filings")]
         digest = hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
         facts[key] = [hashlib.sha256(str(row["value"]).encode()).hexdigest(), row["filing"], digest]
     if not facts or not any("|Revenue|" in k for k in facts):
@@ -38,7 +38,7 @@ def outside_window(key, facts):
 
 def check(client, cik, company, old, agent):
     headers = {"User-Agent": agent}
-    if old.get("facts") and old.get("full_history"):
+    if old.get("facts") and old.get("cash_quarters"):
         for name, header in (("etag", "If-None-Match"), ("modified", "If-Modified-Since")):
             if old.get(name):
                 headers[header] = old[name]
@@ -72,7 +72,7 @@ def check(client, cik, company, old, agent):
         if prior and not prior.keys() & facts.keys():
             raise ValueError("No comparable facts")
         status = "baseline" if not prior else "changed" if any(changes.values()) else "unchanged"
-        return {"facts": facts, "full_history": True, "etag": response.headers.get("etag"),
+        return {"facts": facts, "full_history": True, "cash_quarters": True, "etag": response.headers.get("etag"),
                 "modified": response.headers.get("last-modified")}, dict(status=status, **changes)
     raise RuntimeError("SEC unavailable")
 

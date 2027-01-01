@@ -4,7 +4,7 @@ import io
 import json
 import math
 import os
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -176,6 +176,63 @@ def parse_twse(rows, meta):
     return result
 
 
+def _cash_quarters(entries, reported, label):
+    """Yield standalone cash flows only from unambiguous consecutive YTD periods."""
+    spans = {"Q1": (84, 98), "Q2": (175, 189), "Q3": (266, 280), "FY": (364, 371)}
+    previous = {"Q2": "Q1", "Q3": "Q2", "FY": "Q3"}
+    buckets = {}
+    for row in entries:
+        fp = row.get("fp")
+        form = "10-K" if fp == "FY" else "10-Q"
+        if fp not in spans or row.get("form") not in {form, form + "/A"}:
+            continue
+        if not row.get("start") or not row.get("end"):
+            continue
+        end = date.fromisoformat(row["end"])
+        days = (end - date.fromisoformat(row["start"])).days + 1
+        low, high = spans[fp]
+        if low <= days <= high:
+            buckets.setdefault((row["start"], fp), []).append(row)
+
+    def stable(rows):
+        # Comparative figures can appear in later filings. A changed cumulative
+        # amount makes cross-filing subtraction unsafe without a bridge.
+        if not rows or len({(r["end"], r["val"]) for r in rows}) != 1:
+            return None
+        if any(not r.get("accn") or not r.get("filed") or not r.get("fy") or
+               r["filed"] < r["end"] or not math.isfinite(r["val"]) for r in rows):
+            return None
+        return rows[0]  # entries are sorted by filing date and accession
+
+    candidates = {}
+    for (start, fp), rows in buckets.items():
+        if fp not in previous:
+            continue
+        current = stable(rows)
+        prior = stable(buckets.get((start, previous[fp])))
+        if not current or not prior or current["end"] in reported:
+            continue
+        if current["fy"] != prior["fy"] or current["filed"] <= prior["filed"]:
+            continue
+        if current["accn"] == prior["accn"]:
+            continue
+        first = date.fromisoformat(prior["end"]) + timedelta(days=1)
+        if not 84 <= (date.fromisoformat(current["end"]) - first).days + 1 <= 98:
+            continue
+        value = current["val"] - prior["val"]
+        if label == "Capex" and min(value, prior["val"]) < 0:
+            continue
+        inputs = [dict(start=start, period=r["end"], filing=r["accn"], form=r["form"],
+                       source_date=r["filed"], value=r["val"]) for r in (current, prior)]
+        candidates.setdefault(current["end"], []).append(dict(
+            start=first.isoformat(), period=current["end"], filing=current["accn"],
+            form=current["form"], source_date=current["filed"], concept=current["concept"],
+            value=value, calculated=True, cumulative_inputs=inputs))
+    for options in candidates.values():
+        if len(options) == 1:
+            yield options[0]
+
+
 def parse_sec(company, payload, meta):
     result = []
     facts = payload["facts"].get("us-gaap", {})
@@ -200,11 +257,16 @@ def parse_sec(company, payload, meta):
         entries = [dict(row, concept=tag) for tag in tags
                    for row in facts.get(tag, {}).get("units", {}).get(currency, [])]
         entries.sort(key=lambda r: (r.get("filed") or "", r.get("accn") or ""))
+        cash = label in {"Operating cash flow", "Capex"} and annual_form == "10-K"
+        annual_ends = set()
         for form, basis, low, high in [(annual_form, "annual", 350, 380),
                                        ("10-Q", "quarterly", 80, 100)]:
             intervals = {}
             for row in entries:
-                if row.get("form") not in (form, form + "/A"):
+                # Accept an explicit fourth-quarter flow in an annual filing.
+                q4 = (cash and basis == "quarterly" and row.get("form") in {"10-K", "10-K/A"}
+                      and row.get("end") in annual_ends)
+                if not q4 and row.get("form") not in (form, form + "/A"):
                     continue
                 end = row["end"]
                 start = row.get("start")
@@ -219,6 +281,8 @@ def parse_sec(company, payload, meta):
                     raise ValueError("Conflicting values for one SEC filing and fiscal interval")
                 filings[row["accn"]] = row
             for start, end in sorted(intervals, key=lambda k: k[1], reverse=True):
+                if basis == "annual":
+                    annual_ends.add(end)
                 versions = [dict(filing=r["accn"], source_date=r.get("filed"), form=r["form"],
                                  concept=r["concept"], value=r["val"])
                             for r in intervals[start, end].values()]
@@ -226,7 +290,12 @@ def parse_sec(company, payload, meta):
                 result.append({**meta, **versions[-1], "company": company, "period": end,
                                "start": start, "metric": label, "unit": currency, "basis": basis,
                                "scope": "consolidated issuer results", "prior_filings": versions[:-1]})
-    # Derive ratios only from the same filing and fiscal interval, never from YTD cash flows.
+        if cash:
+            reported = {r["period"] for r in result if r["metric"] == label and r["basis"] == "quarterly"}
+            for quarter in _cash_quarters(entries, reported, label):
+                result.append(dict(meta, **quarter, company=company, metric=label, unit=currency,
+                                   basis="quarterly", scope="consolidated issuer results"))
+    # Both legs must have the same interval and filing chain.
     periods = {}
     for row in result:
         periods.setdefault((row["basis"], row["start"], row["period"], row["filing"]), {})[row["metric"]] = row
@@ -235,10 +304,16 @@ def parse_sec(company, payload, meta):
                                    ("Operating cash flow", "Capex", "FCF")]:
             if left not in metrics or right not in metrics:
                 continue
+            def chain(metric):
+                return [(r["filing"], r["start"], r["period"]) for r in metrics[metric].get("cumulative_inputs", [])]
+            if chain(left) != chain(right):
+                continue
             a, b = metrics[left]["value"], metrics[right]["value"]
             if label == "Gross margin" and b <= 0:
                 continue
-            evidence = {k: v for k, v in metrics[left].items() if k not in {"prior_filings", "concept"}}
+            evidence = {k: v for k, v in metrics[left].items() if k not in {"prior_filings", "concept", "cumulative_inputs"}}
+            if chain(left):
+                evidence["input_filings"] = [item[0] for item in chain(left)]
             result.append(dict(evidence, metric=label, calculated=True,
                                value=100*a/b if label == "Gross margin" else a-b,
                                unit="%" if label == "Gross margin" else currency))

@@ -58,7 +58,7 @@ def merge(base, rows, vintage):
             changes["revised"] += 1
         elif new["filing"] != row["filing"]:
             changes["refiled"] += 1
-        elif any(row.get(k) != new.get(k) for k in ("source_date", "concept", "form", "prior_filings")):
+        elif any(row.get(k) != new.get(k) for k in ("source_date", "concept", "form", "prior_filings", "cumulative_inputs", "input_filings")):
             changes["evidence_changed"] = changes.get("evidence_changed", 0) + 1
         output.append(new)
     changes["added"] = len(incoming)

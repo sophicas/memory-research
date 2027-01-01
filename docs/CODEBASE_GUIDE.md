@@ -473,6 +473,16 @@ are unchanged. A changed comparative figure alone cannot establish a formal
 restatement. Check amendments and financial statement notes before drawing
 that conclusion.
 
+For SEC operating cash flow and capital expenditure, a reported standalone
+quarter takes precedence. With no such figure, subtract adjacent cumulative
+Q1, Q2, Q3 or full-year values with the same fiscal year and start, unit,
+issuer and concept. Both filings must have dated, stable amounts. A changed
+comparative, ambiguous interval, negative implied CapEx or unmatched
+quarter leaves a gap. Standalone intervals span 84–98 days. Calculated
+quarters expose both inputs in Industry. Quarterly FCF requires matching
+filing chains for cash flow and CapEx. A new watch is required before
+staging because older snapshots lack the input digests.
+
 Missing observations fail the watch. Staging also rejects lost accessions
 from previously tracked filing histories. Legacy snapshots without filing
 history retain the old out-of-window preservation rule. Review stale revenue
