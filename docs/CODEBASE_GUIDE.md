@@ -648,6 +648,14 @@ Each completed business year adds four requests per issuer. An authorization
 or quota stop leaves the remaining DART jobs unrequested. Check the
 unavailable list for those stops and report-specific gaps such as status 013.
 
+Use the consolidated income statement or comprehensive income statement
+concept `ifrs-full_ProfitLoss` for group net income. Keep profit attributable
+to owners or minority interests separate. The Q4 calculation covers revenue,
+gross profit, operating income and net income when the annual statement and
+the nine-month cumulative field agree on the identifiers below. A negative
+difference is a loss or decline in the cumulative amount and may include
+year-end adjustments. The calculation does not establish a reported Q4 value.
+
 For Q2 and Q3, the income statement's current amount is the three-month
 figure. Store the explicit cumulative field separately under year to date.
 For interim cash flows after Q1, require an explicit cumulative amount.

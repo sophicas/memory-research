@@ -15,6 +15,8 @@ DART_STATEMENT_LABELS = {
     ("BS", "ifrs-full_LongtermBorrowings"): "Noncurrent long-term debt",
     ("IS", "ifrs-full_GrossProfit"): "Gross profit",
     ("CIS", "ifrs-full_GrossProfit"): "Gross profit",
+    ("IS", "ifrs-full_ProfitLoss"): "Net income",
+    ("CIS", "ifrs-full_ProfitLoss"): "Net income",
     ("IS", "ifrs-full_Revenue"): "Revenue",
     ("CIS", "ifrs-full_Revenue"): "Revenue",
     ("IS", "dart_OperatingIncomeLoss"): "Operating income",
@@ -120,12 +122,14 @@ def parse_dart(payload, year, company, quarter=None, *, include_ytd=False):
     for row in result:
         groups.setdefault((row["basis"], row["unit"], row["filing"]), {})[row["metric"]] = row
     for metrics in groups.values():
-        for a, b, label in [("Gross profit", "Revenue", "Gross margin"), ("Operating cash flow", "Capex", "FCF")]:
+        for a, b, label in [("Gross profit", "Revenue", "Gross margin"),
+                            ("Operating income", "Revenue", "Operating margin"),
+                            ("Operating cash flow", "Capex", "FCF")]:
             if a not in metrics or b not in metrics:
                 continue
             x, y = metrics[a], metrics[b]
             base = {k:v for k,v in x.items() if k not in ("concept", "amount_field")}
-            if label == "Gross margin" and y["value"] > 0:
+            if label in {"Gross margin", "Operating margin"} and y["value"] > 0:
                 result.append(dict(base, metric=label, calculated=True, unit="%", value=100*x["value"]/y["value"]))
             elif label == "FCF":
                 result.append(dict(base, metric=label, calculated=True, value=x["value"]-abs(y["value"])))
@@ -309,14 +313,19 @@ def _dart_report(payload, params, company):
     return rows
 
 
-def _dart_cash_quarters(reports):
+def _dart_flow_quarters(reports):
     """One issuer and business year. Only explicitly cumulative interim flows qualify."""
     result = []
     for q in (2, 3, 4):
         current = reports.get(q, [])
         prior = reports.get(q - 1, [])
         derived = {}
-        for metric in ("Capex", "Operating cash flow"):
+        metrics = ["Capex", "Operating cash flow"]
+        if q == 4:
+            metrics.extend(["Revenue", "Gross profit", "Operating income", "Net income"])
+        for metric in metrics:
+            if any(r["metric"] == metric and r["basis"] == "quarterly" for r in current):
+                continue
             def select(rows, basis):
                 matches = [r for r in rows if r["metric"] == metric and r["basis"] == basis]
                 return matches[0] if len(matches) == 1 else None
@@ -325,6 +334,8 @@ def _dart_cash_quarters(reports):
             if not a or not b or a["filing"] == b["filing"]:
                 continue
             if any(a[k] != b[k] for k in ("company", "scope", "unit", "concept", "source", "vintage")):
+                continue
+            if q == 4 and (a["amount_field"] != "thstrm_amount" or b["amount_field"] != "thstrm_add_amount"):
                 continue
             year = a["period"][:4]
             if b["period"] != f"{year} Q{q-1}" or a["period"] != (year if q == 4 else f"{year} Q{q}"):
@@ -338,6 +349,17 @@ def _dart_cash_quarters(reports):
                        cumulative_inputs=inputs, calculated=True)
             derived[metric] = row
             result.append(row)
+        revenue = derived.get("Revenue")
+        if revenue and revenue["value"] > 0:
+            chain = [r["filing"] for r in revenue["cumulative_inputs"]]
+            for numerator, label in [("Gross profit", "Gross margin"), ("Operating income", "Operating margin")]:
+                profit = derived.get(numerator)
+                if (profit and profit["unit"] == revenue["unit"]
+                        and [r["filing"] for r in profit["cumulative_inputs"]] == chain):
+                    base = {k: v for k, v in profit.items()
+                            if k not in ("concept", "cumulative_inputs", "amount_field")}
+                    result.append(dict(base, metric=label, input_filings=chain, unit="%",
+                                       value=100 * profit["value"] / revenue["value"]))
         cash = derived.get("Operating cash flow")
         capex = derived.get("Capex")
         if cash and capex and cash["unit"] == capex["unit"]:
@@ -463,7 +485,7 @@ def keyed_filings(client, writer, output, *, start_year=2015):
         except (ValueError, KeyError, BadZipFile, httpx.HTTPError) as exc:
             output["unavailable"].append([company, f"{key} {type(exc).__name__}"])
     for series in reports.values():
-        output["financials"].extend(_dart_cash_quarters(series))
+        output["financials"].extend(_dart_flow_quarters(series))
 
     try:
         history = list(_edinet_history(edinet_rows))

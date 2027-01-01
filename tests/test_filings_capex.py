@@ -60,7 +60,8 @@ def test_parse_dart_extracts_is_cis_and_cf_metrics():
     rows = parse_dart(payload, "2025", "Samsung Electronics")
     by_metric = {r["metric"]: r for r in rows}
 
-    assert set(by_metric) == {"Revenue", "Operating income", "Capex", "Operating cash flow", "FCF"}
+    assert set(by_metric) == {"Revenue", "Operating income", "Operating margin", "Capex", "Operating cash flow", "FCF"}
+    assert by_metric["Operating margin"]["value"] == pytest.approx(100 * 43601051 / 333605938)
     assert by_metric["FCF"]["value"] == 37_792_969_000_000
     assert by_metric["FCF"]["calculated"] is True
     assert by_metric["Revenue"]["value"] == 333_605_938_000_000
