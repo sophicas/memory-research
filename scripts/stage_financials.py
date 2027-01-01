@@ -42,17 +42,24 @@ def merge(base, rows, vintage):
         seen.add(key)
         new = incoming.pop(key, None)
         if new is None:
-            if not outside_window("|".join((*key[1:], row["unit"])), current.get(key[0], [])):
+            if "prior_filings" in row or row.get("form") or not outside_window("|".join((*key[1:], row["unit"])), current.get(key[0], [])):
                 raise ValueError(f"Unexplained loss for {key[0]} {key[4]} {key[2]}")
             changes["historical"] += 1
             output.append(row)
             continue
+        if "prior_filings" in row:
+            old_ids = {v["filing"] for v in row["prior_filings"]} | {row["filing"]}
+            new_ids = {v["filing"] for v in new.get("prior_filings", [])} | {new["filing"]}
+            if old_ids - new_ids:
+                raise ValueError("SEC filing history loss")
         if new["unit"] != row["unit"]:
             raise ValueError("Currency or unit changed")
         if new["value"] != row["value"]:
             changes["revised"] += 1
         elif new["filing"] != row["filing"]:
             changes["refiled"] += 1
+        elif any(row.get(k) != new.get(k) for k in ("source_date", "concept", "form", "prior_filings")):
+            changes["evidence_changed"] = changes.get("evidence_changed", 0) + 1
         output.append(new)
     changes["added"] = len(incoming)
     output.extend(incoming.values())
@@ -88,7 +95,7 @@ def main():
         rows = collect(client, build_default_registry(), state, vintage)
     candidate, changes = merge(before, rows, vintage)
     print(vintage, len(candidate["financials"]), changes)
-    if not any(changes[k] for k in ("added", "revised", "refiled")):
+    if not any(changes.get(k) for k in ("added", "revised", "refiled", "evidence_changed")):
         return
     folder = Path("candidate/context")
     folder.mkdir(parents=True)

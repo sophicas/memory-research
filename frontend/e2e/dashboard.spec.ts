@@ -913,7 +913,9 @@ for(const zh of [false,true]){
     if(zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
     const base={company:"Issuer A",metric:"Revenue",unit:"USD",period:"2025-06-30",basis:"annual",source:"SEC",
       filing:"annual-a",start:"2024-07-01",url:"https://example.org/report",value:200};
-    const financials=[base,{...base,metric:"Operating income",value:50},
+    const financials=[{...base,form:"10-K/A",source_date:"2025-09-22",concept:"Revenues",
+      prior_filings:[{form:"10-K",filing:"original",concept:"Revenues",source_date:"2025-08-01",value:180}]},
+      {...base,metric:"Operating income",value:50},
       {...base,metric:"Gross profit",value:120,filing:"different"},
       {...base,metric:"Capex",value:0},{...base,metric:"Capex",value:5,filing:"other"},
       {...base,period:"2024-06-30",start:"2023-07-01",metric:"Inventory",value:12},
@@ -930,6 +932,11 @@ for(const zh of [false,true]){
     await table.getByRole("button",{name:/Issuer A/}).click();
     await expect(table).toContainText("0 USD");
     await expect(table).toContainText("2024-07-01 – 2025-06-30");
+    await expect(table).toContainText("2025-09-22");
+    await expect(table.locator("summary")).toHaveCount(1);
+    await table.getByText(zh?"早期申报":"Earlier filings",{exact:false}).first().click();
+    await expect(table.getByText(/2025-08-01.*original/)).toBeVisible();
+    await expect(table.getByText(/Revenues.*180 USD/)).toBeVisible();
     await expect(table.getByRole("link").first()).toHaveAttribute("href",base.url);
     await page.getByLabel(zh?"报告期结束年份":"Period end year").selectOption("2024");
     await expect(table).toContainText("12 USD");

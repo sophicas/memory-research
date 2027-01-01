@@ -21,7 +21,9 @@ def snapshot(company, payload):
         key = "|".join(row[k] or "" for k in ("basis", "period", "start", "metric", "unit"))
         if key in facts or not math.isfinite(row["value"]) or not row["filing"]:
             raise ValueError("Invalid SEC observation")
-        facts[key] = [hashlib.sha256(str(row["value"]).encode()).hexdigest(), row["filing"]]
+        evidence = [row.get(k) for k in ("source_date", "concept", "form", "prior_filings")]
+        digest = hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
+        facts[key] = [hashlib.sha256(str(row["value"]).encode()).hexdigest(), row["filing"], digest]
     if not facts or not any("|Revenue|" in k for k in facts):
         raise ValueError("No eligible revenue")
     return facts
@@ -36,7 +38,7 @@ def outside_window(key, facts):
 
 def check(client, cik, company, old, agent):
     headers = {"User-Agent": agent}
-    if old.get("facts"):
+    if old.get("facts") and old.get("full_history"):
         for name, header in (("etag", "If-None-Match"), ("modified", "If-Modified-Since")):
             if old.get(name):
                 headers[header] = old[name]
@@ -58,18 +60,19 @@ def check(client, cik, company, old, agent):
         prior = old.get("facts", {})
         common = facts.keys() & prior.keys()
         absent = prior.keys() - facts.keys()
-        rolled = {key for key in absent if outside_window(key, facts)}
         changes = {
             "added": sorted(facts.keys() - prior.keys()),
-            "left_window": sorted(rolled),
-            "missing": sorted(absent - rolled),
+            "left_window": [],
+            "missing": sorted(absent),
+            "evidence_changed": sorted(k for k in common if facts[k][:2] == prior[k][:2]
+                                       and facts[k][2:] != prior[k][2:]),
             "revised": sorted(k for k in common if facts[k][0] != prior[k][0]),
             "refiled": sorted(k for k in common if facts[k][0] == prior[k][0] and facts[k][1] != prior[k][1]),
         }
         if prior and not prior.keys() & facts.keys():
             raise ValueError("No comparable facts")
         status = "baseline" if not prior else "changed" if any(changes.values()) else "unchanged"
-        return {"facts": facts, "etag": response.headers.get("etag"),
+        return {"facts": facts, "full_history": True, "etag": response.headers.get("etag"),
                 "modified": response.headers.get("last-modified")}, dict(status=status, **changes)
     raise RuntimeError("SEC unavailable")
 

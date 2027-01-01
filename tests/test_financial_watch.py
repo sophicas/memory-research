@@ -126,3 +126,65 @@ def test_candidate_checks_exact_sec_values_and_provenance(registry, monkeypatch)
         state["0000937966"]["facts"] = monitor.snapshot("ASML", filing(80, True))
         with pytest.raises(ValueError, match="Recheck"):
             stage.collect(client, registry, state, "new")
+
+
+def test_sec_keeps_comparative_values_without_duplicate_totals():
+    payload = filing(110, True)
+    tag = "RevenueFromContractWithCustomerExcludingAssessedTax"
+    entries = payload["facts"]["us-gaap"][tag]["units"]["EUR"]
+    entries.extend([entries[0], dict(entries[1], accn="third", filed="2026-04-01")])
+    rows = monitor.parse_sec("ASML", payload, {})
+    revenue, = [r for r in rows if r["metric"] == "Revenue"]
+    assert (revenue["source_date"], revenue["filing"], revenue["value"]) == ("2026-04-01", "third", 110)
+    assert [(v["source_date"], v["form"], v["concept"], v["value"]) for v in revenue["prior_filings"]] == [
+        ("2026-02-01", "20-F", tag, 100), ("2026-03-01", "20-F/A", tag, 110)]
+    assert "prior_filings" not in next(r for r in rows if r["metric"] == "FCF")
+    entries.append(dict(entries[0], val=0))
+    with pytest.raises(ValueError, match="Conflicting"):
+        monitor.parse_sec("ASML", payload, {})
+
+
+def test_sec_full_history_preserves_older_annual_and_quarterly_facts():
+    rows = [dict(form=form, start=f"{y}-01-01", end=f"{y}-{end}", accn=f"{form}-{y}",
+                 filed=f"{y+1}-02-01", val=y) for y in range(2007, 2026)
+            for form, end in [("10-K", "12-31"), ("10-Q", "03-31")]]
+    payload = {"facts": {"us-gaap": {"OperatingIncomeLoss": {"units": {"USD": rows}}}}}
+    facts = monitor.parse_sec("Micron", payload, {})
+    assert len(facts) == 38 and min(r["period"] for r in facts) == "2007-03-31"
+
+
+def test_watch_refreshes_legacy_cache_and_detects_earlier_evidence_change(registry):
+    payload = filing(110, True)
+    old = {"facts": {k: v[:2] for k, v in monitor.snapshot("ASML", payload).items()}, "etag": "old"}
+
+    def handler(request):
+        assert "If-None-Match" not in request.headers
+        return httpx.Response(200, json=payload)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        current, result = monitor.check(client, "937966", "ASML", old, "test")
+        assert current["full_history"] and result["evidence_changed"]
+        tag = "RevenueFromContractWithCustomerExcludingAssessedTax"
+        entries = payload["facts"]["us-gaap"][tag]["units"]["EUR"]
+        entries[0] = dict(entries[0], val=90)
+        _, result = monitor.check(client, "937966", "ASML", current, "test")
+        assert any("|Revenue|" in k for k in result["evidence_changed"])
+        assert not result["revised"]
+
+
+def test_stage_rejects_missing_prior_accession():
+    from scripts.stage_financials import merge, SEC
+
+    rows = monitor.parse_sec("ASML", filing(110, True), {"source": SEC})
+    with pytest.raises(ValueError, match="history loss"):
+        merge(dict(vintage="old", financials=rows), [dict(r, prior_filings=[]) for r in rows], "new")
+
+
+def test_stage_counts_prior_value_change_separately():
+    from scripts.stage_financials import merge, SEC
+
+    rows = monitor.parse_sec("ASML", filing(110, True), {"source": SEC})
+    updated = [dict(r, prior_filings=[dict(v, value=95) for v in r["prior_filings"]])
+               if r.get("prior_filings") else r for r in rows]
+    _, changes = merge(dict(vintage="old", financials=rows), updated, "new")
+    assert changes["evidence_changed"] == 1 and not changes["revised"]

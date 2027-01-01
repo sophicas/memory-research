@@ -5,6 +5,8 @@ import { useI18n } from "../i18n";
 export type Fact = {
   company:string; metric:string; value:number|null; unit:string; source:string;
   period:string; basis:string; start?:string; filing?:string; scope?:string;
+  form?:string; concept?:string; calculated?:boolean;
+  prior_filings?:{filing:string; form:string; source_date?:string; concept:string; value:number}[];
   source_date?:string; url?:string; derived?:boolean; opening?:Fact;
 };
 
@@ -135,9 +137,21 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
               <thead><tr>{[t("Metric","指标"),t("Value","数值"),t("Period","报告期"),t("Filing","文件编号"),
                 t("Source date","来源日期"),t("Evidence","证据")].map(k=><th key={k}>{k}</th>)}</tr></thead>
               <tbody>{[...rows,...Array.from(new Set(rows.flatMap(r=>r.opening?[r.opening]:[])))].map((r,i)=><tr key={i}>
-                <td>{i>=rows.length?t("Opening inventory","期初存货"):label(r.metric)} {r.derived||["FCF","Gross margin"].includes(r.metric) ? t("(calculated)","（计算）") : ""}</td>
+                <td>{i>=rows.length?t("Opening inventory","期初存货"):label(r.metric)} {r.derived||r.calculated||["FCF","Gross margin"].includes(r.metric) ? t("(calculated)","（计算）") : ""}</td>
                 <td>{format(r,true)}</td><td>{r.start && r.start+" – "}{r.period}</td>
-                <td>{r.filing||"—"}</td><td>{r.source_date||"—"}</td>
+                <td>{r.form} {r.filing||"—"}
+                  {!r.derived && r.concept && <div className="text-slate-500">{r.concept}</div>}
+                  {!r.derived && !!r.prior_filings?.length && <details className="mt-1">
+                    <summary className="cursor-pointer text-teal-900">{t("Earlier filings","早期申报")} ({r.prior_filings.length})</summary>
+                    <p className="max-w-sm whitespace-normal">{t(
+                      "Same fiscal interval. A changed figure or accounting tag alone does not confirm a restatement.",
+                      "同一财报期间。仅凭数值或会计标签变化无法确认财报重述。")}</p>
+                    <ol>{r.prior_filings.map(v=><li key={v.filing} className="border-t py-1">
+                      {v.source_date||"—"} · {v.form} · {v.filing}
+                      <div>{v.concept} · {format({...r,value:v.value},true)}</div>
+                    </li>)}</ol>
+                  </details>}
+                </td><td>{r.source_date||"—"}</td>
                 <td>{r.url?.startsWith("https://")?<a className="underline" href={r.url} target="_blank" rel="noreferrer">{r.source}</a>:r.source}</td>
               </tr>)}</tbody>
             </table>

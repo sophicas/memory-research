@@ -193,15 +193,17 @@ def parse_sec(company, payload, meta):
         "LongTermDebtNoncurrent": "Noncurrent long-term debt",
     }
     for field, label in (flows | balances).items():
-        entries = facts.get(field, {}).get("units", {}).get(currency, [])
+        tags = [field]
         if company == "Alphabet" and label == "Revenue":
-            # Total revenue can supersede the contract-only tag. Resolve by filing
-            # date and interval below, preferring the total on same-filing ties.
-            entries = entries + facts.get("Revenues", {}).get("units", {}).get(currency, [])
-        for form, basis, low, high, limit in [(annual_form, "annual", 350, 380, 5),
-                                               ("10-Q", "quarterly", 80, 100, 16)]:
-            latest = {}
-            for row in sorted(entries, key=lambda r: (r.get("filed", ""), r.get("accn", ""))):
+            # Prefer total revenue on same-accession ties. Keep the selected concept for audits.
+            tags.append("Revenues")
+        entries = [dict(row, concept=tag) for tag in tags
+                   for row in facts.get(tag, {}).get("units", {}).get(currency, [])]
+        entries.sort(key=lambda r: (r.get("filed") or "", r.get("accn") or ""))
+        for form, basis, low, high in [(annual_form, "annual", 350, 380),
+                                       ("10-Q", "quarterly", 80, 100)]:
+            intervals = {}
+            for row in entries:
                 if row.get("form") not in (form, form + "/A"):
                     continue
                 end = row["end"]
@@ -211,12 +213,19 @@ def parse_sec(company, payload, meta):
                         continue
                 elif start or (basis == "quarterly" and row.get("fp") not in {"Q1","Q2","Q3"}):
                     continue
-                latest[start, end] = row
-            for start, end in sorted(latest, key=lambda k: k[1], reverse=True)[:limit]:
-                r = latest[start, end]
-                result.append(dict(**meta, company=company, period=end, start=start, metric=label,
-                                   value=r["val"], unit=currency, filing=r["accn"], basis=basis,
-                                   scope="consolidated issuer results"))
+                filings = intervals.setdefault((start, end), {})
+                prior = filings.get(row["accn"])
+                if prior and prior["concept"] == row["concept"] and prior["val"] != row["val"]:
+                    raise ValueError("Conflicting values for one SEC filing and fiscal interval")
+                filings[row["accn"]] = row
+            for start, end in sorted(intervals, key=lambda k: k[1], reverse=True):
+                versions = [dict(filing=r["accn"], source_date=r.get("filed"), form=r["form"],
+                                 concept=r["concept"], value=r["val"])
+                            for r in intervals[start, end].values()]
+                # Comparative disclosures are evidence, never extra analytical observations.
+                result.append({**meta, **versions[-1], "company": company, "period": end,
+                               "start": start, "metric": label, "unit": currency, "basis": basis,
+                               "scope": "consolidated issuer results", "prior_filings": versions[:-1]})
     # Derive ratios only from the same filing and fiscal interval, never from YTD cash flows.
     periods = {}
     for row in result:
@@ -229,7 +238,8 @@ def parse_sec(company, payload, meta):
             a, b = metrics[left]["value"], metrics[right]["value"]
             if label == "Gross margin" and b <= 0:
                 continue
-            result.append(dict(metrics[left], metric=label, calculated=True,
+            evidence = {k: v for k, v in metrics[left].items() if k not in {"prior_filings", "concept"}}
+            result.append(dict(evidence, metric=label, calculated=True,
                                value=100*a/b if label == "Gross margin" else a-b,
                                unit="%" if label == "Gross margin" else currency))
     return result

@@ -457,10 +457,26 @@ EU reporters and never overwrites the original gap or enters totals here.
 ### Financial revisions and context candidates
 
 `financials.yml` runs daily at 01:15 UTC. Its `financial-watch` artifact
-compares SEC values and filing accessions independently. A changed accession
-with the same value is a refiling. Older records leaving the five annual or
-sixteen quarterly periods are distinct from missing records. Review stale
-revenue dates and unexplained losses before staging.
+compares SEC values, filing accessions and supporting evidence independently.
+The first run after the history expansion refreshes legacy HTTP validators.
+Use a successful run from the expanded parser for candidate staging.
+
+For each supported concept, currency, form and fiscal interval, the parser
+retains all qualifying periods returned by Company Facts. The latest filing
+supplies the analytical value. Expand an issuer in Industry to inspect earlier
+filings, SEC filing dates, forms and accounting tags. These dates refer to
+the filings available in the source and may follow earnings announcements.
+Prior disclosures never enter totals or carry over to calculated metrics.
+A changed accession with the same value counts as a refiling. The watch
+reports evidence changes separately when the latest value and accession
+are unchanged. A changed comparative figure alone cannot establish a formal
+restatement. Check amendments and financial statement notes before drawing
+that conclusion.
+
+Missing observations fail the watch. Staging also rejects lost accessions
+from previously tracked filing histories. Legacy snapshots without filing
+history retain the old out-of-window preservation rule. Review stale revenue
+dates and unexplained losses before staging.
 
 After reviewing a successful run on main, use
 `gh workflow run context-candidate.yml --ref main -f watch_run=RUN_ID`.
