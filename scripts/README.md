@@ -6,6 +6,8 @@ Run commands from the repository root. Start with `python scripts/cli.py --help`
 
 | Task | Entry points |
 | --- | --- |
+| Test selected changes | `python scripts/verify_changes.py --tests tests/test_api.py` runs pytest only. |
+| Verify before pushing | `python scripts/verify_changes.py` runs pytest, TypeScript, the frontend build and Git whitespace checks. Use `--verbose` locally for diagnostics. Review changed files and stage the rebuilt distribution separately. |
 | Collect national or restricted research data | [National refresh](refresh_national.py), [Comtrade refresh](refresh_asia.py), [local preview](serve_local_preview.py) |
 | Check coverage | [Ingest checks](audit_ingest.py), [country pairs](audit_pairs.py), [Taiwan reference files](audit_taiwan.py), [World totals](review_world.py) |
 | Investigate regional issues | [EU](review_eu_memory.py), [US](review_us_memory.py), [Japan](review_japan.py), [Hong Kong](review_hk.py), [Singapore](reconcile_sg.py) |
