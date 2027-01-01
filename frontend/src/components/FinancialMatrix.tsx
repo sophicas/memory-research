@@ -3,6 +3,8 @@ import { Fragment, useMemo, useState } from "react";
 import { useI18n } from "../i18n";
 
 export type Fact = {
+  usd?:number;
+  fx?:{series:string;method:"average"|"close";rate:number;start:string;end:string;last:string;observations:number};
   company:string; metric:string; value:number|null; unit:string; source:string;
   period:string; basis:string; start?:string; filing?:string; scope?:string;
   context?:string; form?:string; concept?:string; calculated?:boolean;
@@ -93,6 +95,11 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
   const format=(f:Fact,exact=false)=>f.value==null ? "—" :
     f.value.toLocaleString(chinese?"zh-CN":"en-US",{notation:exact||f.unit==="%"?"standard":"compact",
       maximumFractionDigits:exact?8:2})+" "+(f.unit==="days"?t("days","天"):f.unit);
+  const display=(f:Fact)=>{
+    if(f.value==null || ["USD","%","days"].includes(f.unit)) return format(f);
+    if(f.usd==null && f.value!==0) return t("FX unavailable","汇率缺失");
+    return format({...f,value:f.usd??0,unit:"USD"});
+  };
   const reset=()=>{setYear("latest");setExpanded("");};
   return <section className="border border-[#dde2e8] bg-white rounded-sm p-5 space-y-3">
     <div className="flex flex-wrap items-center gap-2">
@@ -114,8 +121,8 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
       </select>
     </div>
     <p className="text-xs text-slate-600">{t(
-      "Dates follow each issuer. The year filter uses the reported period label. Currency and fiscal calendars can differ. Open a row for the underlying figures.",
-      "按各发行人的报告期展示，年份筛选依据所列期间。币种和财年可能不同。展开各行可查看原始金额。")}</p>
+      "Amounts in USD. Flows use average daily rates over the reporting period. Balances use the last available quote at period end. Open a row for original amounts and exchange rates.",
+      "金额以美元显示。收入和支出按报告期日均汇率折算，资产负债按期末最后可用汇率折算。展开各行可查看原币金额及汇率。")}</p>
     {visible.length ? <div className="max-h-[32rem] overflow-auto" tabIndex={0}>
       <table aria-label={t("Financial history","财务历史")} className="w-full whitespace-nowrap text-right text-xs tabular-nums">
         <thead className="sticky top-0 bg-slate-100 z-10"><tr>
@@ -135,18 +142,26 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
               const items=rows.filter(r=>r.metric===k);
               return <td key={k} className="p-2">{distinct(items)
                 ? <span className="text-amber-900">{t("Review","待核查")}</span>
-                : items.length ? <>{format(items[0])}{(items[0].cumulative_inputs || items[0].input_filings) &&
+                : items.length ? <>{display(items[0])}{(items[0].cumulative_inputs || items[0].input_filings) &&
                     <span className="block text-xs text-slate-600">{t("Calculated","计算值")}</span>}</> : "—"}</td>;
             })}
           </tr>
           {expanded===id && <tr><td colSpan={columns.length+1} className="bg-slate-50 p-3 text-left">
             <p className="mb-2">{f.scope ? chinese ? scopes[f.scope]??f.scope : f.scope : t("Scope unspecified","口径未注明")}</p>
             <table className="text-left [&_td]:p-1 [&_th]:p-1">
-              <thead><tr>{[t("Metric","指标"),t("Value","数值"),t("Period","报告期"),t("Filing","文件编号"),
+              <thead><tr>{[t("Metric","指标"),t("Original amount","原始金额"),t("Period","报告期"),t("Filing","文件编号"),
                 t("Source date","来源日期"),t("Evidence","证据")].map(k=><th key={k}>{k}</th>)}</tr></thead>
               <tbody>{[...rows,...Array.from(new Set(rows.flatMap(r=>r.opening?[r.opening]:[])))].map((r,i)=><tr key={i}>
                 <td>{i>=rows.length?t("Opening inventory","期初存货"):label(r.metric)} {r.derived||r.calculated||["FCF","Gross margin"].includes(r.metric) ? t("(calculated)","（计算）") : ""}</td>
-                <td>{format(r,true)}</td><td>{r.start && r.start+" – "}{r.period}</td>
+                <td>{format(r,true)}
+                  {r.fx && r.usd!=null && !r.derived && <div className="text-xs text-slate-600">
+                    {format({...r,value:r.usd,unit:"USD"},true)} · {r.fx.rate.toPrecision(7)} USD/{r.unit}<br/>
+                    {r.fx.method==="close"?t("Closing quote","期末汇率")+" "+r.fx.last:
+                      t("Average","平均汇率")+" "+r.fx.start+" – "+r.fx.end+" ("+r.fx.observations+")"} · {" "}
+                    <a className="underline" target="_blank" rel="noreferrer"
+                      href={"https://fred.stlouisfed.org/series/"+encodeURIComponent(r.fx.series)}>Fed / FRED {r.fx.series}</a>
+                  </div>}
+                </td><td>{r.start && r.start+" – "}{r.period}</td>
                 <td>{r.form} {r.filing||"—"}
                   {r.retained && <div>{t("Retained from an earlier snapshot","保留自历史快照")}</div>}
                   {!r.derived && !!r.revisions?.length && <details className="mt-1">

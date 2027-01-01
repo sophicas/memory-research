@@ -998,9 +998,29 @@ for(const zh of [false,true]){
     await page.getByLabel(zh?"报告期":"Reporting period",{exact:true}).selectOption("month");
     const table=page.getByRole("table",{name:zh?"财务历史":"Financial history"});
     await expect(table).toContainText(zh?"历史快照":"Earlier snapshot");
-    await expect(table).toContainText("0 TWD");
+    await expect(table).toContainText("0 USD");
     await table.getByRole("button",{name:/Phison/}).click();
     await table.locator("summary").click();
     await expect(table.getByText(/2026-11-10.*100 TWD/)).toBeVisible();
+  });
+}
+
+for(const zh of [false,true]){
+  test("USD comparisons retain original evidence "+(zh?"ZH":"EN"),async({page})=>{
+    if(zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+    const row={company:"Example",period:"2025-12-31",basis:"annual",source:"TWSE MOPS",unit:"TWD"};
+    const financials=[{...row,metric:"Revenue",value:4000,usd:125,
+      fx:{method:"average",start:"2025-01-01",end:row.period,observations:250,rate:0.03125,series:"DEXTAUS"}},
+      {...row,metric:"Cash",value:900}];
+    await page.route("**/api/context",r=>r.fulfill({json:{financials}}));
+    await page.route("**/api/industry/mix",r=>r.fulfill({json:{rows:[]}}));
+    await page.goto("/industry");
+    const table=page.getByRole("table",{name:zh?"财务历史":"Financial history"});
+    await expect(table).toContainText("125 USD");
+    await expect(table).toContainText(zh?"汇率缺失":"FX unavailable");
+    await expect(table).not.toContainText("TWD");
+    await table.getByRole("button",{name:/Example/}).click();
+    await expect(table).toContainText("4,000 TWD");
+    await expect(table.getByRole("link",{name:/DEXTAUS/})).toHaveAttribute("href","https://fred.stlouisfed.org/series/DEXTAUS");
   });
 }

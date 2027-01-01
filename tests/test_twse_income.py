@@ -60,5 +60,6 @@ def test_context_endpoint_joins_legacy_twse_without_overwriting_vintage(tmp_path
     with TestClient(create_app(repo_root=Path(__file__).resolve().parents[1],
                                data_dir=data, backups_dir=tmp_path / "backups")) as client:
         result = client.get("/api/context").raise_for_status().json()
-    assert result["financials"] == facts
+    # Only a reported zero is currency-independent without FX observations.
+    assert result["financials"] == [dict(f, usd=0) if f["value"] == 0 else f for f in facts]
     assert json.loads(path.read_text())["financials"] == [old]

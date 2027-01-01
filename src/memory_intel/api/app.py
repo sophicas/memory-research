@@ -1343,6 +1343,8 @@ def create_app(
                     "reason": f"Failed to load disclosures: {exc.__class__.__name__}: {exc}",
                 }
             ]
+        from memory_intel.financial_fx import apply_financial_fx
+        apply_financial_fx(payload, resolved_data / "financial_fx.json")
         try:
             from memory_intel.orchestration.policy import load_policy
             policy = load_policy(resolved_data)

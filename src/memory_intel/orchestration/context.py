@@ -128,6 +128,13 @@ def refresh_context(data_dir: Path, *, allow_live=False, start_year=None):
                 output["unavailable"].append([name, type(exc).__name__])
         from .filings import keyed_filings
         keyed_filings(client, writer, output, start_year=start_year)
+        from memory_intel.financial_fx import collect, URL
+        def fx_csv(code):
+            try:
+                return get("macro_fred", code, URL, {"id": code}, ext="csv")[0].text
+            except httpx.HTTPError as exc:
+                raise OSError("FX unavailable") from exc
+        output["financial_fx"] = collect(fx_csv, output["unavailable"])
         from .news import refresh_signals
         refresh_signals(client, output)
     if not set(SERIES.keys()).difference({"CAPUTLG3344S"}) <= {s["code"] for s in output["series"]}:

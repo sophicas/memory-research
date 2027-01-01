@@ -1,0 +1,25 @@
+name: Prepare financial USD reference rates
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rates:
+    if: github.ref == 'refs/heads/main' && github.repository == 'sophicas/memory-research'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Validate Federal Reserve H.10 series for local previews
+        run: python scripts/financial_fx.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: financial-fx
+          path: financial_fx.json
+          if-no-files-found: error
+          retention-days: 14

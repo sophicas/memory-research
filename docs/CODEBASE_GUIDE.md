@@ -394,6 +394,31 @@ The weekly comparison checks the 733,292 detail rows against 216,435 HS6
 declarations by month, reporter, partner and flow, excluding historical AN.
 CN8 from 2022 onward still needs the corresponding production archive.
 
+### Company comparisons in nominal USD
+
+The financial table displays USD. Expanded evidence retains filing units.
+The context refresh stores daily Federal Reserve Board H.10 quotes retrieved
+via the Federal Reserve Bank of St. Louis [FRED](https://fred.stlouisfed.org/)
+series [DEXKOUS](https://fred.stlouisfed.org/series/DEXKOUS),
+[DEXTAUS](https://fred.stlouisfed.org/series/DEXTAUS),
+[DEXJPUS](https://fred.stlouisfed.org/series/DEXJPUS) and
+[DEXUSEU](https://fred.stlouisfed.org/series/DEXUSEU). Invert the first
+three daily quotes before averaging. EUR is already USD per euro.
+
+Multiply flows by the mean available USD per currency unit over the fiscal
+period. Use explicit filing dates when provided. Otherwise use the stated
+month, calendar YTD, or three or twelve months ending at the reported month
+end. Balance sheet items use the last quote within the closing month, at
+most four days before period end. A flow series must also start within four
+days of the period start and have no gap over five days. Missing FX leaves
+the USD comparison unavailable. A reported zero stays zero. Ratios and
+inventory days are calculated in original units.
+
+The manual financial-fx.yml workflow creates a local reference file for
+older snapshots. Place financial_fx.json at the root of the local data
+directory. Embedded context rates take precedence. No API request triggers
+a network rate lookup.
+
 Taiwan income statements use the same parser in both context and disclosures.
 TWSE amounts in thousands become TWD once. Q1–Q3 remain cumulative and Q4
 is annual. The API and release comparison normalize the older 旺宏, 華邦電 and
