@@ -46,3 +46,37 @@ def test_route_comparison_preserves_existing_exports_and_records_reported_zero()
     assert compare_routes(old, new, rows)["positive_to_zero"] == 1
     with pytest.raises(ValueError):
         compare_routes(old, old, rows)
+
+
+def test_staging_requires_all_files_and_matching_digests(tmp_path):
+    from scripts.stage_japan import check_extension, MONTHS
+    from scripts.rehearse_japan import digest
+    files = {f"{kind}_JP_{m}.parquet" for m in MONTHS for kind in ("detail", "panel")}
+    report = {"files": {}}
+    with pytest.raises(ValueError, match="inventory"):
+        check_extension(tmp_path, report)
+    for name in files | {"rates.parquet", "coverage.json"}:
+        (tmp_path / name).write_bytes(b"test")
+        report["files"][name] = digest(tmp_path / name)
+    assert check_extension(tmp_path, report) == files
+    (tmp_path / "panel_JP_2010-10.parquet").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="digest"):
+        check_extension(tmp_path, report)
+
+
+def test_zero_dispute_retains_importer_and_requires_numeric_children():
+    import duckdb
+    from scripts.stage_japan import verify_conflicts
+    with duckdb.connect() as db:
+        db.execute("""
+            CREATE TABLE keyed AS SELECT '2008-01' AS month, '854232' AS hs6,
+                'HS2007' AS revision, 'unspecified' AS re_export_flag, *
+            FROM (VALUES ('JP','US','export',0,'trade_jp_estat','FOB',true),
+                         ('US','JP','import',10,'trade_us_census','CUSTOMS',false))
+            t(r,p,flow,usd,source_id,valuation,in_routes)
+        """)
+        db.execute("CREATE TABLE children AS SELECT 'US' AS partner, '2008-01' AS month, 'export' AS flow, 0 AS amount")
+        assert verify_conflicts(db) == dict(cases=1, partners=1, explicit_zeros=1, absent_fields=5)
+        db.execute("UPDATE children SET amount=1")
+        with pytest.raises(ValueError):
+            verify_conflicts(db)
