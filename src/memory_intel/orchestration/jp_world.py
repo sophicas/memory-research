@@ -22,7 +22,7 @@ FILES = {
 }
 
 
-def parse_values(raw, year, flow, products, last):
+def parse_values(raw, year, flow, products, last, *, by_code=False):
     """Use the nine-digit lines alone. Never fill future or blank months with zero."""
     if flow not in ("import", "export") or not 1 <= last <= 12:
         raise ValueError("Invalid publication scope")
@@ -58,7 +58,7 @@ def parse_values(raw, year, flow, products, last):
         seen.add(code)
         amounts = []
         for i, field in enumerate(months, 1):
-            key = (f"{year}-{i:02}", flow, code[:6])
+            key = (f"{year}-{i:02}", flow, code if by_code else code[:6])
             value = row[field]
             if not value:
                 missing.add(key)

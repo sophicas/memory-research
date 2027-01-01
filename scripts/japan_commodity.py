@@ -14,6 +14,7 @@ from scripts.review_japan import commodity_file
 from scripts.watch_publications import build_default_registry, fetch
 from memory_intel.ingestion.base import check_global_gate
 from memory_intel.orchestration.jp_world import parse_values
+from memory_intel.orchestration.national import JP_MEMORY
 
 # Japan Customs https://www.customs.go.jp/toukei/info/tsdl_e.htm
 # e-Stat national Values by Commodity, Section XVI, fixed monthly reports.
@@ -118,14 +119,33 @@ def compare(rows, world):
             for key in sorted(sums.keys() | world.keys())}
 
 
+def compare_codes(year, rows, native):
+    """Check the complete schedule, including reported zero and grouped territories."""
+    expected = {(f"{year}-{i:02d}", flow, code) for i in range(1, 13)
+                for flow, codes in JP_MEMORY.items() for code in codes}
+    sums = defaultdict(int)
+    labels = defaultdict(set)
+    for row in rows:
+        key = row["month"], row["flow"], row["native_code"]
+        sums[key] += row["amount"]
+        labels["-".join(key[1:])].add(row["native_label"])
+    checks = {}
+    for k in sorted(expected | sums.keys() | native.keys()):
+        checks["-".join(k)] = ("unexpected" if k not in expected else
+                               "missing" if k not in sums or k not in native else
+                               "exact" if sums[k] == native[k] else "different")
+    return checks, {k: sorted(v) for k, v in sorted(labels.items())}
+
+
 def check_year(client, year, rows):
-    world, sources = {}, []
+    world, native, sources = {}, {}, []
     for flow in ("export", "import"):
         if year >= 2009:
             file_id = CSV[year, flow]
             raw = commodity_file(client, file_id)
             sources.append(dict(file=file_id, flow=flow, sha256=hashlib.sha256(raw).hexdigest()))
             world.update(parse_values(raw, year, flow, ["854232"], 12))
+            native.update(parse_values(raw, year, flow, ["854232"], 12, by_code=True))
             continue
         cumulative = Counter()
         for i in range(1, 13):
@@ -139,13 +159,15 @@ def check_year(client, year, rows):
                                   capture_output=True, timeout=30, check=True).stdout.decode()
             fields = pdf_cells(text)
             for code, (value, year_to_date) in fields.items():
+                native[month, flow, code] = value
                 cumulative[code] += value
                 if cumulative[code] != year_to_date:
                     raise ValueError(f"Cumulative mismatch {month} {flow} {code}")
             world[month, flow, "854232"] = sum(v for v, _ in fields.values())
             sources.append(dict(file=file_id, month=month, flow=flow, codes=sorted(fields),
                                 sha256=hashlib.sha256(raw).hexdigest()))
-    return dict(sources=sources, checks=compare(rows, world))
+    codes, labels = compare_codes(year, rows, native)
+    return dict(sources=sources, checks=compare(rows, world), codes=codes, labels=labels)
 
 
 def main():
@@ -165,7 +187,9 @@ def main():
             try:
                 result = check_year(client, year, pq.read_table(path).to_pylist())
                 counts = Counter(result["checks"].values())
-                print(year, dict(counts), flush=True)
+                details = Counter(result["codes"].values())
+                print(year, dict(counts), dict(details), flush=True)
+                failed |= details != {"exact": 156} or any(len(v) != 1 for v in result["labels"].values())
                 failed |= counts != {"exact": 24}
                 report[year] = result
             except ValueError as exc:

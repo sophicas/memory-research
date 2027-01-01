@@ -183,3 +183,16 @@ def test_archive_april_spelling_and_ambiguous_headers():
     assert read(header)["2009-04", "export", "854232"] == 4000
     with pytest.raises(ValueError, match="schema"):
         read(header + b",Value-Apr")
+
+
+def test_native_code_comparison_detects_offsetting_errors():
+    from scripts.japan_commodity import compare_codes
+    raw = (HEADER + "1,2026,854232911,3,1,2,0\n1,2026,854232921,3,2,1,0\n").encode()
+    native = parse_values(raw, 2026, "export", ["854232"], 2, by_code=True)
+    rows = [dict(month=m, flow=f, native_code=c, amount=3000-v, native_label=c)
+            for (m, f, c), v in native.items()]
+    assert sum(r["amount"] for r in rows) == sum(native.values()) == 6000
+    checks, labels = compare_codes(2026, rows, native)
+    assert len(checks) == 156 and list(checks.values()).count("different") == 4
+    assert checks["2026-03-export-854232911"] == "missing"
+    assert len(labels) == 2
