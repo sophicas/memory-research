@@ -39,6 +39,7 @@ class FxResolution:
     fx_source: str | None
     fx_period: str | None
     missing_fx: bool = False
+    invalid_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,21 @@ def sym_pct_diff(value_a: float | None, value_b: float | None) -> float | None:
     return 200.0 * (value_a - value_b) / denom
 
 
+def _finite_number(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _invalid_amount(value: float | None) -> FxResolution:
+    reason = "value_negative" if value is not None and value < 0 else "value_invalid"
+    return FxResolution(None, None, "unavailable", None, None, None, invalid_reason=reason)
+
+
 def _build_fx_index(fx_rates: Sequence[Mapping[str, Any]]) -> dict[tuple[str, str], dict[str, Any]]:
     """Index FX rates by ``(CURRENCY, PERIOD_KEY)``, preferring ECB over BIS (M06).
 
@@ -77,6 +93,8 @@ def _build_fx_index(fx_rates: Sequence[Mapping[str, Any]]) -> dict[tuple[str, st
     index: dict[tuple[str, str], dict[str, Any]] = {}
 
     def _consider(candidate: dict[str, Any]) -> None:
+        if not math.isfinite(candidate["usd_per_native"]) or candidate["usd_per_native"] <= 0:
+            return
         key = (candidate["currency"], candidate["period_key"])
         existing = index.get(key)
         if existing is None:
@@ -100,11 +118,8 @@ def _build_fx_index(fx_rates: Sequence[Mapping[str, Any]]) -> dict[tuple[str, st
         src = str(row.get("fx_source") or row.get("source_id") or "").strip().upper()
         direct_rate = row.get("usd_per_native")
         if direct_rate is not None:
-            try:
-                rate_f = float(direct_rate)
-            except (TypeError, ValueError):
-                continue
-            if not currency or not period_key or rate_f <= 0:
+            rate_f = _finite_number(direct_rate)
+            if not currency or not period_key or rate_f is None or rate_f <= 0:
                 continue
             _consider(
                 {
@@ -122,11 +137,8 @@ def _build_fx_index(fx_rates: Sequence[Mapping[str, Any]]) -> dict[tuple[str, st
         quote_unit = str(row.get("quote_unit") or "").strip().lower()
         raw_rate = row.get("rate")
         if base_ccy == "EUR" and quote_unit == "currency_per_eur" and raw_rate is not None:
-            try:
-                rate_f = float(raw_rate)
-            except (TypeError, ValueError):
-                continue
-            if not currency or not period_key or rate_f <= 0:
+            rate_f = _finite_number(raw_rate)
+            if not currency or not period_key or rate_f is None or rate_f <= 0:
                 continue
             freq = str(row.get("frequency") or row.get("freq") or "M").strip().upper()
             rate_basis = str(row.get("rate_basis") or "period_average").strip().lower()
@@ -184,8 +196,11 @@ def resolve_usd_value(
     """
     source_usd = obs.get("source_usd_value")
     if source_usd is not None:
+        amount = _finite_number(source_usd)
+        if amount is None or amount < 0:
+            return _invalid_amount(amount)
         return FxResolution(
-            canonical_usd_value=float(source_usd),
+            canonical_usd_value=amount,
             derived_usd_value=None,
             usd_value_source="source_usd",
             fx_rate_used=None,
@@ -209,8 +224,10 @@ def resolve_usd_value(
             missing_fx=False,
         )
 
+    val = _finite_number(native_val)
+    if val is None or val < 0:
+        return _invalid_amount(val)
     if native_ccy == "USD":
-        val = float(native_val)
         return FxResolution(
             canonical_usd_value=val,
             derived_usd_value=None,
@@ -244,8 +261,12 @@ def resolve_usd_value(
             missing_fx=True,
         )
 
-    rate = float(fx_entry["usd_per_native"])
-    derived = float(native_val) * rate
+    rate = _finite_number(fx_entry.get("usd_per_native"))
+    if rate is None or rate <= 0:
+        return FxResolution(None, None, "unavailable", None, None, None, missing_fx=True)
+    derived = val * rate
+    if not math.isfinite(derived):
+        return _invalid_amount(None)
     return FxResolution(
         canonical_usd_value=derived,
         derived_usd_value=derived,
@@ -275,25 +296,19 @@ def compute_unit_value(
     """
     if canonical_usd_value is None:
         return UnitValueResult(None, False, "no_usd")
-    try:
-        usd_f = float(canonical_usd_value)
-    except (TypeError, ValueError):
-        return UnitValueResult(None, False, "value_invalid")
-    if not math.isfinite(usd_f):
+    usd_f = _finite_number(canonical_usd_value)
+    if usd_f is None:
         return UnitValueResult(None, False, "value_invalid")
     if usd_f < 0:
         return UnitValueResult(None, False, "value_negative")
     if quantity_1 is None:
         return UnitValueResult(None, False, "qty_missing")
-    try:
-        qty_f = float(quantity_1)
-    except (TypeError, ValueError):
-        return UnitValueResult(None, False, "qty_invalid")
-    if not math.isfinite(qty_f):
+    qty_f = _finite_number(quantity_1)
+    if qty_f is None:
         return UnitValueResult(None, False, "qty_invalid")
     if qty_f <= 0:
         return UnitValueResult(None, False, "qty_non_positive")
-    unit = (quantity_1_unit or "").strip().lower()
+    unit = str(quantity_1_unit or "").strip().lower()
     if unit not in VALID_QUANTITY_UNITS:
         return UnitValueResult(None, False, "incompatible_unit")
     uv = usd_f / qty_f
@@ -317,27 +332,17 @@ def compute_aggregated_unit_value(rows: Sequence[Mapping[str, Any]]) -> UnitValu
     for row in rows:
         usd = row.get("canonical_usd_value", row.get("source_usd_value"))
         qty = row.get("quantity_1")
-        unit = (row.get("quantity_1_unit") or "").strip().lower()
-
-        if usd is None:
-            return UnitValueResult(None, False, "no_usd")
-        if qty is None:
-            return UnitValueResult(None, False, "qty_missing")
-        if float(qty) <= 0:
-            return UnitValueResult(None, False, "qty_non_positive")
-        if unit not in VALID_QUANTITY_UNITS:
-            return UnitValueResult(None, False, "incompatible_unit")
-
+        unit = str(row.get("quantity_1_unit") or "").strip().lower()
+        check = compute_unit_value(usd, qty, unit)
+        if not check.unit_value_valid:
+            return check
         units_seen.add(unit)
         if len(units_seen) > 1:
             return UnitValueResult(None, False, "incompatible_unit")
-
         total_usd += float(usd)
         total_qty += float(qty)
 
-    if total_qty <= 0:
-        return UnitValueResult(None, False, "qty_non_positive")
-    return UnitValueResult(total_usd / total_qty, True, None)
+    return compute_unit_value(total_usd, total_qty, unit)
 
 
 def _prev_month(period_key: str) -> str | None:
@@ -710,26 +715,32 @@ class DerivedIndicatorBuilder:
             if fx_res.missing_fx and original_status in OBSERVED_NUMERIC_STATUSES:
                 effective_status = "incompatible_currency"
 
+            if fx_res.invalid_reason and original_status in OBSERVED_NUMERIC_STATUSES:
+                effective_status = "missing"
+
             raw_qty = obs.get("quantity_1")
             raw_unit = obs.get("quantity_1_unit")
             derived_qty = raw_qty
             derived_unit = raw_unit
             converted_from_100kg = False
-            if raw_qty is not None and str(raw_unit or "").strip().lower() == "100kg":
+            if raw_qty is not None and not isinstance(raw_qty, bool) and str(raw_unit or "").strip().lower() == "100kg":
                 try:
                     raw_qty_f = float(raw_qty)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     derived_qty = None
                 else:
                     derived_qty = raw_qty_f * 100.0
                     derived_unit = "kg"
-                    converted_from_100kg = math.isfinite(raw_qty_f)
+                    converted_from_100kg = math.isfinite(derived_qty)
 
             uv_res = compute_unit_value(
                 fx_res.canonical_usd_value,
                 derived_qty,
                 derived_unit,
             )
+
+            if fx_res.invalid_reason:
+                uv_res = UnitValueResult(None, False, fx_res.invalid_reason)
 
             harmonised_id, conc_ver, mapping_conf = self.map_product(obs.get("product_code_native"))
             reporter_eid = self.map_entity(
@@ -751,6 +762,9 @@ class DerivedIndicatorBuilder:
             notes = obs.get("notes_caveats")
             if fx_res.missing_fx and original_status in OBSERVED_NUMERIC_STATUSES:
                 note_extra = "FX rate missing for exact period; marked incompatible_currency (no carry-forward)."
+                notes = f"{notes} | {note_extra}" if notes else note_extra
+            if fx_res.invalid_reason:
+                note_extra = f"Trade amount suppressed ({fx_res.invalid_reason})."
                 notes = f"{notes} | {note_extra}" if notes else note_extra
             if converted_from_100kg:
                 note_extra = "Quantity converted from native 100kg to kg (x100) in derived layer."

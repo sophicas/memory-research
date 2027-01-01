@@ -1386,10 +1386,17 @@ def create_app(
         return payload
 
     @app.get("/api/health")
-    def api_health() -> dict[str, Any]:
+    def api_health(request: Request) -> dict[str, Any]:
         app_cfg = catalog.load_app_config()
         gate = app_cfg.get("gate_status") or {}
         server = app_cfg.get("server") or {}
+        configured = f"{server.get('host', DEFAULT_HOST)}:{server.get('port', DEFAULT_PORT)}"
+        # Use ASGI's server socket rather than the untrusted Host header.
+        socket = request.scope.get("server")
+        runtime = None
+        if socket and socket[1] is not None:
+            host, port = socket
+            runtime = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
         meta = snapshot_reader.load_banner_meta()
         from memory_intel.core.readiness import check_frontend_bundle
 
@@ -1408,7 +1415,9 @@ def create_app(
             "validation_summary": meta["validation_summary"],
             "gate_1_approved": bool(gate.get("gate_1_approved", False)),
             "live_ingestion_enabled": bool(gate.get("live_ingestion_enabled", False)),
-            "server_bind": f"{server.get('host', DEFAULT_HOST)}:{server.get('port', DEFAULT_PORT)}",
+            "server_bind": runtime or configured,
+            "configured_server_bind": configured,
+            "runtime_server_bind": runtime,
             "frontend_built": bundle_check["ready"],
             "frontend_readiness": bundle_check,
         }

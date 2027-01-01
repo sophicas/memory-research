@@ -50,6 +50,8 @@ export interface HealthResponse {
   gate_1_approved: boolean;
   live_ingestion_enabled: boolean;
   server_bind: string;
+  configured_server_bind?: string;
+  runtime_server_bind?: string | null;
   frontend_built: boolean;
 }
 

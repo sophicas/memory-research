@@ -55,7 +55,8 @@ def test_health_endpoint_and_synthetic_metadata(api_client: TestClient) -> None:
     assert body["data_label"] == "SYNTHETIC"
     assert body["gate_1_approved"] is True
     assert body["live_ingestion_enabled"] is True
-    assert body["server_bind"] == "127.0.0.1:8000"
+    assert body["configured_server_bind"] == "127.0.0.1:8000"
+    assert body["server_bind"] == (body["runtime_server_bind"] or body["configured_server_bind"])
     assert body["frontend_built"] is True
     assert body["snapshot_id"].startswith("snap_")
     # Security headers present
@@ -655,3 +656,10 @@ def test_all_country_codes_have_distinct_globe_routes(api_client, tmp_path):
 def test_zero_side(export, import_, revision, expected):
     from memory_intel.api.route_metrics import zero_side
     assert zero_side(export, import_, {"revision": "HS2022"}, {"revision": revision}) == expected
+
+
+def test_health_runtime_port_uses_socket_not_host_header(api_client: TestClient):
+    with TestClient(api_client.app, base_url="http://127.0.0.1:8912") as client:
+        data = client.get("/api/health", headers={"Host":"localhost:9999"}).json()
+        assert data["server_bind"] == data["runtime_server_bind"] == "127.0.0.1:8912"
+        assert data["configured_server_bind"] == "127.0.0.1:8000"

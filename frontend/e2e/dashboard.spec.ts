@@ -1065,3 +1065,19 @@ for(const zh of [false,true]){
     await expect(table).toContainText("LongTermDebtCurrent · 234 USD");
   });
 }
+
+test("Mirror reloads the first page when its page size changes", async({page})=>{
+  await page.goto("/mirror");
+  const size=page.locator('select').filter({has:page.locator('option[value="500"]')}).first();
+  await expect(size).toHaveValue("100");
+  for(const n of ["25","250"]){
+    const response=page.waitForResponse(r=>{
+      const url=new URL(r.url());
+      return url.pathname==="/api/mirror"&&url.searchParams.get("page_size")===n;
+    });
+    await size.selectOption(n);
+    const res=await response;
+    expect(res.ok()).toBeTruthy();
+    expect(new URL(res.url()).searchParams.get("page")).toBe("1");
+  }
+});

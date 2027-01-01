@@ -287,3 +287,42 @@ def test_unit_value_and_100kg_defensive_guards() -> None:
     assert r_ok["quantity_1_unit"] == "kg"
     assert r_ok["implied_unit_value_usd"] == pytest.approx(0.88)
 
+
+
+@pytest.mark.parametrize("bad", [True, "bad", float("nan"), float("inf"), float("-inf"), -1, 10**500])
+@pytest.mark.parametrize("field", ["source_usd_value", "native_value"])
+def test_trade_amount_suppressed_before_aggregation(field, bad):
+    obs = {"quality_status": "observed_positive", "native_currency": "USD", "native_value": 100,
+           "quantity_1": 2, "quantity_1_unit": "kg", field: bad}
+    row, = DerivedIndicatorBuilder().build_derived_rows([obs])
+    assert row["canonical_usd_value"] is None and row["derived_usd_value"] is None
+    assert row["usd_value_source"] == "unavailable"
+    assert row["quality_status"] == "missing" and row["calculation_confidence"] == "suppressed"
+    assert row["unit_value_suppress_reason"] == ("value_negative" if bad == -1 else "value_invalid")
+
+
+@pytest.mark.parametrize("bad", [False, "bad", float("nan"), float("inf"), -2, 10**500])
+def test_aggregate_uses_single_observation_guards(bad):
+    good = dict(canonical_usd_value=10, quantity_1=2, quantity_1_unit="kg")
+    for key in good:
+        invalid = {**good, key: bad}
+        result = compute_aggregated_unit_value([good, invalid])
+        assert not result.unit_value_valid
+        assert result == compute_unit_value(**invalid)
+
+
+def test_overflow_and_real_zero_remain_distinct():
+    obs = dict(quality_status="observed_positive", native_currency="EUR", native_value=1e308,
+               period_key="2025-01", quantity_1=2, quantity_1_unit="kg")
+    fx = dict(currency="EUR", period_key="2025-01", usd_per_native=2, fx_source="ECB")
+    builder = DerivedIndicatorBuilder()
+    row, = builder.build_derived_rows([obs], [fx])
+    assert row["canonical_usd_value"] is None and row["unit_value_suppress_reason"] == "value_invalid"
+    missing, = builder.build_derived_rows([obs], [dict(fx, usd_per_native=float("nan"))])
+    assert missing["quality_status"] == "incompatible_currency"
+    zero, = builder.build_derived_rows([dict(obs, source_usd_value=0, quality_status="observed_zero")])
+    assert zero["canonical_usd_value"] == 0 and zero["unit_value_valid"]
+    huge = dict(canonical_usd_value=1e308, quantity_1=1, quantity_1_unit="kg")
+    assert not compute_aggregated_unit_value([huge, huge]).unit_value_valid
+    large_qty = dict(huge, canonical_usd_value=1, quantity_1=1e308)
+    assert not compute_aggregated_unit_value([large_qty, large_qty]).unit_value_valid

@@ -19,10 +19,6 @@ export function MirrorPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setPage(1);
-  }, [discrepancyOnly, search, pageSize]);
-
-  useEffect(() => {
     let current = true;
     api
       .mirror({ discrepancy_only: discrepancyOnly, search: search || undefined, page, page_size: pageSize })
@@ -40,7 +36,7 @@ export function MirrorPage() {
     return () => {
       current = false;
     };
-  }, [discrepancyOnly, search, page]);
+  }, [discrepancyOnly, search, page, pageSize]);
 
   const isValidPair = (p: MirrorResponse["pairs"][number]) => {
     const st = (p.compatibility_status || "").toLowerCase();
@@ -150,14 +146,14 @@ export function MirrorPage() {
             type="text"
             placeholder={tr("Filter pairs or status…", "筛选配对或状态…")}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setPage(1); setSearch(e.target.value); }}
             className="rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42] placeholder:text-[#64748b]"
           />
           <label className="inline-flex items-center gap-1.5 rounded-sm border border-[#dde2e8] bg-white px-2.5 py-1.5 text-[#486581]">
             <span>{tr("Rows:", "每页：")}</span>
             <select
               value={String(pageSize)}
-              onChange={(e) => setPageSize(Number(e.target.value))}
+              onChange={(e) => { setPage(1); setPageSize(Number(e.target.value)); }}
               className="bg-transparent font-medium text-[#132a42] outline-none"
             >
               {[25, 50, 100, 250, 500].map((n) => (
@@ -171,7 +167,7 @@ export function MirrorPage() {
             <input
               type="checkbox"
               checked={discrepancyOnly}
-              onChange={(e) => setDiscrepancyOnly(e.target.checked)}
+              onChange={(e) => { setPage(1); setDiscrepancyOnly(e.target.checked); }}
               className="accent-[#051c2c]"
             />
             <span className="text-[#132a42]">{tr("Flagged ≥10% only", "仅显示 ≥10% 异常")}</span>
