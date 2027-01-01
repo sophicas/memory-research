@@ -1154,6 +1154,47 @@ def create_app(
         from memory_intel.orchestration.history import query_history
         return query_history(resolved_data, reporter, hs6, flow, partner)
 
+    # Direction is independent of the customs authority that supplied the value.
+    origin_sql = "IF(flow='export', reporter, partner)"
+    destination_sql = "IF(flow='export', partner, reporter)"
+
+    @app.get("/api/history/pair")
+    def pair_history(country: str = Query(pattern="^[A-Z]{2}$"),
+                     hs6: str = Query(pattern="^[0-9]{6}$"),
+                     flow: str = Query(pattern="^(export|import)$"),
+                     partner: str = Query("", pattern="^[A-Z]{0,2}$")):
+        root = resolved_data / "history"
+        pointer = root / "active.txt"
+        version = pointer.read_text(encoding="ascii").strip() if pointer.is_file() else ""
+        files = sorted(map(str, (root / version).glob("panel_*.parquet"))) if re.fullmatch(
+            r"v[0-9]{8}_[0-9]{6}", version) else []
+        files += national_files + subscription_files
+        if not files:
+            return dict(series=[], partners=[], sources=[], countries=[])
+        focus, other = (origin_sql, destination_sql) if flow == "export" else (destination_sql, origin_sql)
+        with history_panel.cursor(files, "routes") as db:
+            countries = db.execute("""
+                SELECT reporter FROM panel WHERE hs6=?
+                UNION SELECT partner FROM panel WHERE hs6=? ORDER BY 1
+            """, [hs6, hs6]).fetchall()
+            db.execute(f"""CREATE TEMP TABLE pair_scope AS
+                SELECT month, {other} AS counterpart, usd, source_id, valuation, flow
+                FROM panel WHERE hs6=? AND {focus}=? AND usd IS NOT NULL""", [hs6, country])
+            series = db.execute("""
+                SELECT month, round(sum(usd),2) FROM pair_scope
+                WHERE ?='' OR counterpart=? GROUP BY month ORDER BY month
+            """, [partner, partner]).fetchall()
+            partners = db.execute("""
+                SELECT counterpart, round(sum(usd),2), NULL FROM pair_scope
+                WHERE month=(SELECT max(month) FROM pair_scope)
+                GROUP BY counterpart ORDER BY 2 DESC, 1
+            """).fetchall()
+            sources = db.execute("""
+                SELECT DISTINCT source_id, valuation, flow FROM pair_scope
+                WHERE ?='' OR counterpart=? ORDER BY ALL
+            """, [partner, partner]).fetchall()
+        return dict(series=series, partners=partners, sources=sources, countries=[r[0] for r in countries])
+
     @app.get("/api/industry/mix")
     def industry_mix():
         import duckdb
@@ -1890,6 +1931,8 @@ def create_app(
         counting: str = Query("routes", pattern="^(routes|declarations)$"),
         date_from: str | None = Query(default=None),
         date_to: str | None = Query(default=None),
+        origin: str | None = Query(default=None),
+        destination: str | None = Query(default=None),
         reporter: str | None = Query(default=None),
         partner: str | None = Query(default=None),
         flow: str | None = Query(default=None),
@@ -1940,7 +1983,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="No history parquet files found.")
 
         cache_key = (
-            vintage, counting,
+            vintage, counting, origin, destination,
             (date_from or "").strip(),
             (date_to or "").strip(),
             (reporter or "").strip().upper(),
@@ -2017,6 +2060,10 @@ def create_app(
                 canonical = aliases.get(code, code)
                 return [canonical] + [k for k,v in aliases.items() if v == canonical]
 
+            for endpoint, expression in ((origin, origin_sql), (destination, destination_sql)):
+                if endpoint and endpoint.strip():
+                    clauses.append(f"{expression} IN ?")
+                    params.append(country_filter(endpoint.strip().upper()))
             if reporter and reporter.strip():
                 key = reporter.strip().upper()
                 clauses.append("UPPER(reporter) IN ?")
@@ -2051,6 +2098,8 @@ def create_app(
             where_sql = " AND ".join(clauses)
 
             sort_col_map = {
+                "origin": origin_sql,
+                "destination": destination_sql,
                 "period_key": "month",
                 "reporter_name_native": "reporter",
                 "partner_name_native": "partner",

@@ -1,3 +1,4 @@
+import { iso2ToName, formatCountryOption } from "../lib/countryLabels";
 import { economyName } from "../economyNames";
 import { CountingRule } from "../components/CountingRule";
 import { SearchableCountrySelect } from "../components/SearchableCountrySelect";
@@ -24,6 +25,8 @@ import type { TradeObservation, TradeResponse } from "../types";
 const FILTER_KEYS = [
   "date_from",
   "date_to",
+  "origin",
+  "destination",
   "reporter",
   "partner",
   "flow",
@@ -44,6 +47,8 @@ type FilterKey = (typeof FILTER_KEYS)[number];
 const FILTER_LABELS: Record<FilterKey, { en: string; zh: string }> = {
   date_from: { en: "Date From", zh: "起始月份" },
   date_to: { en: "Date To", zh: "结束月份" },
+  origin: { en: "Origin", zh: "起运地" },
+  destination: { en: "Destination", zh: "目的地" },
   reporter: { en: "Reporter", zh: "报告经济体" },
   partner: { en: "Partner", zh: "贸易伙伴" },
   flow: { en: "Flow", zh: "贸易流向" },
@@ -70,6 +75,18 @@ export function TradePage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedRow, setSelectedRow] = useState<TradeObservation | null>(null);
   const [compareMode, setCompareMode] = useState<"line" | "area" | "bar" | "indexed">("line");
+
+  const routes = data?.counting === "routes" && !searchParams.has("reporter") && !searchParams.has("partner");
+  const countries = [...new Set([...(data?.facets?.reporters ?? []), ...(data?.facets?.partners ?? [])])].sort();
+  const endpoint = (row: TradeObservation, first: boolean) => {
+    const fromReporter = first !== (routes && row.flow_code === "import");
+    const code = fromReporter ? row.reporter_code_native : row.partner_code_native;
+    const name = fromReporter ? row.reporter_name_native : row.partner_name_native;
+    return <div>
+      <div className="font-medium text-slate-900">{code?.length === 2 ? iso2ToName(code, chinese) : economyName(code, name, chinese)}</div>
+      <div className="code-mono text-[10px] text-slate-500">{code}</div>
+    </div>;
+  };
 
   const sortBy = searchParams.get("sort_by") ?? "period_key";
   const sortDir = (searchParams.get("sort_dir") ?? "desc") as "asc" | "desc";
@@ -138,45 +155,31 @@ export function TradePage() {
         header: () => (
           <button
             type="button"
-            onClick={() => toggleSort("reporter_name_native")}
+            onClick={() => toggleSort(routes ? "origin" : "reporter_name_native")}
             className="inline-flex items-center gap-1 hover:text-sky-700"
           >
-            {tr("Reporter", "报告经济体")} <ArrowUpDown className="h-3 w-3" />
+            {routes ? tr("Origin", "起运地") : tr("Reporter", "报告经济体")} <ArrowUpDown className="h-3 w-3" />
           </button>
         ),
-        cell: (info) => (
-          <div>
-            <div className="font-medium text-slate-900">{economyName(info.row.original.reporter_code_native,info.getValue(),chinese)}</div>
-            <div className="code-mono text-[10px] text-slate-500">
-              {info.row.original.reporter_code_native}
-            </div>
-          </div>
-        ),
+        cell: (info) => endpoint(info.row.original, true),
       }),
       columnHelper.accessor("partner_name_native", {
         header: () => (
           <button
             type="button"
-            onClick={() => toggleSort("partner_name_native")}
+            onClick={() => toggleSort(routes ? "destination" : "partner_name_native")}
             className="inline-flex items-center gap-1 hover:text-sky-700"
           >
-            {tr("Partner", "贸易伙伴")} <ArrowUpDown className="h-3 w-3" />
+            {routes ? tr("Destination", "目的地") : tr("Partner", "贸易伙伴")} <ArrowUpDown className="h-3 w-3" />
           </button>
         ),
-        cell: (info) => (
-          <div>
-            <div className="font-medium text-slate-900">{economyName(info.row.original.partner_code_native,info.getValue(),chinese)}</div>
-            <div className="code-mono text-[10px] text-slate-500">
-              {info.row.original.partner_code_native}
-            </div>
-          </div>
-        ),
+        cell: (info) => endpoint(info.row.original, false),
       }),
       columnHelper.accessor("flow_code", {
-        header: tr("Flow", "流向"),
+        header: routes ? tr("Evidence", "申报依据") : tr("Flow", "流向"),
         cell: (info) => (
           <span className="code-mono text-[11px] uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-            {formatFlowLabel(info.getValue(), chinese)}
+            {routes ? (info.getValue() === "import" ? tr("Import fill", "进口补缺") : tr("Export", "出口申报")) : formatFlowLabel(info.getValue(), chinese)}
           </span>
         ),
       }),
@@ -230,7 +233,7 @@ export function TradePage() {
       }),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sortBy, sortDir, searchParams, chinese]
+    [sortBy, sortDir, searchParams, chinese, routes]
   );
 
   const table = useReactTable({
@@ -435,7 +438,12 @@ export function TradePage() {
             <Filter className="h-3.5 w-3.5 text-[#334e68]" aria-hidden="true" />
             <span>{tr("Filters", "筛选")}</span>
             {data?.counting && <CountingRule value={searchParams.get("counting")==="declarations"?"declarations":"routes"}
-              onChange={value=>updateFilter("counting",value)}/>}
+              onChange={value=>{
+                const next = new URLSearchParams(searchParams);
+                for (const field of ["origin","destination","partner","reporter","flow","sort_by","page"]) next.delete(field);
+                next.set("counting", value);
+                setSearchParams(next, {replace:true});
+              }}/>}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             {data?.local_preview ? (
@@ -499,6 +507,16 @@ export function TradePage() {
               className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42] code-mono"
             />
           </label>
+          {routes ? (["origin", "destination"] as const).map(key => (
+            <label className="space-y-1" key={key}>
+              <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS[key].en,FILTER_LABELS[key].zh)}</span>
+              <select className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2 py-1.5 text-[#132a42]"
+                value={searchParams.get(key) ?? ""} onChange={e=>updateFilter(key,e.target.value)}>
+                <option value="">{tr("All countries","全部经济体")}</option>
+                {countries.map(code => <option key={code} value={code}>{formatCountryOption(code, chinese)}</option>)}
+              </select>
+            </label>
+          )) : <>
           <label className="space-y-1">
             <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.reporter.en, FILTER_LABELS.reporter.zh)}</span>
             <select
@@ -538,6 +556,7 @@ export function TradePage() {
               ))}
             </select>
           </label>
+          </>}
           <label className="space-y-1">
             <span className="text-[11px] font-medium text-[#486581]">{tr(FILTER_LABELS.hs_code.en, FILTER_LABELS.hs_code.zh)}</span>
             <select

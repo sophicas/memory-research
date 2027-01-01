@@ -295,11 +295,17 @@ export function OverviewPage() {
             {(["start","finish"] as const).map(field => (
               <label key={field} className="flex items-center gap-1.5">
                 {field === "finish" && <span aria-hidden="true">–</span>}
-                <input required type="month" name={field}
+                {chinese ? (
+                  <select required name={field} aria-label={field === "start" ? "起始月份" : "结束月份"}
+                    defaultValue={field === "start" ? begin : end}
+                    className="rounded-sm border border-[#cbd5e1] bg-white px-2 py-1 text-xs">
+                    {availablePeriods.map(month => <option key={month} value={month}>{month.replace("-", "年")}月</option>)}
+                  </select>
+                ) : <input required type="month" name={field}
                   min={availablePeriods[0]} max={latestMonth || undefined}
                   defaultValue={field === "start" ? begin : end}
                   aria-label={field === "start" ? tr("From month","起始月份") : tr("To month","结束月份")}
-                  className="rounded-sm border border-[#cbd5e1] bg-white px-2.5 py-1 text-xs text-[#132a42] focus:outline-none focus:border-[#2251ff]"/>
+                  className="rounded-sm border border-[#cbd5e1] bg-white px-2.5 py-1 text-xs text-[#132a42] focus:outline-none focus:border-[#2251ff]"/>}
               </label>
             ))}
             <button type="submit" className="rounded-sm bg-[#102a43] px-3 py-1.5 text-white hover:bg-[#234664]">
@@ -540,7 +546,11 @@ export function OverviewPage() {
                         HS {p.hs6} · {tr(`${p.obs_count} rows`, `${p.obs_count} 条`)}
                       </div>
                       <div className="font-semibold text-sm text-[#051c2c] mt-0.5 leading-snug">
-                        {p.label}
+                        {chinese ? ({
+                          "854232": "各类存储芯片",
+                          "852351": "固态存储设备（含固态硬盘）",
+                          "847330": "计算机零部件（含内存模组，宽口径代理指标）",
+                        } as Record<string,string>)[p.hs6] ?? p.label : p.label}
                       </div>
                     </div>
                     <span className="code-mono text-[11px] font-semibold px-1.5 py-0.5 rounded-sm bg-[#e2e8f0] text-[#051c2c] shrink-0">

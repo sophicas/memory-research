@@ -487,3 +487,27 @@ for (const zh of [false, true]) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const zh of [false, true]) {
+  test('pair explorer keeps A as the reference country ' + (zh ? 'ZH' : 'EN'), async ({page}) => {
+    await page.setViewportSize({width:1440,height:900});
+    if (zh) await page.addInitScript(() => localStorage.setItem("language", "zh-CN"));
+    await page.route("**/api/history/pair?*", route => {
+      const q = new URL(route.request().url()).searchParams;
+      const selected = q.get("country") === "US" && q.get("partner") === "JP";
+      const outgoing = q.get("flow") === "export";
+      return route.fulfill({json:{
+        countries:["US","JP","NL"], partners:[],
+        series:selected ? [["2026-01", outgoing ? 10 : 22]] : [],
+        sources:selected ? [["trade_jp_estat", outgoing ? "CIF" : "FOB", outgoing ? "import" : "export"]] : [],
+      }});
+    });
+    await page.goto("/");
+    const card=page.locator("section").filter({has:page.getByRole("heading",{name:zh?"国别贸易配对查询":"Country Pair Explorer"})}).last();
+    await card.getByRole("combobox",{name:zh?"经济体 A":"Country A"}).selectOption("US");
+    await card.getByRole("combobox",{name:zh?"经济体 B":"Country B"}).selectOption("JP");
+    await expect(card).toContainText(zh?"进口补缺":"Import fill");
+    await expect(card).toContainText("-$12");
+    if (zh) await expect(page.getByLabel("起始月份").first()).toContainText("年");
+  });
+}

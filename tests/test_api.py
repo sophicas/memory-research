@@ -508,6 +508,17 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path,
     assert sum(route["value_usd"] for route in compact["all_corridors"]) == 215
     assert api_client.get("/api/overview/history").json()["all_corridors"] == overview["all_corridors"]
 
+    for origin, dest, expected in [("DE", "FR", [100, 0]), ("FR", "DE", [90]), ("JP", "FR", [7])]:
+        filters = dict(origin=origin, destination=dest, hs_code="854232")
+        trade = api_client.get("/api/trade/history", params=filters).json()
+        assert trade["total_count"] == len(expected)
+        for country, partner, flow in [(origin, dest, "export"), (dest, origin, "import")]:
+            query = dict(country=country, partner=partner, hs6="854232", flow=flow)
+            pair = api_client.get("/api/history/pair", params=query).json()
+            assert [r[1] for r in pair["series"]] == expected
+            assert pair["sources"][0][2] == ("export" if origin == "DE" else "import")
+            assert "JP" in pair["countries"]
+
     params = dict(flow="import", reporter="FR", partner="DE", hs_code="854232")
     assert api_client.get("/api/trade/history", params=params).json()["total_count"] == 0
     params["counting"] = "declarations"

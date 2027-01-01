@@ -4,18 +4,20 @@ import { useI18n } from "../i18n";
 import { formatCountryOption, HS6_NAMES, iso2ToFlag, iso2ToName } from "../lib/countryLabels";
 
 type HistoryResponse = {
-  series: [string, string, number | null, number | null, number | null][];
+  series: [string, number | null][];
+  countries: string[];
+  sources: [string, string, string][];
   partners: [string, number | null, number | null][];
 };
 
-const EU_REPORTERS = [
+const DEFAULT_COUNTRIES = [
   "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR",
   "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO",
-  "SE", "SI", "SK",
+  "SE", "SI", "SK", "US", "JP",
 ];
 
 const COMMON_PARTNERS = [
-  ...EU_REPORTERS,
+  ...DEFAULT_COUNTRIES,
   "CN", "TW", "KR", "JP", "US", "HK", "SG", "MY", "VN", "TH", "PH", "ID",
   "IN", "GB", "CH", "CA", "MX", "BR", "IL", "AU", "AE", "TR", "NO",
 ];
@@ -47,10 +49,12 @@ export function CountryPairExplorer() {
   useEffect(() => {
     const ctrl = new AbortController();
     setLoading(true);
+    setImportData(null);
+    setExportData(null);
     const fetchOne = async (f: "import" | "export") => {
-      const q = new URLSearchParams({ reporter, hs6, flow: f });
+      const q = new URLSearchParams({ country: reporter, hs6, flow: f });
       if (partner) q.set("partner", partner);
-      const r = await fetch("/api/history?" + q, { signal: ctrl.signal });
+      const r = await fetch("/api/history/pair?" + q, { signal: ctrl.signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return (await r.json()) as HistoryResponse;
     };
@@ -63,13 +67,7 @@ export function CountryPairExplorer() {
       .then(([imp, exp]) => {
         setImportData(imp);
         setExportData(exp);
-        const ref = imp ?? exp;
-        if (!partner && ref?.partners?.length) {
-          const codes = ref.partners
-            .map((p) => p[0])
-            .filter((c) => c && c.length === 2);
-          setPartnerList(Array.from(new Set(codes)));
-        }
+        setPartnerList((imp ?? exp)?.countries.filter(code => /^[A-Z]{2}$/.test(code)) ?? []);
       })
       .catch((e) => {
         if (e.name !== "AbortError") {
@@ -91,9 +89,16 @@ export function CountryPairExplorer() {
   }, [partnerList, chinese]);
 
   const { periods, impVals, expVals, gapVals } = useMemo(() => {
-    const impMap = new Map((importData?.series ?? []).map((x) => [x[0], x[2]]));
-    const expMap = new Map((exportData?.series ?? []).map((x) => [x[0], x[2]]));
-    const allPeriods = Array.from(new Set([...impMap.keys(), ...expMap.keys()])).sort();
+    const impMap = new Map((importData?.series ?? []).map((x) => [x[0], x[1]]));
+    const expMap = new Map((exportData?.series ?? []).map((x) => [x[0], x[1]]));
+    const observed = [...impMap.keys(), ...expMap.keys()].sort();
+    const allPeriods: string[] = [];
+    // A missing calendar month must break the line, even when both directions are absent.
+    for (let month = observed[0]; month && month <= observed[observed.length - 1];) {
+      allPeriods.push(month);
+      const [year, number] = month.split("-").map(Number);
+      month = new Date(Date.UTC(year, number, 1)).toISOString().slice(0, 7);
+    }
     const impV = allPeriods.map((p) => impMap.get(p) ?? null);
     const expV = allPeriods.map((p) => expMap.get(p) ?? null);
     const gapV = allPeriods.map((_, i) =>
@@ -181,14 +186,20 @@ export function CountryPairExplorer() {
       <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 border-b border-[#edf0f4]">
         <div>
           <h2 className="font-editorial text-base text-[#051c2c]">
-            {tr("Country Pair Explorer (2017–2026)", "国别贸易配对查询 (2017–2026)")}
+            {tr("Country Pair Explorer", "国别贸易配对查询")}
           </h2>
           <p className="text-[11px] text-[#64748b] mt-0.5">
             {tr(
-              "Select any reporter and partner with flags & full names. Use Both to compare exports, imports, and the trade gap.",
-              "按国旗与国家全称选择报告方和贸易伙伴。选择“双向”可同时查看进出口与贸易差额。"
+              "Out goes from A to B. In goes from B to A. Import reports fill missing exports.",
+              "出口为 A → B，进口为 B → A。出口申报缺失时采用进口方记录。"
             )}
           </p>
+          {!loading && <div className="flex gap-1 flex-wrap mt-1">
+            {Array.from(new Set([...(exportData?.sources ?? []), ...(importData?.sources ?? [])]
+              .map(([id, basis, side]) => [id.replace(/^trade_/, ""), basis,
+                side === "import" ? tr("Import fill","进口补缺") : tr("Export","出口申报")].join(" · "))))
+              .map(text => <span key={text} className="rounded bg-slate-100 px-2 py-1 text-[10px]">{text}</span>)}
+          </div>}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           {latestExp !== null && (
@@ -217,14 +228,14 @@ export function CountryPairExplorer() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
         <label className="block space-y-1">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
-            {tr("Reporter", "报告方")}
+            {tr("Country A", "经济体 A")}
           </span>
           <select
             value={reporter}
-            onChange={(e) => setReporter(e.target.value)}
+            onChange={(e) => { if (partner === e.target.value) setPartner(reporter); setReporter(e.target.value); }}
             className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42]"
           >
-            {EU_REPORTERS.map((code) => (
+            {partnerOptions.map((code) => (
               <option key={code} value={code}>
                 {formatCountryOption(code, chinese)}
               </option>
@@ -234,15 +245,15 @@ export function CountryPairExplorer() {
 
         <label className="block space-y-1">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
-            {tr("Partner", "贸易伙伴")}
+            {tr("Country B", "经济体 B")}
           </span>
           <select
             value={partner}
             onChange={(e) => setPartner(e.target.value)}
             className="w-full rounded-sm border border-[#c2cbd6] bg-white px-2.5 py-1.5 text-[#132a42]"
           >
-            <option value="">🌐 {tr("All Partners (World)", "全部伙伴（全球）")}</option>
-            {partnerOptions.map((code) => (
+            <option value="">🌐 {tr("All observed partners", "全部有记录的伙伴")}</option>
+            {partnerOptions.filter(code => code !== reporter).map((code) => (
               <option key={code} value={code}>
                 {formatCountryOption(code, chinese)}
               </option>
@@ -326,7 +337,7 @@ export function CountryPairExplorer() {
         </div>
       ) : periods.length === 0 ? (
         <div className="h-[180px] grid place-items-center text-xs text-[#64748b]">
-          {tr("No observations for this reporter/partner pair.", "该配对暂无贸易观测值。")}
+          {tr("No observations for this pair.", "该配对暂无贸易观测值。")}
         </div>
       ) : (
         <EChartBox
