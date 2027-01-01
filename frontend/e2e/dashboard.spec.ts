@@ -658,6 +658,7 @@ for (const zh of [false, true]) {
     await page.route("**/api/industry/mix", r => r.fulfill({json:{rows:[...rows,...comparison]}}));
     await page.goto("/industry");
     const chart = page.getByRole("region", {name:zh?"月度结构":"Monthly mix"});
+    await expect(page.getByText(zh?"未单独申报":"Not reported separately",{exact:true})).toBeVisible();
     await expect(chart.locator(":scope > div")).toHaveCount(12);
     const range = page.getByLabel(zh?"结构统计时段":"Mix period");
     await range.selectOption("36");

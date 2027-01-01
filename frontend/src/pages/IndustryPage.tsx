@@ -348,10 +348,12 @@ export function IndustryPage() {
                     style={{ background: palette[i] }}
                   />
                   {display(l)}
-                  <strong className="block text-lg tabular-nums text-[#051c2c]">
+                  {l==="NAND" && current.count>0 && !current.values.has(l)
+                    ? <strong className="block text-xs mt-1 text-[#486581]">{tr("Not reported separately","未单独申报")}</strong>
+                    : <strong className="block text-lg tabular-nums text-[#051c2c]">
                     {!current.values.has(l) ? "—" : scale==="share"
                       ? share(current.values.get(l)!,current.total) : "$"+fmt(current.values.get(l)!)}
-                  </strong>
+                  </strong>}
                 </span>
               ))}
             </div>
@@ -425,8 +427,8 @@ export function IndustryPage() {
         )}
         <p className="text-xs">
           {tr(
-            "— means no separate share is available. Flash may include NAND. Other includes unclassified memory. HBM is not separately identifiable.",
-            "横线表示无法单列占比。未细分的闪存可能包括 NAND，其他类别包含未分类的存储芯片。HBM 无法单列。",
+            "Only customs codes specific to NAND or NOR count toward those types. Unspecified Flash may include either. A dash means unavailable. Other includes unclassified memory. HBM is not separately identifiable.",
+            "仅当海关编码明确区分 NAND 或 NOR 时才单独统计。未细分闪存可能包含两者。横线表示数据不可用。其他类别包含未分类的存储芯片。HBM 无法单列。",
           )}
         </p>
       </section>

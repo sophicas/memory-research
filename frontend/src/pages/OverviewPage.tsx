@@ -46,6 +46,8 @@ function OverviewVisit() {
   const identified = detail.filter(row => identifiedTechnology(row.label))
     .reduce((sum,row) => sum + row[side], 0);
   const denominator = detail.reduce((sum,row) => sum + row[side], 0);
+  const flash = detail.filter(row => row.label.toUpperCase() === "FLASH");
+  const flashValue = flash.reduce((sum,row) => sum + row[side], 0);
   const [allReports, setAllReports] = useOverviewState<boolean>("OverviewPage.allReports", false);
   const [loadingScope, setLoadingScope] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -617,7 +619,7 @@ function OverviewVisit() {
                 {tr("Memory IC Detail (Eurostat CN8)", "存储芯片明细（Eurostat CN8）")}
               </h2>
               <p className="text-[11px] text-[#64748b] mt-0.5">
-                {tr("Mixed packages and unspecified ICs cannot be allocated by technology. Flash includes more than NAND. HBM is not reported separately.", "混合封装和未细分芯片无法按技术分配。闪存包含 NAND 等类型，海关编码不单列 HBM。")}
+                {tr("CN8 groups NAND and NOR under Flash. Their individual values are unknown. Mixed packages and unspecified ICs cannot be split by technology. HBM is not reported separately.", "CN8 将 NAND 和 NOR 合并计入闪存，无法确定各自金额。混合封装和未细分芯片无法按技术分配。海关编码不单列 HBM。")}
               </p>
               {data.cn8_breakdown[0].start < "2017-01" && (
                 <p className="text-[11px] text-[#64748b] mt-1">
@@ -644,6 +646,10 @@ function OverviewVisit() {
                 <span>{tr("Technology identified","可识别技术")} <strong>{(100 * identified / denominator).toFixed(1)}%</strong></span>
                 <span>{tr("Mixed or unspecified","混合或未细分")} <strong>{(100 - 100 * identified / denominator).toFixed(1)}%</strong></span>
               </div>
+              {flashValue > 0 && <p className="mt-2">
+                {tr("Flash · NAND/NOR split unavailable","闪存 · 无法区分 NAND 与 NOR")} <strong>{fmtUsdMillions(flashValue)} · {(100 * flashValue / denominator).toFixed(1)}%</strong>
+                {" · CN8 "}{flash.map(row => row.cn8).sort().join(" + ")}
+              </p>}
               {check && <details className="mt-2">
                 <summary className="cursor-pointer">{tr("HS6 comparison","HS6 对账")} · {check.months} {tr("shared months","个共同月份")} · {check.shortfall || check.excess
                   ? tr("Unmatched value","未匹配金额") + " " + fmtUsdMillions(check.shortfall + check.excess)

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from memory_intel.api.app import create_app
 from memory_intel.ingestion.registry import build_default_registry
-from memory_intel.orchestration.national import memory_label
+from memory_intel.orchestration.national import detail_label, memory_label
 from scripts.refresh_disclosures import fetch_twse
 from scripts.refresh_national import build
 
@@ -30,11 +30,22 @@ V = "v20261231_100000"
         ("import", "029", "", "Other RAM"),
         ("import", "911", "不明", "Unspecified ICs"),
         ("import", "001", "スタティックランダムアクセスメモリー", "SRAM"),
-        ("export", "001", "ＮＡＮＤ型フラッシュメモリー", "NAND"),
+        ("export", "001", "ＮＡＮＤ型フラッシュメモリー", "Flash"),
     ],
 )
 def test_jp_schedule(flow, suffix, text, expected):
     assert memory_label("trade_jp_estat", flow, "854232" + suffix, text) == expected
+
+
+@pytest.mark.parametrize("classify", [memory_label, detail_label])
+def test_flash_subtype_requires_schedule_evidence(classify):
+    for label in ("NAND", "ＮＯＲ", "NAND/NOR Flash", "ナンド"):
+        assert classify("trade_us_census", "import", "8542320099", label, "2025-01") == "Flash"
+        assert classify("trade_jp_estat", "export", "854232921", label, "2025-01") == "Flash"
+        assert classify("trade_jp_estat", "export", "854232100", label, "2025-01") == "Unmounted memory"
+    assert classify("trade_us_census", "import", "8542320099", "DRAM + NAND", "2025-01") == "Unspecified ICs"
+    assert classify("trade_us_census", "import", "8542320099", "DRAM", "2025-01") == "DRAM"
+    assert memory_label("trade_us_census", "import", "8542320099", "Neither RAM nor ROM", "2025-01") == "Unspecified ICs"
 
 
 @pytest.mark.parametrize("month,revision", [

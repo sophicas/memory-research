@@ -199,6 +199,13 @@ JP_MEMORY = {
 }
 
 
+def _flash_family(text):
+    # Only dated, flow-specific schedule mappings may name NAND or NOR.
+    # A legacy subtype label or free text can at most identify the family.
+    # Avoid the English conjunction in descriptions such as "neither RAM nor ROM".
+    return text.strip() == "NOR" or bool(re.search(r"(?<![A-Z])NAND(?![A-Z])|ナンド", text))
+
+
 def memory_label(source, flow, code, description, month=None):
     text = unicodedata.normalize("NFKC", str(description or "")).upper()
     if source == "trade_jp_estat":
@@ -211,20 +218,19 @@ def memory_label(source, flow, code, description, month=None):
             ("ダイナミック", "DRAM"),
             ("スタティック", "SRAM"),
             ("フラッシュ", "FLASH"),
-            ("ナンド", "NAND"),
         ):
             text = text.replace(term, tag)
-    tags = {t for t in ("DRAM", "SRAM", "NAND", "FLASH") if t in text}
-    if "NAND" in tags:
-        tags.discard("FLASH")
+    tags = {t for t in ("DRAM", "SRAM", "FLASH") if t in text}
+    if _flash_family(text):
+        tags.add("FLASH")
     if len(tags) != 1:
         return "Unspecified ICs"
     return "Flash" if "FLASH" in tags else tags.pop()
 
 
 def detail_label(source, flow, code, label, month=None):
-    """Correct existing Japanese vintages without changing the underlying files."""
-    if source == "trade_jp_estat":
+    """Apply the same schedule rules to legacy labels without rewriting vintages."""
+    if source == "trade_jp_estat" or _flash_family(unicodedata.normalize("NFKC", str(label)).upper()):
         return memory_label(source, flow, code, label, month)
     return label
 
