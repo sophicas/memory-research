@@ -14,10 +14,12 @@ import { fmtUsd, fmtUsdMillions } from "../lib/format";
 import { formatFlowLabel } from "../lib/labels";
 import { ChartChoices } from "../components/ChartControls";
 import { EChartBox } from "../components/EChartBox";
-import { WorldMap } from "../components/WorldMap";
+import { WorldMap, preloadWorld } from "../components/WorldMap";
 import type { OverviewResponse } from "../types";
 
 export function OverviewPage() {
+  // Start the map download alongside history. WorldMap handles retries and errors.
+  useEffect(() => { void preloadWorld().catch(() => {}); }, []);
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [counting,setCounting] = useState<Counting>("routes");

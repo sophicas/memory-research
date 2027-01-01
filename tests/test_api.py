@@ -420,6 +420,15 @@ def test_history_counts_each_direction_once_before_filters(api_client, tmp_path,
     path = "/api/overview/history?corridor=DEU-FRA"
     response = api_client.get("/api/industry/mix").json()
     assert response["cn8_vintage"] == cn.name
+    pointer = cn.parent / "active.txt"
+    for encoding in ("gzip", "identity", "gzip;q=0"):
+        cached = api_client.get("/api/industry/mix", headers={"Accept-Encoding": encoding})
+        assert (cached.headers.get("content-encoding") == "gzip") == (encoding == "gzip")
+        assert "Accept-Encoding" in cached.headers["vary"]
+        assert cached.json() == response
+    pointer.write_text("v20000101_000000_cn", encoding="ascii")
+    assert api_client.get("/api/industry/mix").json()["cn8_vintage"] is None
+    pointer.write_text(cn.name, encoding="ascii")
     mix = response["rows"]
     assert {r["label"] for r in mix} == {"DRAM", "Flash", "Unallocated (XX)"}
     assert all(r["source"] == "trade_eurostat_comext" for r in mix)

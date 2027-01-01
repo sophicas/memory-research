@@ -103,6 +103,17 @@ const NAME_ALIASES: Record<string, string> = {
 };
 
 let registeredMap = false;
+let pendingWorld: Promise<Record<string, unknown>> | undefined;
+
+export function preloadWorld() {
+  if (cachedRawGeo) return Promise.resolve(cachedRawGeo);
+  return pendingWorld ??= api.geoWorld().then(raw => {
+    cachedRawGeo = prepareGeoJson(raw);
+    registeredMap = true;
+    return cachedRawGeo;
+  }).finally(() => { pendingWorld = undefined; });
+}
+
 
 let cachedRawGeo: Record<string, unknown> | null = null;
 const cachedCentroids = new Map<string, [number, number]>();
@@ -323,13 +334,9 @@ export function WorldMap({
       return;
     }
     let cancelled = false;
-    api
-      .geoWorld()
-      .then((raw) => {
+    preloadWorld()
+      .then((prepared) => {
         if (cancelled) return;
-        const prepared = prepareGeoJson(raw);
-        cachedRawGeo = prepared;
-        registeredMap = true;
         setGeoJson(prepared);
         setGeoReady(true);
       })

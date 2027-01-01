@@ -1,6 +1,6 @@
 import { ZeroConflicts, type DeclarationPair } from "./ZeroConflicts";
 import { ProvisionalImports } from "../components/ProvisionalImports";
-import { useEffect, useState } from "react";
+import { memo, useMemo, useEffect, useState } from "react";
 import countries from "i18n-iso-countries";
 import { flagUrl } from "./MapFlags";
 import type { LeadingRoute } from "../types";
@@ -35,6 +35,94 @@ const products: Record<string, [string,string]> = {
 interface CorridorProps {
   selected: string[]; route: LeadingRoute; query: string; chinese: boolean;
 }
+
+type Pair = [number|null,number|null];
+
+function groupByMonth<T extends {month:string}>(rows:T[]) {
+  const groups = new Map<string,T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.month);
+    if (group) group.push(row);
+    else groups.set(row.month, [row]);
+  }
+  return groups;
+}
+
+function summarize(data: History, origin: string) {
+  const spans = data.coverage ?? [];
+  const months = new Map<string,Pair>();
+  const coverage = new Map<string,Set<string>>();
+  const totals = new Map<string,[number|null,number|null]>();
+  const revisions = new Map<string, Set<string>>();
+  let exports = 0, imports = 0, matched = 0, excluded = 0;
+  for (const row of data.rows) {
+
+    const versions = revisions.get(row.month) ?? new Set<string>();
+    versions.add(row.revision || "?");
+    revisions.set(row.month, versions);
+    const amounts = totals.get(row.hs6) ?? [null,null];
+    const side = row.origin === origin ? 0 : 1;
+    const values: Pair = months.get(row.month) ?? [null,null];
+    values[side] = (values[side] ?? 0) + row.value_usd;
+    months.set(row.month, values);
+    const reported = coverage.get(row.month) ?? new Set<string>();
+    reported.add(row.hs6 + side);
+    coverage.set(row.month, reported);
+    amounts[side] = (amounts[side] ?? 0) + row.value_usd;
+    totals.set(row.hs6, amounts);
+    if (row.exporter_usd !== null && row.importer_usd !== null) {
+      if (!row.exporter_evidence?.revision || row.exporter_evidence.revision !== row.importer_evidence?.revision) {
+        excluded++;
+        continue;
+      }
+      exports += row.exporter_usd;
+      imports += row.importer_usd;
+      matched++;
+    }
+  }
+  const expectedProducts = data.products?.length ?? new Set([...totals.keys(),...spans.map(r=>r.hs6)]).size;
+  const peak = Math.max(1,...Array.from(months.values(), ([a,b])=>Math.max(a??0,b??0)));
+  const step = 300/data.periods.length;
+  const series = data.periods.map((period,i)=>{
+    const [a,b] = months.get(period) ?? [null,null];
+    const versions = revisions.get(period);
+    const revision = versions?.size === 1 && !versions.has("?") ? [...versions][0] : null;
+    const comparable = revision && a !== null && b !== null && coverage.get(period)?.size === expectedProducts*2;
+    const net = comparable ? a-b : null;
+    const gross = comparable ? a+b : null;
+    return {period,a,b,net,gross,revision,x:(i+.5)*step};
+  });
+  const versions = [...new Set(data.rows.map(r=>r.revision || "?"))].sort();
+  return {months, totals, revisions, exports, imports, matched, excluded, expectedProducts,
+    peak, step, series, versions, byMonth: groupByMonth(data.rows),
+    chipsByMonth: groupByMonth(data.memory_detail ?? [])};
+}
+
+// Hover moves the cursor without rebuilding hundreds of SVG elements.
+const MonthlyMarks = memo(function MonthlyMarks({series, step, peak}:
+  Pick<ReturnType<typeof summarize>, "series" | "step" | "peak">) {
+  return <>
+    {series.map(({period,x,a,b})=>{
+      const width = Math.min(step*.81,34);
+      const h = (v:number)=>v===0 ? 0 : Math.max(.8,42*v/peak);
+      return <g key={period}>
+        {a===0 && <circle cx={x} cy={44} r={Math.min(1.5,width/2)} fill="#3cc7b6"/>}
+        {b===0 && <circle cx={x} cy={48} r={Math.min(1.5,width/2)} fill="#6099ee"/>}
+        {a!==null && <rect x={x-width/2} width={width} y={46-h(a)} height={h(a)} fill="#3cc7b6"/>}
+        {b!==null && <rect x={x-width/2} width={width} y={46} height={h(b)} fill="#6099ee"/>}
+      </g>;
+    })}
+    {series.map(({period,x,net,revision},i)=>{
+      if (net===null) return null;
+      const prev = series[i-1], y = 46-42*net/peak;
+      return <g key={period}>
+        {prev?.net!=null && prev.revision===revision && <line x1={prev.x} y1={46-42*prev.net/peak} x2={x} y2={y} stroke="white" strokeWidth="1.6"/>}
+        {(step>8 || (prev?.net==null && series[i+1]?.net==null)) &&
+          <circle cx={x} cy={y} r={2} fill="white" stroke="#0b2034"/>}
+      </g>;
+    })}
+  </>;
+});
 
 export function CorridorHistory(props: CorridorProps) {
   const [fullRange, setRange] = useState("");
@@ -76,8 +164,11 @@ function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
     return () => controller.abort();
   }, [pair,requestQuery]);
 
+  const summary = useMemo(() => data ? summarize(data, origin) : null, [data, origin]);
+  const options = useMemo(() => data?.periods.map(m=><option key={m}>{m}</option>), [data]);
+  const names = useMemo(() => new Intl.DisplayNames([chinese?"zh-CN":"en"],{type:"region"}), [chinese]);
   if (failed) return <>{restore}<p>{tr("Monthly detail unavailable","暂无月度明细")}</p></>;
-  if (!data) return <p>{tr("Loading monthly detail…","正在加载月度明细…")}</p>;
+  if (!data || !summary) return <p>{tr("Loading monthly detail…","正在加载月度明细…")}</p>;
   const spans = data.coverage ?? [];
   const pairDates = spans.flatMap(r=>r.pair_first && r.pair_last ? [r.pair_first,r.pair_last] : []).sort();
   const first = pairDates[0], last = pairDates.at(-1);
@@ -107,63 +198,21 @@ function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
   </details>}
   </div>;
   if (!data.rows.length) return <>{availability}<p>{tr("No records in this window. Trade is unknown.","当前时段无记录，贸易额未知。")}</p></>;
-  type Pair = [number|null,number|null];
-  const months = new Map<string,Pair>();
-  const coverage = new Map<string,Set<string>>();
-  const totals = new Map<string,[number|null,number|null]>();
-  const revisions = new Map<string, Set<string>>();
-  let exports = 0, imports = 0, matched = 0, excluded = 0;
-  for (const row of data.rows) {
-
-    const versions = revisions.get(row.month) ?? new Set<string>();
-    versions.add(row.revision || "?");
-    revisions.set(row.month, versions);
-    const amounts = totals.get(row.hs6) ?? [null,null];
-    const side = row.origin === origin ? 0 : 1;
-    const values: Pair = months.get(row.month) ?? [null,null];
-    values[side] = (values[side] ?? 0) + row.value_usd;
-    months.set(row.month, values);
-    const reported = coverage.get(row.month) ?? new Set<string>();
-    reported.add(row.hs6 + side);
-    coverage.set(row.month, reported);
-    amounts[side] = (amounts[side] ?? 0) + row.value_usd;
-    totals.set(row.hs6, amounts);
-    if (row.exporter_usd !== null && row.importer_usd !== null) {
-      if (!row.exporter_evidence?.revision || row.exporter_evidence.revision !== row.importer_evidence?.revision) {
-        excluded++;
-        continue;
-      }
-      exports += row.exporter_usd;
-      imports += row.importer_usd;
-      matched++;
-    }
-  }
-  const expectedProducts = data.products?.length ?? new Set([...totals.keys(),...spans.map(r=>r.hs6)]).size;
+  const {months, totals, revisions, exports, imports, matched, excluded, expectedProducts,
+    peak, step, series, versions, byMonth, chipsByMonth} = summary;
   const evidence = (code:string, period:string) => {
-    const rows = data.rows.filter(r=>r.origin===code && r.month===period);
+    const rows = (byMonth.get(period) ?? []).filter(r=>r.origin===code);
     if (!rows.length) return "—";
     const mirrors = rows.filter(r=>r.exporter_usd==null).length;
     const source = !mirrors ? tr("Direct","直接申报") : mirrors===rows.length ?
       tr("Mirror","镜像申报") : tr("Mixed","混合申报");
     return rows.length < expectedProducts ? source+" · "+tr("Partial","部分覆盖") : source;
   };
-  const peak = Math.max(1,...Array.from(months.values(), ([a,b])=>Math.max(a??0,b??0)));
-  const step = 300/data.periods.length;
-  const series = data.periods.map((period,i)=>{
-    const [a,b] = months.get(period) ?? [null,null];
-    const versions = revisions.get(period);
-    const revision = versions?.size === 1 && !versions.has("?") ? [...versions][0] : null;
-    const comparable = revision && a !== null && b !== null && coverage.get(period)?.size === expectedProducts*2;
-    const net = comparable ? a-b : null;
-    const gross = comparable ? a+b : null;
-    return {period,a,b,net,gross,revision,x:(i+.5)*step};
-  });
   const month = focus || Array.from(months.keys()).at(-1)!;
   const money = (v?:number|null) => v == null ? "—" : dollars.format(v);
   const current = series.find(p=>p.period===month)!;
   const signed = (v:number|null) => v===null ? "—" : (v>0 ? "+" : "")+money(v);
   const comparableCount = series.filter(p=>p.net!==null).length;
-  const versions = [...new Set(data.rows.map(r=>r.revision || "?"))].sort();
   const crossesBreak = versions.length > 1;
   const detailVersion = detailRevision || versions.at(-1)!;
   const periodNet = !crossesBreak && series.every(p=>p.net!==null) ? series.reduce((sum,p)=>sum+p.net!,0) : null;
@@ -179,12 +228,12 @@ function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
     map.set(code,pair);
   };
   const detailKeys = new Set<string>();
-  for (const r of data.rows) {
-    if (whole ? (r.revision || "?") !== detailVersion : r.month!==month) continue;
+  for (const r of whole ? data.rows : byMonth.get(month) ?? []) {
+    if (whole && (r.revision || "?") !== detailVersion) continue;
     add(displayed,r.hs6,r.origin,r.value_usd);
     if (r.hs6==="854232") detailKeys.add(r.month+r.origin);
   }
-  for (const r of data.memory_detail ?? []) {
+  for (const r of whole ? data.memory_detail ?? [] : chipsByMonth.get(month) ?? []) {
     if (!detailKeys.has(r.month+r.origin)) continue;
     add(chips,r.code,r.origin,r.usd);
     titles.set(r.code,r.label);
@@ -203,7 +252,6 @@ function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
     const index=Math.floor((x-bounds.left)/bounds.width*data!.periods.length);
     setFocus(data!.periods[Math.max(0,Math.min(data!.periods.length-1,index))]);
   }
-  const names = new Intl.DisplayNames([chinese?"zh-CN":"en"],{type:"region"});
   function country(code:string) {
     const iso = countries.alpha3ToAlpha2(code);
     if (!iso) return code;
@@ -245,25 +293,9 @@ function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
       <svg viewBox="0 0 300 92" className="w-full" aria-hidden="true">
         <rect x={current.x-step/2} width={step} height="92" fill="#fff" opacity=".09"/>
         <path d="M0 46H300" stroke="#adc7de" strokeOpacity=".6" strokeDasharray="3 2"/>
-        {series.map(({period,x,a,b})=>{
-          const width = Math.min(step*.81,34);
-          const h = (v:number)=>v===0 ? 0 : Math.max(.8,42*v/peak);
-          return <g key={period}>
-            {a===0 && <circle cx={x} cy={44} r={Math.min(1.5,width/2)} fill="#3cc7b6"/>}
-            {b===0 && <circle cx={x} cy={48} r={Math.min(1.5,width/2)} fill="#6099ee"/>}
-            {a!==null && <rect x={x-width/2} width={width} y={46-h(a)} height={h(a)} fill="#3cc7b6"/>}
-            {b!==null && <rect x={x-width/2} width={width} y={46} height={h(b)} fill="#6099ee"/>}
-          </g>;
-        })}
-        {series.map(({period,x,net,revision},i)=>{
-          if (net===null) return null;
-          const prev = series[i-1], y = 46-42*net/peak;
-          return <g key={period}>
-            {prev?.net!=null && prev.revision===revision && <line x1={prev.x} y1={46-42*prev.net/peak} x2={x} y2={y} stroke="white" strokeWidth="1.6"/>}
-            {(period===month || step>8 || (prev?.net==null && series[i+1]?.net==null)) &&
-              <circle cx={x} cy={y} r={period===month?3.4:2} fill="white" stroke="#0b2034"/>}
-          </g>;
-        })}
+        <MonthlyMarks series={series} peak={peak} step={step}/>
+        {current.net!==null && <circle cx={current.x} cy={46-42*current.net/peak}
+          r={3.4} fill="white" stroke="#0b2034"/>}
       </svg>
     </div>
     <div className="flex justify-between"><span>{data.periods[0]}</span>
@@ -290,7 +322,7 @@ function CorridorWindow({route, query, chinese, selected, fullRange, setRange}:
           else{setLocked(false)}
         }}>
         <option value="all">{tr("Full period","整个时段")}</option>
-        {data.periods.map(m=><option key={m}>{m}</option>)}
+        {options}
       </select>
     </div>
     {whole && crossesBreak && <div className="flex flex-wrap items-center gap-1">

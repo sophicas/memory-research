@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import gzip
 import json
+from functools import lru_cache
+from pydantic_core import to_json
 import logging
 import re
 import threading
@@ -100,6 +103,28 @@ _LOCALHOST_ORIGINS = [
     "http://127.0.0.1:5173",
     "http://localhost:5173",
 ]
+
+
+class _CompressedJSON:
+    """Store only compressed bytes. Response headers belong to each request."""
+
+    def __init__(self, body: bytes):
+        self.gzip = gzip.compress(body, compresslevel=4, mtime=0)
+
+    def response(self, request: Request, media_type: str = "application/json") -> Response:
+        accepted = request.headers.get("accept-encoding", "").lower()
+        headers = {"Vary": "Accept-Encoding"}
+        for item in accepted.split(","):
+            coding, _, params = item.strip().partition(";")
+            if coding.strip() != "gzip":
+                continue
+            if not params or re.fullmatch(r"\s*q\s*=\s*(?:1(?:\.0*)?|0?\.\d*[1-9]\d*)", params):
+                headers["Content-Encoding"] = "gzip"
+                return Response(self.gzip, headers=headers, media_type=media_type)
+        if "gzip" in accepted:
+            # Prevent GZipMiddleware from ignoring an explicit q=0.
+            headers["Content-Encoding"] = "identity"
+        return Response(gzip.decompress(self.gzip), headers=headers, media_type=media_type)
 
 
 class RefreshRequest(BaseModel):
@@ -630,7 +655,7 @@ def create_app(
         description="Read-only localhost snapshot API (strictly bound to 127.0.0.1:8000).",
     )
 
-    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_LOCALHOST_ORIGINS,
@@ -1205,13 +1230,25 @@ def create_app(
         return dict(series=series, partners=partners, sources=sources, countries=[r[0] for r in countries],
                     zero_conflicts=conflicts)
 
+    mix_lock = threading.Lock()
+
     @app.get("/api/industry/mix")
-    def industry_mix():
+    def industry_mix(request: Request) -> Response:
+        pointer = resolved_data / "cn8" / "active.txt"
+        vintage = pointer.read_text(encoding="ascii").strip() if pointer.is_file() else ""
+        history = resolved_data / "history" / "active.txt"
+        version = history.read_text(encoding="ascii").strip() if history.is_file() else ""
+        # Serialize cold reads so simultaneous visitors share one DuckDB scan.
+        with mix_lock:
+            payload = cached_mix(pointer, vintage, history, version, national)
+        return payload.response(request)
+
+    @lru_cache(maxsize=1)
+    def cached_mix(pointer: Path, vintage: str, history: Path, version: str,
+                   national: Path | None) -> _CompressedJSON:
         import duckdb
         from memory_intel.orchestration.national import detail_label
         from memory_intel.orchestration.history import CN8_LABELS
-        pointer = resolved_data / "cn8" / "active.txt"
-        vintage = pointer.read_text(encoding="ascii").strip() if pointer.is_file() else ""
         result = []
         with duckdb.connect(config={"threads":2,"memory_limit":"512MB"}) as db:
             for folder, glob, col, source in (
@@ -1230,8 +1267,6 @@ def create_app(
                 result.extend(dict(month=m,flow=f,source=s,label=detail_label(s,f,code,CN8_LABELS.get(k,k),m),usd=v)
                               for m,f,s,k,code,v in rows if v is not None)
             proxies = []
-            history = resolved_data / "history" / "active.txt"
-            version = history.read_text(encoding="ascii").strip() if history.is_file() else ""
             equipment = (sorted(map(str, (history.parent / version).glob("panel_proxy_????-??.parquet")))
                          if re.fullmatch(r"v[0-9]{8}_[0-9]{6}", version) else [])
             files = national_files + subscription_files + equipment
@@ -1244,10 +1279,11 @@ def create_app(
                     WHERE hs6 IN ('848620','848690','847150','847180') AND flow='export'
                     GROUP BY ALL ORDER BY month
                 """, [files]).fetchall()]
-        return {"rows": result, "proxies": proxies, "provisional_jp_imports": jp_provisional,
+        result_body = {"rows": result, "proxies": proxies, "provisional_jp_imports": jp_provisional,
                 "proxy_history_vintage": version if equipment else None,
                 "cn8_vintage": vintage if any(r["source"]=="trade_eurostat_comext" for r in result) else None,
                 "national_vintage": national.name if national else None}
+        return _CompressedJSON(to_json(result_body))
 
     @app.get("/api/context")
     def context_data() -> dict[str, Any]:
@@ -1447,8 +1483,9 @@ def create_app(
     from memory_intel.api.coverage import register_coverage
     register_coverage(app, root, resolved_data, history_panel, national, national_files, subscription_files)
 
-    @app.get("/api/overview/history")
+    @app.get("/api/overview/history", response_model=dict[str, Any])
     def api_overview_history(
+        request: Request,
         corridor: str = Query("", pattern="^([A-Z]{3}-[A-Z]{3})?$"),
         compact: bool = False,
         leaders_only: bool = False,
@@ -1456,7 +1493,7 @@ def create_app(
         hs6: str = Query(default="", pattern="^(854232|852351|847330|848620|848690|847150|847180|core)?$"),
         date_from: str = Query(default="", pattern=r"^(\d{4}-\d{2})?$"),
         date_to: str = Query(default="", pattern=r"^(\d{4}-\d{2})?$"),
-    ) -> dict[str, Any]:
+    ) -> Response | dict[str, Any]:
 
         hist_dir = resolved_data / "history"
         pointer = hist_dir / "active.txt"
@@ -1475,16 +1512,17 @@ def create_app(
         if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", vintage):
             raise HTTPException(status_code=404, detail="Invalid active history pointer.")
         panel_dir = hist_dir / vintage
-        files = sorted(str(p) for p in panel_dir.glob("panel_*.parquet")) + national_files + subscription_files
-        if not files:
-            raise HTTPException(status_code=404, detail="No history parquet files found.")
 
         cn8_pointer = resolved_data / "cn8" / "active.txt"
         cn8_vintage = cn8_pointer.read_text(encoding="ascii").strip() if hs6 in ("", "core", "854232") and cn8_pointer.is_file() else ""
         cache_key = (vintage, counting, cn8_vintage, hs6, date_from, date_to, compact, leaders_only, corridor)
         cached = _overview_history_cache.get(cache_key)
         if cached is not None:
-            return cached
+            return cached.response(request)
+
+        files = sorted(str(p) for p in panel_dir.glob("panel_*.parquet")) + national_files + subscription_files
+        if not files:
+            raise HTTPException(status_code=404, detail="No history parquet files found.")
 
         geo = catalog.load_geography()
         entities = geo.get("entities") or []
@@ -1606,8 +1644,9 @@ def create_app(
                         con, resolved_data, cn8_vintage, rows, a, b, origin, destination),
                     "cn8_vintage": cn8_vintage or None,
                 }
-                _overview_history_cache[cache_key] = result
-                return result
+                payload = _CompressedJSON(to_json(result))
+                _overview_history_cache[cache_key] = payload
+                return payload.response(request)
 
             # Materialize the filtered slice once per cache miss so all
             # downstream aggregations avoid re-evaluating where_sql on panel.
@@ -1934,14 +1973,16 @@ def create_app(
             "deferred_modules": [],
         }
 
-        _overview_history_cache[cache_key] = result
-        return result
+        payload = _CompressedJSON(to_json(result))
+        _overview_history_cache[cache_key] = payload
+        return payload.response(request)
 
     _trade_history_facets_cache = _BoundedLRUCache(maxsize=64)
     _trade_history_cache = _BoundedLRUCache(maxsize=16)
 
-    @app.get("/api/trade/history")
+    @app.get("/api/trade/history", response_model=dict[str, Any])
     def api_trade_history(
+        request: Request,
         counting: str = Query("routes", pattern="^(routes|declarations)$"),
         date_from: str | None = Query(default=None),
         date_to: str | None = Query(default=None),
@@ -1969,7 +2010,7 @@ def create_app(
         sort_dir: str = Query(default="desc"),
         page: int = Query(default=1, ge=1),
         page_size: int = Query(default=50, ge=1, le=500),
-    ) -> dict[str, Any]:
+    ) -> Response | dict[str, Any]:
 
         hist_dir = resolved_data / "history"
         pointer = hist_dir / "active.txt"
@@ -1992,9 +2033,6 @@ def create_app(
         if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}", vintage):
             raise HTTPException(status_code=404, detail="Invalid active history pointer.")
         panel_dir = hist_dir / vintage
-        files = sorted(str(p) for p in panel_dir.glob("panel_*.parquet")) + national_files + subscription_files
-        if not files:
-            raise HTTPException(status_code=404, detail="No history parquet files found.")
 
         cache_key = (
             vintage, counting, origin, destination,
@@ -2017,7 +2055,11 @@ def create_app(
         )
         cached = _trade_history_cache.get(cache_key)
         if cached is not None:
-            return cached
+            return cached.response(request)
+
+        files = sorted(str(p) for p in panel_dir.glob("panel_*.parquet")) + national_files + subscription_files
+        if not files:
+            raise HTTPException(status_code=404, detail="No history parquet files found.")
 
         con = history_panel.cursor(files, counting)
         try:
@@ -2318,8 +2360,9 @@ def create_app(
                 },
             },
         }
-        _trade_history_cache[cache_key] = result
-        return result
+        payload = _CompressedJSON(to_json(result))
+        _trade_history_cache[cache_key] = payload
+        return payload.response(request)
 
     _trade_facets_cache: dict[str | None, dict[str, list[str]]] = {}
     _trade_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
@@ -3195,15 +3238,17 @@ def create_app(
             return json.loads(status_file.read_text(encoding="utf-8"))
         raise HTTPException(status_code=404, detail=f"Refresh job not found: {job_id}")
 
+    @lru_cache(maxsize=1)
+    def world_asset(mtime_ns: int) -> _CompressedJSON:
+        return _CompressedJSON(geojson_path.read_bytes())
+
     @app.get("/api/geo/world")
-    def api_geo_world() -> Response:
+    def api_geo_world(request: Request) -> Response:
         if not geojson_path.is_file():
             raise HTTPException(status_code=404, detail="Natural Earth GeoJSON asset not found")
-        return FileResponse(
-            path=geojson_path,
-            media_type="application/geo+json",
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
+        response = world_asset(geojson_path.stat().st_mtime_ns).response(request, "application/geo+json")
+        response.headers["Cache-Control"] = "public, max-age=86400"
+        return response
 
     # ------------------------------------------------------------------
     # Static frontend & SPA fallback
