@@ -106,3 +106,15 @@ def test_staged_cn8_controls_and_classification(tmp_path):
             validate_month(db, child, month)
         with pytest.raises(ValueError, match="parent mismatch"):
             check_parents(db, [child], [parent])
+
+
+def test_import_trace_keeps_zero_and_missing_separate():
+    from scripts.trace_cn8 import locate
+    parents = {("2023-01", "DE", p): 0 for p in ("CN", "JP", "KR")}
+    parents["2023-01", "DE", "US"] = 5
+    children = [dict(month="2023-01", reporter="DE", partner=p, flow="import", cn8="85423231", euros=v)
+                for p, v in [("CN", 0), ("KR", 1), ("US", 4), ("MY", 0)]]
+    assert {r["partner"]: r["status"] for r in locate(parents, children)} == {
+        "KR": "excess", "JP": "missing_detail", "MY": "missing_parent", "US": "shortfall"}
+    with pytest.raises(ValueError, match="Duplicate"):
+        list(locate(parents, children + children))

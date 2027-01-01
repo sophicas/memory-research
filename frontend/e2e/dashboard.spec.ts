@@ -571,3 +571,29 @@ for (const zh of [false,true]) {
     expect(csv).toContain("trade_a,FOB,HS2022,trade_b,CIF,HS2022,export");
   });
 }
+
+for (const zh of [false, true]) {
+  test("Industry full history and unreported months " + (zh ? "ZH" : "EN"), async ({page}) => {
+    await page.setViewportSize({width:1440,height:900});
+    if (zh) await page.addInitScript(() => localStorage.setItem("language", "zh-CN"));
+    const rows = Array.from({length:202}, (_,i) => ({
+      month:new Date(Date.UTC(2010,i,1)).toISOString().slice(0,7),
+      flow:"export", source:"trade_eurostat_comext", label:"DRAM", usd:i === 0 ? 0 : 100,
+    })).filter(r => r.month !== "2010-02");
+    await page.route("**/api/industry/mix", r => r.fulfill({json:{rows}}));
+    await page.goto("/industry");
+    const chart = page.getByRole("region", {name:zh?"月度结构":"Monthly mix"});
+    await expect(chart.locator(":scope > div")).toHaveCount(12);
+    const range = page.getByLabel(zh?"结构统计时段":"Mix period");
+    await range.selectOption("36");
+    await expect(chart.locator(":scope > div")).toHaveCount(36);
+    await range.selectOption("0");
+    await expect(chart.locator(":scope > div")).toHaveCount(202);
+    await expect(chart.locator(":scope > div").first()).toContainText("2010-01");
+    await expect(chart.locator(":scope > div").nth(1)).toContainText(zh?"暂无观测值":"No observation");
+    await expect(page.getByText(/201\/202/)).toBeVisible();
+    await expect(page.getByText(/85423210/)).toBeVisible();
+    await range.selectOption("12");
+    await expect(page.getByText(/85423210/)).toHaveCount(0);
+  });
+}

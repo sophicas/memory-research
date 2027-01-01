@@ -150,6 +150,7 @@ export function IndustryPage() {
   const [vintages, setVintages] = useState<{ cn8?: string; national?: string }>(
     {},
   );
+  const [mixRange, setMixRange] = useState(12);
   const [flow, setFlow] = useState("export");
   const [basis, setBasis] = useState("annual");
   const [error, setError] = useState(false);
@@ -187,7 +188,23 @@ export function IndustryPage() {
   const rows = mix.filter(
     (r) => r.source === (source || scope[0]) && r.flow === flow,
   );
-  const months = [...new Set(rows.map((r) => r.month))].sort().slice(-12);
+  const byMonth = new Map<string, Mix[]>();
+  for (const row of rows) {
+    const group = byMonth.get(row.month) ?? [];
+    group.push(row);
+    byMonth.set(row.month, group);
+  }
+  const observed = [...byMonth.keys()].sort();
+  const months: string[] = [];
+  if (observed.length) {
+    const cursor = new Date(observed[observed.length - 1] + "-01T00:00:00Z");
+    while (!mixRange || months.length < mixRange) {
+      const month = cursor.toISOString().slice(0, 7);
+      if (month < observed[0]) break;
+      months.unshift(month);
+      cursor.setUTCMonth(cursor.getUTCMonth() - 1);
+    }
+  }
   const selectedVintage =
     (source || scope[0]) === "trade_eurostat_comext"
       ? vintages.cn8
@@ -255,6 +272,15 @@ export function IndustryPage() {
           <h2 className={heading + " mr-auto"}>
             {tr("Memory IC mix", "存储芯片贸易结构")} · HS 854232
           </h2>
+          <select
+            className={select}
+            aria-label={tr("Mix period", "结构统计时段")}
+            value={mixRange}
+            onChange={(e) => setMixRange(Number(e.target.value))}
+          >
+            {[12, 36, 60].map(n => <option key={n} value={n}>{tr(`Last ${n} months`, `最近 ${n} 个月`)}</option>)}
+            <option value={0}>{tr("Full history", "全部历史")}</option>
+          </select>
           {!!scope.length && (
             <select
               className={select}
@@ -316,8 +342,23 @@ export function IndustryPage() {
                 </span>
               ))}
             </div>
+            <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-600">
+              <span>{months[0]} – {months[months.length - 1]}</span>
+              <span>{tr("Months reported", "已申报月份")} · {months.filter(m => byMonth.has(m)).length}/{months.length}</span>
+            </div>
+            {(source || scope[0]) === "trade_eurostat_comext" && months[0] < "2017-01" && (
+              <p className="text-xs text-slate-600">{tr(
+                "Multichip ICs moved from CN 85423210 to 85423219 in 2017. Multi-component ICs have a separate code, 85423211. Both appear under Other.",
+                "2017 年，多芯片集成电路编码由 CN 85423210 改为 85423219，多元件集成电路另列为 85423211。两类均归入其他或未细分。",
+              )}</p>
+            )}
+            <div role="region" aria-label={tr("Monthly mix", "月度结构")} tabIndex={0}
+              className="max-h-96 overflow-y-auto space-y-2 pr-2" key={`${source}-${flow}-${mixRange}`}>
             {months.map((m) => {
-              const part = rows.filter((r) => r.month === m);
+              const part = byMonth.get(m);
+              if (!part) return <div key={m} className="flex justify-between text-xs text-slate-500">
+                <span>{m}</span><span>{tr("No observation", "暂无观测值")}</span>
+              </div>;
               const total = part.reduce((v, r) => v + r.usd, 0);
               return (
                 <div
@@ -350,6 +391,7 @@ export function IndustryPage() {
                 </div>
               );
             })}
+            </div>
           </div>
         ) : (
           <p>{empty}</p>
