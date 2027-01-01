@@ -4,7 +4,7 @@ Trade-IDDS API specification, Annex 1 and example 1:
 https://tradeidds.censtatd.gov.hk/MetadataLink/ApiSpec/API_eng.pdf
 No raw records, trade values or national release artifacts are published.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 import hashlib
 import json
@@ -28,7 +28,18 @@ def query(adapter, get, start, end, mode, hs, world):
     if not world:
         params.update({axis + "class": "C", axis: "ALL"})
     raw = get(url, params, headers)
-    rows = adapter.parse(raw, world_only=world, partner_axis=axis)
+    payload = json.loads(raw)
+    items = payload.get("dataSet") or []
+    if items:
+        schema = Counter(tuple(sorted(r)) for r in items)
+        print("World" if world else axis, len(items), "schema", schema.most_common(3),
+              "units", Counter(str(r.get("unitEN")) for r in items).most_common(5),
+              "unitless numeric", sum(not r.get("unitEN") and
+                                      adapter._parse_figure(r.get("figure"), idx=i,
+                                                            source_id=adapter.source_id)[0] is not None
+                                      for i, r in enumerate(items)), flush=True)
+    rows = adapter.parse(raw, world_only=world, partner_axis=axis,
+                         allow_unitless_missing=True)
     result = defaultdict(dict)
     for row in rows:
         month = row["period_native"]
@@ -37,7 +48,7 @@ def query(adapter, get, start, end, mode, hs, world):
         if (not start <= month <= end or row["frequency"] != "M"
                 or row["statistic_native"].lower() != "vcm"
                 or str(row["trade_type_native"]) != mode or str(row["product_code_native"]) != hs
-                or row["value_unit"].replace(" ", "") != "HK$'000"
+                or (amount is not None and row["value_unit"].replace(" ", "") != "HK$'000")
                 or (not world and (len(partner) != 2 or partner == "HK"))
                 or partner in result[month]
                 or amount is not None and (amount < 0 or not math.isfinite(amount))):

@@ -935,6 +935,9 @@ class HongKongCensusAdapter(BaseSourceAdapter):
                 )
             for fname in required_fields:
                 if fname not in item or item[fname] is None or str(item[fname]).strip() == "":
+                    if fname == "unitEN" and kwargs.get("allow_unitless_missing", False):
+                        if self._parse_figure(item.get("figure"), idx=idx, source_id=self.source_id)[0] is None:
+                            continue
                     raise AdapterFetchError(
                         self.config.source_id,
                         f"Trade-IDDS dataSet[{idx}] missing required field '{fname}'.",
@@ -943,7 +946,7 @@ class HongKongCensusAdapter(BaseSourceAdapter):
             if world_only and any(str(item.get(k) or "").strip() not in {"", "W00", "WORLD"}
                                   for k in ("cc", "co")):
                 raise AdapterFetchError(self.config.source_id, "Partner returned for World-only request")
-            unit = str(item["unitEN"]).strip()
+            unit = str(item.get("unitEN") or "").strip()
             value, suppression_code = self._parse_figure(
                 item.get("figure"), idx=idx, source_id=self.config.source_id
             )

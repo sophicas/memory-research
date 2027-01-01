@@ -47,3 +47,14 @@ def test_reject_duplicate_origins_and_wrong_units():
     for rows in ([base, base], [dict(base, unitEN="HK$ million")], [dict(base, figure="inf")]):
         with pytest.raises(ValueError):
             query(adapter, lambda *_: payload(rows), "202501", "202501", "1", "854232", False)
+
+
+def test_missing_unit_is_never_inferred_for_numeric_rows():
+    from memory_intel.ingestion.errors import AdapterFetchError
+
+    adapter = build_default_registry().create_adapter("trade_hk_csd")
+    base = dict(period="202501", freq="M", ttype="1", code="854232", co="TW", sv="VCm")
+    result, _ = query(adapter, lambda *_: payload([base]), "202501", "202501", "1", "854232", False)
+    assert result["202501"]["TW"] is None
+    with pytest.raises(AdapterFetchError, match="unitEN"):
+        query(adapter, lambda *_: payload([dict(base, figure="0")]), "202501", "202501", "1", "854232", False)
