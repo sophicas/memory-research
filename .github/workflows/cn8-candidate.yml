@@ -1,0 +1,55 @@
+name: Build private historical EU CN8 research candidate
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: comext-history
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/main' && github.repository == 'sophicas/memory-research'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        include:
+          - start: '2010'
+            end: '2016'
+          - start: '2017'
+            end: '2021'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -q -r requirements.txt
+      - run: python -m scripts.cn8_candidate "${{ matrix.start }}" "${{ matrix.end }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: cn8-review-${{ matrix.start }}
+          path: cn-private/manifest.json
+          retention-days: 14
+          if-no-files-found: error
+      - name: Seal and check private research files
+        env:
+          KEY: ${{ secrets.MEMORY_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$KEY"
+          test -s cn-private/manifest.json
+          tar -czf "$RUNNER_TEMP/cn.tgz" cn-private
+          gpg --batch --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 --symmetric --output cn.tgz.gpg "$RUNNER_TEMP/cn.tgz" 3<<< "$KEY"
+          gpg --batch --pinentry-mode loopback --passphrase-fd 3 --decrypt cn.tgz.gpg 3<<< "$KEY" | cmp "$RUNNER_TEMP/cn.tgz" -
+          sha256sum "$RUNNER_TEMP/cn.tgz"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: cn8-research-${{ matrix.start }}
+          path: cn.tgz.gpg
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
