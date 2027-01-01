@@ -705,13 +705,21 @@ class JapanEStatAdapter(BaseSourceAdapter):
 
 
 class TaiwanCustomsAdapter(_PendingTradeAdapterStub):
-    """Taiwan Customs Administration stub (API key status UNRESOLVED)."""
+    """Taiwan manual files. Reference datasets never enter bilateral ingestion."""
 
     source_id = "trade_tw_customs"
     requires_api_key_env = None
     default_ext = "csv"
     auth_status_note = "None known for manual portal; API key status UNRESOLVED"
     format_status_note = "Manual CSV/Excel export (CCC 11-digit)"
+
+    def parse(self, raw_bytes: bytes, **kwargs: Any) -> list[dict[str, Any]]:
+        if self.synthetic_mode:
+            return super().parse(raw_bytes, **kwargs)
+        raise AdapterFetchError(
+            self.source_id,
+            "No verified bilateral Taiwan schema. Use scripts/audit_taiwan.py for reference files.",
+        )
 
 
 class ChinaGACCAdapter(_PendingTradeAdapterStub):

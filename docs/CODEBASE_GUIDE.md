@@ -127,6 +127,21 @@ Use Comtrade for **HK and SG bilateral history** on loopback. The separate `--re
 
 Japan uses distinct [export](https://www.customs.go.jp/yusyutu/2026_01_01/data/j_85.htm) and [import](https://www.customs.go.jp/tariff/2026_04_01/data/j_85.htm) schedules. The API resolves existing Japanese subcodes at read time. Export suffix 100 describes mounting status only. Other RAM cannot support an SRAM estimate. Generic Flash cannot support a NAND estimate. [TPEx monthly revenue](https://data.gov.tw/dataset/56510) supplies Phison 8299 in thousands of TWD.
 
+### Taiwan reference checks
+
+Use manually downloaded [International Trade Administration commodity definitions](https://data.gov.tw/dataset/5971) and [Customs Administration national totals](https://data.gov.tw/dataset/6053). Preserve the source CSV under the ignored data directory. These checks do not access GA30 or change an active vintage.
+
+```sh
+python scripts/audit_taiwan.py 5971 data/raw/trade_tw_customs/5971.csv
+python scripts/audit_taiwan.py 6053 data/raw/trade_tw_customs/6053.csv
+```
+
+The default accepts UTF-8 with or without BOM. Use `--encoding cp950` for a confirmed CP950 file. Each JSON report identifies the publisher, source link, OGDL licence and file digest. Preserve those fields when retaining a report.
+
+- Dataset 5971 lists definitions for HS 854232 and 852351, including historical entries, with inclusive validity dates. The script checks for six 11-digit DRAM and SRAM codes listed together in the [30 October 2023 Gazette, entries 387–392](https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg029204/ch04/type3/gov31/num14/images/Eg01.pdf#page=39). Missing codes on that date return exit code 1 for review. Presence alone does not verify the description or establish coverage for other dates. Check the names against the [Customs 10-digit list](https://portal.sw.nat.gov.tw/APGQ/Download?fileName=note_10_E.pdf#page=289) before use. No values are assigned to these definitions.
+- Dataset 6053 covers all goods and all destinations. Its thousand-TWD values are converted to individual TWD for reconciliation only. Check exports against domestic exports plus re-exports, imports against imports excluding re-imports plus re-imports, and the balance against exports less imports. Any residual, missing component or interior month gap returns exit code 1 for review. A rounding residual alone does not establish an error.
+- Neither file establishes bilateral memory trade. The general Taiwan adapter rejects unverified production rows. Synthetic fixtures remain available for tests. Verify a separate bilateral source and its rights before building a panel.
+
 `scripts/refresh_asia.py --include-china` stages subscription observations under `data/asia`. Each monthly flow and commodity is reconciled against the World row within 1%. Other Asia, nes and confidential amounts are in `flagged.parquet` and never mapped to Taiwan. Use `scripts/audit_ingest.py --vintage VINTAGE` to repeat the audit. Unmatched means no opposite-flow declaration for the same product, month and reversed pair. Same-revision matches do not establish equivalent valuation. A missing company or empty requested reporter fails the standalone audit. `scripts/serve_local_preview.py --vintage VINTAGE` serves the research overlay on loopback only. Never publish its outputs.
 
 `GET /api/industry/mix` returns HS 854232 subcodes and separate export proxies. `GET /api/context` supplies monthly indicators, filing metrics, policy, news citations and nearby hazards. The risk screen uses magnitude 4.5, daily precipitation of 100 mm or maximum wind of 90 km/h as investigation thresholds. They are not evidence of lost capacity. Quarterly flow facts exclude cumulative interim amounts. Calculated free cash flow uses operating cash flow less capital expenditure. The debt measure covers noncurrent long-term debt.
