@@ -36,7 +36,7 @@ def catalog(get, code=STAT):
             stat = name(row.get("STATISTICS_NAME", ""))
             if table in ("0003313965", "0003313966") or len(examples) < 3:
                 examples[table] = [stat, title]
-            if not (re.search(r"(?<!別)(?<!況)品別国別表", title + " " + stat)
+            if not (re.search(r"(?:^|\s)品別国別表", title + " " + stat)
                     and "税関別" not in stat + title and "概況品" not in stat + title):
                 continue
             if not re.fullmatch(r"\d{10}", table) or table in tables:

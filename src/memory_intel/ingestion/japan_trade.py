@@ -11,7 +11,12 @@ from pathlib import Path
 
 def trade_tables(year: int) -> tuple[str, str]:
     """Export then import, national goods tables. See docs/14 for sources."""
-    if 2017 <= year <= 2020:
+    # National final tables. The earliest vintage also spans 2006, before HS 854232.
+    if 2007 <= year <= 2010:
+        return "0003228117", "0003228184"
+    if 2011 <= year <= 2015:
+        return "0003228118", "0003228185"
+    if 2016 <= year <= 2020:
         return "0003313965", "0003313966"
     if 2021 <= year <= 2025:
         return "0003425293", "0003425294"

@@ -10,6 +10,8 @@ def test_catalog_keeps_national_commodity_tables_only():
         positions.append(params["startPosition"])
         if len(positions) == 1:
             rows = [{"@id": "0003313965", "TITLE": {"$": "普通貿易統計 全国分 品別国別表 （輸出）"}},
+                    {"@id": "0003228205", "TITLE": "確定 航空貨物品別国別表 (輸出)"},
+                    {"@id": "0003228219", "TITLE": "確定 海上コンテナ貨物品別国別表 (輸出)"},
                     {"@id": "0003228240", "TITLE": "税関別品別国別表 (輸出)"},
                     {"@id": "0003228272", "TITLE": "概況品別国別表 (輸出)"}]
         else:
@@ -32,3 +34,26 @@ def test_catalog_excludes_request_envelope_and_other_products():
     assert "secret-marker" not in str(result)
     with pytest.raises(ValueError, match="Wrong table"):
         inspect_table(get, "0003313966")
+
+
+def test_historical_periods_keep_zero_and_unresolved_evidence():
+    from scripts.japan_early import summarize, trade_tables
+
+    with pytest.raises(ValueError):
+        trade_tables(2006)
+    assert trade_tables(2007) == trade_tables(2010) == ("0003228117", "0003228184")
+    assert trade_tables(2011) == trade_tables(2015) == ("0003228118", "0003228185")
+    assert trade_tables(2016) == trade_tables(2017)
+    months = ["2011-12", "2012-01"]
+    rows = [dict(reporter="JP", partner_native="999", partner_name="unknown", flow=f, month=m,
+                 native_code="854232100", currency="JPY", amount=0, source_id="trade_jp_estat")
+            for m in months for f in ("export", "import")]
+    rates = {(m,"JPY"):0.01 for m in months}
+    stats = summarize(rows, months, rates)
+    assert stats["zero"] == 4 and stats["unresolved"][0]["rows"] == 4
+    assert rows[0]["revision"] == "HS2007" and rows[-1]["revision"] == "HS2012"
+    assert rows[-1]["table"] == "0003228185" and rows[-1]["partner"] is None
+    with pytest.raises(ValueError, match="Missing"):
+        summarize(rows[:-1], months, rates)
+    with pytest.raises(ValueError, match="Unexpected"):
+        summarize(rows+rows, months, rates)
