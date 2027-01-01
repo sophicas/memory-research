@@ -80,3 +80,25 @@ def test_zero_dispute_retains_importer_and_requires_numeric_children():
         db.execute("UPDATE children SET amount=1")
         with pytest.raises(ValueError):
             verify_conflicts(db)
+
+
+def test_live_comparison_scopes_japan_and_distinguishes_missing_weight():
+    from scripts.compare_japan_live import review, fingerprint
+    from scripts.compare_cn8_live import VINTAGE
+    key = ("2013-04", "DE", "JP", "export")
+    expected = {key: dict(revision="HS2012", euros=10, usd=13.001, kg=None)}
+    def get(url, params):
+        assert params["partner"] == "JP" and params["date_to"] == "2016-12"
+        return json.dumps(dict(total_count=1, page=1, page_size=500, counting="declarations",
+            snapshot_meta={"snapshot_id": "history:" + VINTAGE}, rows=[dict(
+                period_key=key[0], reporter_code_native="DE", partner_code_native="JP",
+                flow_code="export", vintage_id=VINTAGE, is_synthetic=False,
+                source_id="trade_eurostat_comext", native_currency="EUR", product_code_native="854232",
+                classification_revision="HS2012", native_value=10, canonical_usd_value=13, quantity_1=None)]))
+    assert review(expected, get)["matched"] == {"exact": 1}
+    before = fingerprint(expected)
+    expected[key]["usd"] = 13.002
+    assert fingerprint(expected) != before
+    expected[key]["kg"] = 0
+    with pytest.raises(ValueError):
+        review(expected, get)

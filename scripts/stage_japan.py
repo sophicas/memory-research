@@ -95,7 +95,7 @@ def stage(base, extension, target):
     return result
 
 
-def smoke(target):
+def smoke(target, *, combined=False):
     from memory_intel.api.app import create_app
     app = create_app(repo_root=Path(__file__).resolve().parents[1], data_dir=target,
                      backups_dir=target.parent / "temporary-backups")
@@ -108,6 +108,16 @@ def smoke(target):
                 raise ValueError("Incomplete historical detail in API")
         if mix["national_vintage"] != VINTAGE:
             raise ValueError("Wrong API vintage")
+        if combined:
+            from scripts.stage_cn8 import months
+            from scripts.stage_xx import DATES
+            eu = [r for r in mix["rows"] if r["source"] == "trade_eurostat_comext"]
+            residual = [r for r in eu if r["label"] == "Unallocated (XX)"]
+            if ({r["month"] for r in eu} != set(months(2010, 2026)[:-2])
+                    or {r["month"] for r in residual} != set(DATES) or len(residual) != 58
+                    or round(sum(r["usd"] for r in residual), 2) != 585024.87):
+                raise ValueError("Combined dashboard lost EU coverage")
+            print("Combined mix verified for 202 EU months including 58 XX totals")
         print("Verified JPN-USA and industry subtype coverage across 120 months")
 
 

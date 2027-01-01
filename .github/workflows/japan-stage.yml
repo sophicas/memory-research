@@ -48,4 +48,16 @@ jobs:
           }
           restore 52927446283 dashboard-data ready.tar.gz.gpg 0e799e8038c2287f7a6996df3c70871d085067b61fadd400340f58b6060384e9
           restore 52937989094 comext-history history.tar.gz.gpg 3e3a749e6c0c3463d1453cff3bdc42695499e7e17b6789e85aa800c5e842e67d
+      - run: python -m scripts.compare_japan_live baseline
       - run: python -m scripts.stage_japan baseline extension staged
+      - name: Verify combined EU and Japanese memory mix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export MEMORY_KEY_FILE="$RUNNER_TEMP/key"
+          bash scripts/restore_cn8.sh archives
+          bash scripts/restore_xx.sh xx
+          python -m scripts.rehearse_cn8
+          mv rehearsal/cn8 staged/cn8
+          python -c 'from scripts.stage_japan import smoke, Path; smoke(Path("staged"), combined=True)'
