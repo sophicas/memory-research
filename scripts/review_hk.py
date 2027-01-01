@@ -9,6 +9,7 @@ from datetime import datetime
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 import sys
 
@@ -21,6 +22,11 @@ from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.national import historical_fx
 
 
+def grouped(partner):
+    # Retain own-origin returns, residuals and ambiguous geographies only in controls.
+    return partner in {"HK", "FM"} or partner.startswith("X") or not re.fullmatch("[A-Z]{2}", partner)
+
+
 def query(adapter, get, start, end, mode, hs, world):
     axis = "co" if mode == "1" else "cc"
     url, params, headers = adapter.build_request(
@@ -31,13 +37,10 @@ def query(adapter, get, start, end, mode, hs, world):
     payload = json.loads(raw)
     items = payload.get("dataSet") or []
     if items:
-        schema = Counter(tuple(sorted(r)) for r in items)
-        print("World" if world else axis, len(items), "schema", schema.most_common(3),
-              "units", Counter(str(r.get("unitEN")) for r in items).most_common(5),
-              "unitless numeric", sum(not r.get("unitEN") and
-                                      adapter._parse_figure(r.get("figure"), idx=i,
-                                                            source_id=adapter.source_id)[0] is not None
-                                      for i, r in enumerate(items)), flush=True)
+        notes = Counter(str(r.get("cellfootnoteEN")) for r in items if r.get("cellfootnoteEN"))
+        print("World" if world else axis, len(items), "notes", notes.most_common(5),
+              "unallocated", sorted({str(r.get(axis)) for r in items if not world and
+                                     grouped(str(r.get(axis)))}), flush=True)
     rows = adapter.parse(raw, world_only=world, partner_axis=axis,
                          allow_unitless_missing=True)
     result = defaultdict(dict)
@@ -49,10 +52,12 @@ def query(adapter, get, start, end, mode, hs, world):
                 or row["statistic_native"].lower() != "vcm"
                 or str(row["trade_type_native"]) != mode or str(row["product_code_native"]) != hs
                 or (amount is not None and row["value_unit"].replace(" ", "") != "HK$'000")
-                or (not world and (len(partner) != 2 or partner == "HK"))
+                or (not world and partner in {"ALL", "W00", "WORLD"})
                 or partner in result[month]
                 or amount is not None and (amount < 0 or not math.isfinite(amount))):
-            raise ValueError("Unexpected or duplicate Hong Kong observation")
+            raise ValueError(f"Unexpected or duplicate Hong Kong observation {month} {partner} "
+                             f"{row['frequency']} {row['statistic_native']} {row['value_unit']} "
+                             f"{row['product_code_native']} {row['trade_type_native']}")
         datetime.strptime(month, "%Y%m")
         result[month][partner] = None if amount is None else amount * 1000
     return result, hashlib.sha256(raw).hexdigest()
@@ -80,8 +85,10 @@ def review(adapter, get, start, end, hs, rates):
             partners = split.get(period, {})
             status = compare(partners, world.get(period, {}).get("W00"))
             # Annex 1 groups Micronesia with Palau and uses XA–XH for residuals.
-            groups = sorted(p for p in partners if p == "FM" or p.startswith("X"))
+            groups = sorted(p for p in partners if grouped(p))
             yield dict(month=month, hs6=hs, mode=mode, status=status, groups=groups,
+                       observed_check=compare({k: v for k, v in partners.items() if v is not None},
+                                              world.get(period, {}).get("W00")),
                        numeric=sum(x is not None for x in partners.values()),
                        suppressed=sum(x is None for x in partners.values()),
                        fx=(month, "HKD") in rates, world_sha256=whash, split_sha256=shash)

@@ -58,3 +58,10 @@ def test_missing_unit_is_never_inferred_for_numeric_rows():
     assert result["202501"]["TW"] is None
     with pytest.raises(AdapterFetchError, match="unitEN"):
         query(adapter, lambda *_: payload([dict(base, figure="0")]), "202501", "202501", "1", "854232", False)
+
+
+def test_self_origin_is_only_counted_in_world_control():
+    from scripts.review_hk import grouped
+    assert all(grouped(code) for code in ("HK", "FM", "XA", "XX", "999"))
+    assert not grouped("TW")
+    assert compare({"HK": 4, "TW": 6}, 10) == "exact"
