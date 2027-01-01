@@ -1,12 +1,23 @@
 name: Check US memory exports by country against year-to-date totals
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      resume:
+        description: Resume June 2017 after verified January 2013 through May 2017
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   review:
     if: github.ref == 'refs/heads/main' && github.repository == 'sophicas/memory-research'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        year: ${{ fromJSON(inputs.resume && '[2017,2018,2019,2020,2021]' || '[2013,2014,2015,2016,2017,2018,2019,2020,2021]') }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -15,13 +26,13 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m pip install -q -r requirements.txt
-      - run: python -m scripts.review_us_memory
+      - run: python -m scripts.review_us_memory "${{ matrix.year }}" "${{ inputs.resume && matrix.year == 2017 && '06' || '01' }}"
         env:
           US_CENSUS_API_KEY: ${{ secrets.US_CENSUS_API_KEY }}
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: us-memory-review
+          name: us-memory-review-${{ matrix.year }}
           path: us-control-*.json
           if-no-files-found: error
           retention-days: 14

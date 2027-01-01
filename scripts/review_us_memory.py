@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -54,7 +55,16 @@ def controls(raw, month, previous):
     return rows
 
 
+def window(year, start):
+    if year not in {str(y) for y in range(2013, 2022)} or not re.fullmatch(r"0[1-9]|1[0-2]", start):
+        raise ValueError("Invalid review window")
+    # Include the previous month as a YTD baseline when resuming midyear.
+    periods = months(f"{year}-12", f"{year}-{max(1, int(start) - 1):02}")
+    return [(period, period >= f"{year}-{start}") for period in periods]
+
+
 def main():
+    periods = window(*sys.argv[1:])
     registry = build_default_registry()
     check_global_gate(registry.app_config)
     if registry.get_source_config(SOURCES["US"]).is_blocked:
@@ -62,12 +72,15 @@ def main():
     adapter = registry.create_adapter(SOURCES["US"])
     previous = {}
     with httpx.Client(timeout=90) as client:
-        for month in months("2021-12", "2013-01"):
+        for month, publish in periods:
+            print(month, flush=True)
             request = adapter.build_request(flow="exports", hs_code="854232",
                                             time_period=month, get_fields=FIELDS)
             raw = fetch(client, *request)
             rows = controls(raw, month, previous)
             previous = {(r["code"], r["destination"]): r["ytd"] for r in rows}
+            if not publish:
+                continue
             report = dict(rows=rows, fields=FIELDS, sha256=hashlib.sha256(raw).hexdigest(),
                           retrieved=datetime.now(UTC).isoformat())
             Path(f"us-control-{month}.json").write_text(json.dumps(report), encoding="utf8")

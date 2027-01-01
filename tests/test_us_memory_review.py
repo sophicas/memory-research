@@ -36,3 +36,12 @@ def test_echoed_product_predicate_must_match():
     row[0] = "847330"
     with pytest.raises(ValueError, match="Conflicting"):
         controls(json.dumps([header, row]), "2019-08", {})
+
+
+def test_resume_with_baseline_but_publish_each_month_once():
+    from scripts.review_us_memory import window
+
+    assert window("2017", "06")[:2] == [("2017-05", False), ("2017-06", True)]
+    assert len(window("2018", "01")) == 12
+    with pytest.raises(ValueError):
+        window("2018", "00")
