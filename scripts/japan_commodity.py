@@ -90,7 +90,7 @@ CSV = {
 def pdf_cells(text):
     cells = {}
     for line in unicodedata.normalize("NFKC", text).splitlines():
-        line = re.sub(r"8542\s*\.\s*32\s*[-−]\s*(?=\d{3})", "8542.32-", line)
+        line = re.sub(r"8542\s*\.\s*32\s*[-−\u2010]\s*(?=\d{3})", "8542.32-", line)
         match = re.search(r"8542\.32-(\d{3})\s+NO\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\b", line)
         if not match:
             if "8542.32-" in line:
@@ -125,14 +125,7 @@ def check_year(client, year, rows):
             file_id = CSV[year, flow]
             raw = commodity_file(client, file_id)
             sources.append(dict(file=file_id, flow=flow, sha256=hashlib.sha256(raw).hexdigest()))
-            try:
-                world.update(parse_values(raw, year, flow, ["854232"], 12))
-            except ValueError as exc:
-                if str(exc) == "Unexpected commodity file schema":
-                    header = raw.splitlines()[0][:900].decode("ascii", "replace")
-                    if "Year" in header or "HS" in header:
-                        print(year, repr(header), flush=True)
-                raise
+            world.update(parse_values(raw, year, flow, ["854232"], 12))
             continue
         cumulative = Counter()
         for i in range(1, 13):

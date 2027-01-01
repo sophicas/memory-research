@@ -173,3 +173,13 @@ def test_france_fields_distinguish_zero_missing_and_annual(monkeypatch):
     entries.append(entries[0])
     with pytest.raises(ValueError, match="Duplicate"):
         inspect()
+
+
+def test_archive_april_spelling_and_ambiguous_headers():
+    header = b"Exp or Imp,Year,HS,Value-Year,Value-Jan,Value-Feb,Value-Mar,Value-Apl"
+    row = b"1,2009,854232100,10,1,2,3,4"
+    def read(columns):
+        return parse_values(columns + b"\n" + row, 2009, "export", ["854232"], 4)
+    assert read(header)["2009-04", "export", "854232"] == 4000
+    with pytest.raises(ValueError, match="schema"):
+        read(header + b",Value-Apr")

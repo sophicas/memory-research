@@ -32,6 +32,9 @@ def parse_values(raw, year, flow, products, last):
         text = raw.decode("cp932")
     reader = csv.reader(io.StringIO(text, newline=""), strict=True)
     fields = [name.strip() for name in next(reader)]
+    # Archived 2009–2016 files spell April "Apl". Reject ambiguous dual headers below.
+    if 2009 <= year <= 2016:
+        fields = ["Value-Apr" if f == "Value-Apl" else f for f in fields]
     months = ["Value-" + m for m in MONTHS[:last]]
     required = {"Exp or Imp", "Year", "HS", "Value-Year", *months}
     if not required.issubset(fields) or len(fields) != len(set(fields)) or "Country" in fields:
