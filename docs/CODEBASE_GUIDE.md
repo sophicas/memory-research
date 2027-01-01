@@ -544,6 +544,23 @@ only establishes numerical agreement within that scope. Review accounting
 tags, amendments, cash definitions and the source documents independently.
 Keep local control files and results outside Git.
 
+### Taiwan exchange disclosure history
+
+The disclosure refresh merges TWSE and TPEx observations with the existing
+active manifest and can recover missing periods from an accepted data root
+via `--baseline`. The release workflow passes its baseline when supplied.
+The observation key contains issuer ID, basis, fiscal period and metric.
+Monthly sales, cumulative income and balance sheet dates stay separate.
+
+The coverage status and record count describe the current response.
+The history and retained counts include earlier snapshots. A record marked
+retained keeps its prior retrieval timestamp. An unchanged value can be
+reported again without adding a revision. Corrections require a newer
+source date and retain earlier amounts and dates. A conflicting or invalid
+history aborts the refresh before replacing the active file. This protects
+newly observed periods and cannot restore prior months missing from all
+available snapshots.
+
 ### Korean consolidated accounts
 
 The opt-in context refresh requests Samsung Electronics and SK hynix from

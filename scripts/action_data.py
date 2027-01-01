@@ -236,11 +236,12 @@ def main():
         if {r["source"] for r in timeline["policy"]} != POLICY_SOURCES:
             raise ValueError("Missing policy sources. Supply an accepted policy baseline or retry.")
         print("Policy records", len(timeline["policy"]), "retained", timeline.get("retained", {}).get("counts", {}))
-        run("refresh_disclosures")
+        run("refresh_disclosures", *(["--baseline", str(args.baseline)] if args.baseline else []))
         disclosures = json.loads((root / "disclosures/active.json").read_text())
-        if not disclosures["records"]:
-            raise ValueError("No disclosures")
-        print("Phison available", any(r.get("company_id") == "TW:8299" for r in disclosures["records"]))
+        if not any(not row.get("retained") for row in disclosures["records"]):
+            raise ValueError("No fresh disclosures")
+        print("Phison in current response", any(r.get("company_id") == "TW:8299" and r.get("status") == "reported"
+                                                for r in disclosures["coverage"]))
         context = root / "context"
         version = (context / "active.txt").read_text().strip()
         metrics = json.loads((context / (version + ".json")).read_text(encoding="utf8"))["financials"]

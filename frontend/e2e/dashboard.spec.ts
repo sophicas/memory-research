@@ -985,3 +985,22 @@ for(const zh of [false,true]){
     await expect(table.getByRole("link",{name:"filings_jp_edinet"})).toHaveAttribute("href",/S100YJ18.pdf$/);
   });
 }
+
+for(const zh of [false,true]){
+  test("Taiwan history distinguishes earlier snapshots and corrected zero "+(zh?"ZH":"EN"),async({page})=>{
+    if(zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+    const financials=[{company:"Phison",metric:"Revenue",value:0,unit:"TWD",period:"2026-10-01",
+      basis:"month",source:"TPEx MOPS",retained:true,source_date:"2026-11-12",
+      revisions:[{value:100,source_date:"2026-11-10",retrieved:"2026-11-11T00:00:00Z"}]}];
+    await page.route("**/api/context",r=>r.fulfill({json:{financials}}));
+    await page.route("**/api/industry/mix",r=>r.fulfill({json:{rows:[]}}));
+    await page.goto("/industry");
+    await page.getByLabel(zh?"报告期":"Reporting period",{exact:true}).selectOption("month");
+    const table=page.getByRole("table",{name:zh?"财务历史":"Financial history"});
+    await expect(table).toContainText(zh?"历史快照":"Earlier snapshot");
+    await expect(table).toContainText("0 TWD");
+    await table.getByRole("button",{name:/Phison/}).click();
+    await table.locator("summary").click();
+    await expect(table.getByText(/2026-11-10.*100 TWD/)).toBeVisible();
+  });
+}

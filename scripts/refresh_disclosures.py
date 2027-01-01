@@ -12,10 +12,11 @@ import argparse
 import calendar
 import html
 import json
+import math
 import os
 import re
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -26,8 +27,8 @@ from dotenv import load_dotenv
 
 import httpx
 
-from memory_intel.orchestration.disclosures import SCHEMA_VERSION
-from memory_intel.orchestration.tpex import fetch_phison
+from memory_intel.orchestration.disclosures import SCHEMA_VERSION, load_disclosures
+from memory_intel.orchestration.tpex import fetch_phison, period as revenue_month
 
 TWSE_URLS = {
     "income": "https://openapi.twse.com.tw/v1/opendata/t187ap06_L_ci",
@@ -51,27 +52,32 @@ def _num(value: object) -> float | None:
     if not s or s in {"-", "--", "N/A", "不適用"}:
         return None
     try:
-        return float(s)
+        amount = float(s)
+        return amount if math.isfinite(amount) else None
     except ValueError:
         return None
 
 
 def _roc_date(value: object) -> str | None:
     s = re.sub(r"[^0-9]", "", str(value or ""))
-    if len(s) != 7:
+    if len(s) not in (7, 8):
         return None
-    y, m, d = int(s[:3]) + 1911, int(s[3:5]), int(s[5:])
-    return f"{y:04d}-{m:02d}-{d:02d}"
+    try:
+        year = int(s[:-4]) + (1911 if len(s) == 7 else 0)
+        return date(year, int(s[-4:-2]), int(s[-2:])).isoformat()
+    except ValueError:
+        return None
 
 
 def _period(row: dict) -> tuple[str | None, str | None]:
-    year, quarter = str(row.get("年度", "")), str(row.get("季別", ""))
-    if not year.isdigit() or not quarter.isdigit():
+    year, quarter = str(row.get("年度", "")).strip(), str(row.get("季別", "")).strip()
+    if not re.fullmatch(r"[0-9]{3,4}", year) or not re.fullmatch(r"0?[1-4]", quarter):
         return None, None
-    y, q = int(year) + 1911, int(quarter)
-    month = q * 3
-    day = calendar.monthrange(y, month)[1] if q in {1, 2, 3} else 31
-    return (f"{y:04d}-{month:02d}-{day:02d}" if q in {1, 2, 3} else f"{y:04d}-12-31"), ("annual" if q == 4 else "ytd")
+    y = int(year) + (1911 if len(year) == 3 else 0)
+    if y < 1912:
+        return None, None
+    month = int(quarter) * 3
+    return date(y, month, calendar.monthrange(y, month)[1]).isoformat(), "annual" if month == 12 else "ytd"
 
 
 def fetch_twse(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[list[dict], list[dict]]:
@@ -86,32 +92,32 @@ def fetch_twse(client: httpx.Client, raw_dir: Path, retrieved: str) -> tuple[lis
             raise RuntimeError(f"TWSE {kind} HTTP {response.status_code}")
         (raw_dir / f"twse_{kind}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         for item in payload:
-            code = str(item.get("公司代號", ""))
+            code = str(item.get("公司代號", "")).strip()
             if code not in TWSE_COMPANIES or code == "8299":
                 continue
             company, company_id = TWSE_COMPANIES[code]
-            source_date = _roc_date(item.get("出表日期")) or retrieved[:10]
+            source_date = _roc_date(item.get("出表日期"))
             period, basis = _period(item)
             if kind == "income" and period:
                 mapping = {"營業收入": "Revenue", "營業毛利（毛損）": "Gross profit", "營業利益（損失）": "Operating income", "本期淨利（淨損）": "Net income"}
                 for key, metric in mapping.items():
                     value = _num(item.get(key))
                     if value is not None:
-                        rows.append({"company": company, "company_id": company_id, "period": period, "basis": basis, "metric": metric, "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": "TWSE MOPS", "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": None, "scope": "consolidated reported accounts"})
+                        rows.append({"company": company, "company_id": company_id, "period": period, "basis": basis, "metric": metric, "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": "TWSE MOPS", "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date or retrieved[:10], "source_date": source_date, "filing": None, "scope": "consolidated reported accounts"})
             elif kind == "balance" and period:
                 for key, metric in {"資產總計": "Total assets", "負債總計": "Total liabilities", "權益總計": "Total equity"}.items():
                     value = _num(item.get(key))
                     if value is not None:
-                        rows.append({"company": company, "company_id": company_id, "period": period, "basis": "instant", "metric": metric, "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": "TWSE MOPS", "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": None, "scope": "consolidated reported accounts"})
+                        rows.append({"company": company, "company_id": company_id, "period": period, "basis": "instant", "metric": metric, "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": "TWSE MOPS", "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date or retrieved[:10], "source_date": source_date, "filing": None, "scope": "consolidated reported accounts"})
             elif kind == "monthly":
-                ym = re.sub(r"[^0-9]", "", str(item.get("資料年月", "")))
-                if len(ym) in (5,6) and 1 <= int(ym[-2:]) <= 12:
-                    year = int(ym[:-2]) + (1911 if len(ym)==5 else 0)
-                    month = f"{year:04d}-{ym[-2:]}-01"
-                    value = _num(item.get("營業收入-當月營收"))
-                    if value is not None:
-                        source = "TWSE MOPS"
-                        rows.append({"company": company, "company_id": company_id, "period": month, "basis": "month", "metric": "Revenue", "unit": "TWD", "value": value * 1000, "currency": "TWD", "source": source, "url": _clean_url(url), "retrieved": retrieved, "vintage": source_date, "source_date": source_date, "filing": None, "scope": "monthly reported revenue"})
+                month = revenue_month(item.get("資料年月"))
+                value = _num(item.get("營業收入-當月營收"))
+                if value is not None:
+                    rows.append(dict(company=company, company_id=company_id, period=month, basis="month",
+                                     metric="Revenue", unit="TWD", value=value*1000, currency="TWD",
+                                     source="TWSE MOPS", url=_clean_url(url), retrieved=retrieved,
+                                     vintage=source_date or retrieved[:10], source_date=source_date,
+                                     filing=None, scope="monthly reported revenue"))
     phison, attempts = fetch_phison(client, raw_dir, retrieved)
     if phison:
         rows.append(phison)
@@ -263,10 +269,84 @@ def build_keyed_coverage(data_root: Path | None = None, env: dict[str, str] | No
     ]
 
 
+def merge_taiwan(previous, current, coverage):
+    """Retain earlier TW observations while keeping the refresh status independent."""
+    def key(r):
+        return r["company_id"], r["basis"], r["period"], r["metric"]
+
+    def index(rows):
+        result = {}
+        for row in rows:
+            if not row["company_id"].startswith("TW:"):
+                continue
+            expected = "TPEx MOPS" if row["company_id"] == "TW:8299" else "TWSE MOPS"
+            if row["source"] != expected or row["unit"] != "TWD" or row["currency"] != "TWD":
+                raise ValueError("Unexpected Taiwan exchange or currency")
+            if not math.isfinite(row["value"]) or isinstance(row["value"], bool):
+                raise ValueError("Invalid Taiwan amount")
+            if key(row) in result:
+                raise ValueError("Duplicate Taiwan disclosure")
+            result[key(row)] = row
+        return result
+
+    old, incoming = index(previous), index(current)
+    merged = {key: dict(row, retained=True) for key, row in old.items()}
+    for identity, row in incoming.items():
+        prior = old.get(identity)
+        if prior:
+            if prior.get("scope") != row.get("scope"):
+                raise ValueError("Taiwan disclosure scope changed")
+            before, after = prior.get("source_date"), row.get("source_date")
+            if before and after and after < before:
+                raise ValueError("Taiwan disclosure date regressed")
+            history = list(prior.get("revisions", []))
+            if row["value"] != prior["value"]:
+                if not after or (before and after == before):
+                    raise ValueError("Conflicting Taiwan amounts without a newer source date")
+                history.append({k: prior.get(k) for k in ("value", "source_date", "retrieved", "vintage")})
+            if history:
+                row = dict(row, revisions=history)
+            if before and not after:
+                row = dict(prior, retained=True)
+        merged[identity] = row
+    for item in coverage:
+        cid = item.get("company_id")
+        if not str(cid).startswith("TW:"):
+            continue
+        rows = [r for r in merged.values() if r["company_id"] == cid]
+        item["history_count"] = len(rows)
+        item["retained_count"] = sum(bool(r.get("retained")) for r in rows)
+        item["latest_by_basis"] = {basis: max(r["period"] for r in rows if r["basis"] == basis)
+                                   for basis in sorted({r["basis"] for r in rows})}
+    return [*merged.values(), *(r for r in current if not r["company_id"].startswith("TW:"))]
+
+
+def prior_records(root):
+    path = root / "disclosures" / "active.json"
+    if not path.exists():
+        return []
+    original = json.loads(path.read_text(encoding="utf8"))
+    validated = load_disclosures(root)
+    if not validated.get("vintage") or len(validated["records"]) != len(original["records"]):
+        raise ValueError("Refusing to replace an invalid disclosure history")
+    return validated["records"]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path("data"))
+    parser.add_argument("--baseline", type=Path, help="Accepted data root for Taiwan disclosure history")
     args = parser.parse_args()
+    previous = prior_records(args.root)
+    if args.baseline and args.baseline.resolve() != args.root.resolve():
+        baseline = prior_records(args.baseline)
+        if baseline:
+            # A resumed candidate can have newer corrections than its original
+            # baseline. Use the baseline only to recover absent observations.
+            def identity(row):
+                return tuple(row[k] for k in ("company_id", "basis", "period", "metric"))
+            present = {identity(row) for row in previous}
+            previous.extend(row for row in baseline if identity(row) not in present)
     load_dotenv(ROOT / ".env", interpolate=False)
     retrieved = datetime.now(UTC).replace(microsecond=0).isoformat()
     vintage = retrieved.replace("+00:00", "Z").replace(":", "").replace("-", "")
@@ -280,9 +360,10 @@ def main() -> int:
         records.extend(sk_records)
         coverage.append(sk_coverage)
     coverage.extend(build_keyed_coverage(data_root=args.root))
+    records = merge_taiwan(previous, records, coverage)
     manifest = {"schema_version": SCHEMA_VERSION, "vintage": vintage, "data_label": "REAL_PARTIAL" if records else "UNAVAILABLE", "records": records, "coverage": coverage}
     tmp = out_dir / f"active.{os.getpid()}.tmp"
-    tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     os.replace(tmp, out_dir / "active.json")
     print(json.dumps({"vintage": vintage, "records": len(records), "coverage": coverage}, ensure_ascii=False))
     return 0

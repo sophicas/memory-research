@@ -8,6 +8,8 @@ export type Fact = {
   context?:string; form?:string; concept?:string; calculated?:boolean;
   cumulative_inputs?:{start:string;period:string;filing:string;source_date?:string|null;form:string;value:number}[];
   input_filings?:string[];
+  retained?:boolean;
+  revisions?:{source_date?:string|null; retrieved:string; value:number}[];
   prior_filings?:{filing:string; form:string; source_date?:string; concept:string; value:number}[];
   source_date?:string; url?:string; derived?:boolean; opening?:Fact;
 };
@@ -127,6 +129,7 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
               className="p-2 text-left text-teal-900" onClick={()=>setExpanded(expanded===id?"":id)}>
               <span className="font-semibold underline">{f.company}</span> · {f.period}<br/>
               <span className="text-slate-600">{f.source}</span>
+              {rows.every(r=>r.retained) && <span className="block text-xs text-amber-900">{t("Earlier snapshot","历史快照")}</span>}
             </button></th>
             {columns.map(k=>{
               const items=rows.filter(r=>r.metric===k);
@@ -145,6 +148,13 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
                 <td>{i>=rows.length?t("Opening inventory","期初存货"):label(r.metric)} {r.derived||r.calculated||["FCF","Gross margin"].includes(r.metric) ? t("(calculated)","（计算）") : ""}</td>
                 <td>{format(r,true)}</td><td>{r.start && r.start+" – "}{r.period}</td>
                 <td>{r.form} {r.filing||"—"}
+                  {r.retained && <div>{t("Retained from an earlier snapshot","保留自历史快照")}</div>}
+                  {!r.derived && !!r.revisions?.length && <details className="mt-1">
+                    <summary className="cursor-pointer text-teal-900">{t("Earlier values","历史数值")} ({r.revisions.length})</summary>
+                    {r.revisions.map((v,j)=><div key={j}>{v.source_date||"—"} · {format({...r,value:v.value},true)}
+                      <div>{t("Retrieved","采集时间")} · {v.retrieved}</div>
+                    </div>)}
+                  </details>}
                   {r.metric.endsWith("including intangibles") && <div className="max-w-xs whitespace-normal">
                     {t("Lam combines capital expenditures and intangible assets. The remaining cash flow subtracts this combined amount from operating cash flow. Compare separately from equipment purchases.",
                        "泛林将资本开支与无形资产合并列示。剩余现金流为经营现金流减去该合计金额。请与单独的设备购置支出分开比较。")}
