@@ -86,7 +86,7 @@ def bootstrap(root, periods, jp_all_products=False):
             seen.add(table)
 
 
-def audit(folder, periods, jp_all_products=False):
+def audit(folder, periods, jp_all_products=False, *, jp_memory_only=()):
     report = json.loads((folder / "manifest.json").read_text())
     plan = periods if isinstance(periods, dict) else dict.fromkeys(SOURCES, periods)
     validate_resume(folder, plan)
@@ -120,7 +120,12 @@ def audit(folder, periods, jp_all_products=False):
                         raise ValueError(f"Incomplete {path.name}")
                     if rep == "JP" and jp_all_products:
                         products = pq.read_table(path, columns=["hs6"])["hs6"].to_pylist()
-                        expected = {(f, h) for f in ("import", "export") for h in PRODUCTS + PROXIES}
+                        required = PRODUCTS + PROXIES
+                        if month in jp_memory_only:
+                            if stats.get("products") != ["854232"]:
+                                raise ValueError(f"Unexpected memory-only manifest for {month}")
+                            required = ["854232"]
+                        expected = {(f, h) for f in ("import", "export") for h in required}
                         if set(zip(flows, products)) != expected:
                             raise ValueError(f"Incomplete product coverage in {path.name}")
                     total += len(flows)

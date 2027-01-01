@@ -6,6 +6,7 @@ import duckdb
 
 from scripts.action_data import audit as audit_national, windows
 from scripts.audit_pairs import audit
+from scripts.stage_japan import MONTHS, VINTAGE
 from memory_intel.orchestration.revisions import check_release
 
 
@@ -45,7 +46,29 @@ def check_classifications(db, files):
         raise ValueError(f"Unexpected HS edition on {invalid} declarations")
 
 
-def run(root, baseline, previous=None):
+def historical_cn8(db, archives, history):
+    from scripts.stage_cn8 import check_parents, controls, months, validate_month
+
+    children = []
+    rows = 0
+    for first, last in [(2010, 2016), (2017, 2021)]:
+        folder = archives / str(first) / "cn-private"
+        dates = months(first, last)
+        controls(folder, dates)
+        files = json.loads((folder / "manifest.json").read_text())["files"]
+        for month in dates:
+            path = folder / f"detail_{month}.parquet"
+            if path.name not in files:
+                raise ValueError(f"Unverified CN8 detail for {month}")
+            rows += validate_month(db, path, month)
+            children.append(path)
+    parents = check_parents(db, children, sorted(history.glob("panel_*.parquet")))
+    if (len(children), rows, parents) != (144, 733292, 216435):
+        raise ValueError("Historical CN8 totals differ from reviewed release")
+    return dict(first="2010-01", last="2021-12", months=len(children), rows=rows, parents=parents)
+
+
+def run(root, baseline, previous=None, *, archives=Path("archives")):
     def active(name):
         folder = root / name
         return folder / (folder / "active.txt").read_text().strip()
@@ -53,7 +76,10 @@ def run(root, baseline, previous=None):
     national = active("national")
     history = active("history")
     plan = windows("2013-01", "2026-10", jp_end="2026-11")
-    audit_national(national, plan, jp_all_products=True)
+    if national.name != VINTAGE:
+        raise ValueError("Missing verified Japanese historical extension")
+    plan["JP"] = MONTHS + plan["JP"]
+    audit_national(national, plan, jp_all_products=True, jp_memory_only=MONTHS)
     meta = json.loads((history / "manifest.json").read_text())
     groups = meta["historical_groups"]
     if any(g["code"] != "AN" or g["last"] >= "2013-01" for g in groups):
@@ -82,6 +108,7 @@ def run(root, baseline, previous=None):
         raise ValueError(f"Missing company values for {missing}")
     revisions = check_release(baseline, root, output / "revisions")
     with duckdb.connect(config={"threads": 2, "memory_limit": "512MB"}) as db:
+        cn8 = historical_cn8(db, archives, history)
         check_classifications(db, [str(p) for folder in (national, history)
                                    for p in folder.glob("panel_*.parquet")])
         changes = compare_signals(db, output / "review_signals.parquet",
@@ -94,6 +121,10 @@ def run(root, baseline, previous=None):
     lines = [
         "## Weekly trade reconciliation",
         f"Archives {history.name} and {national.name} cover {summary['first']} through {summary['last']}.",
+        f"Japan includes {len(MONTHS)} months of HS 854232 only (2007–2016) and "
+        f"{len(plan['JP']) - len(MONTHS)} months covering all seven products from 2017.",
+        f"EU CN8 (2010–2021) reconciled {cn8['rows']:,} rows against {cn8['parents']:,} HS6 declarations. "
+        "CN8 from 2022 onward is outside this audit.",
         f"Checked {summary['directed_pair_products']:,} directed pair and product combinations.",
         f"{summary['reported']:,} declarations include {summary['reported_zero']:,} reported zeros.",
         f"{summary['reporter_absent']:,} slots lack a reporter and {summary['partner_absent']:,} lack a partner.",
@@ -109,8 +140,8 @@ def run(root, baseline, previous=None):
         f"Taiwan history losses requiring review {disclosures_audit['history_losses']:,}.",
         f"Phison monthly revenue in the candidate is {disclosures_audit['phison_status']} "
         f"({disclosures_audit['phison_latest'] or 'no period'}).",
-        "The US comparison uses archived World controls. The separate Japan step checks current e-Stat totals.",
-        "EU World totals are unverified. The VM-only CN8 panel is outside this audit.",
+        "The US comparison uses archived World controls. Japan lacks verified archived World totals. The separate e-Stat step covers later years.",
+        "EU World totals are unverified. The CN8 checks compare detail with bilateral HS6 declarations.",
         "", "### Weekly review signals", *[f"- {k} {v:,}" for k, v in sorted(changes.items())],
         "", "### Zero on one side and positive trade on the other",
         "Only matching classifications are compared. Each count is a route, product and month.",
@@ -125,6 +156,7 @@ def run(root, baseline, previous=None):
     ]
     (output / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf8")
     (output / "weekly.json").write_text(json.dumps(dict(changes=changes, revisions=revisions,
+        historical_cn8=cn8, national_vintage=national.name, jp_memory_only_months=MONTHS,
         required_companies=required, missing_eu_months=meta["missing"], grouped=grouped), indent=2))
 
 

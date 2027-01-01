@@ -34,3 +34,61 @@ def test_classification_breaks_and_missing_editions(tmp_path):
                    t(month,revision)) TO ? (FORMAT PARQUET)""", [bad])
         with pytest.raises(ValueError, match="2 declarations"):
             check_classifications(db, [path, bad])
+
+
+def test_weekly_japan_memory_history_has_explicit_product_boundary(tmp_path):
+    import json
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from scripts.action_data import audit, windows
+    from scripts.weekly_reconciliation import MONTHS
+
+    assert len(MONTHS) == 120
+    assert MONTHS[0] == "2007-01" and MONTHS[-1] == "2016-12"
+    modern = windows("2013-01", "2026-10", jp_end="2026-11")
+    assert len(modern["JP"]) == 119 and modern["JP"][0] == "2017-01"
+    for month in ("2016-12", "2017-01"):
+        rows = [dict(month=month, source_id="trade_jp_estat", flow=flow, usd=0, hs6="854232")
+                for flow in ("import", "export")]
+        for kind in ("panel", "detail"):
+            pq.write_table(pa.Table.from_pylist(rows), tmp_path / f"{kind}_JP_{month}.parquet")
+        manifest = tmp_path / "manifest.json"
+        record = dict(panel=2, detail=2, imports=1, products=["854232"])
+        key = "JP_" + month.replace("-", "")
+        manifest.write_text(json.dumps({key: record}))
+        plan = {"JP": [month]}
+        with pytest.raises(ValueError, match="Incomplete product coverage"):
+            audit(tmp_path, plan, jp_all_products=True)
+        if month == "2016-12":
+            audit(tmp_path, plan, jp_all_products=True, jp_memory_only=MONTHS)
+            manifest.write_text(json.dumps({key: dict(record, products=[])}))
+            with pytest.raises(ValueError, match="memory-only manifest"):
+                audit(tmp_path, plan, jp_all_products=True, jp_memory_only=MONTHS)
+        else:
+            with pytest.raises(ValueError, match="Incomplete product coverage"):
+                audit(tmp_path, plan, jp_all_products=True, jp_memory_only=MONTHS)
+
+
+def test_weekly_cn8_requires_complete_reconciled_inventory(tmp_path, monkeypatch):
+    import json
+    from scripts import stage_cn8
+    from scripts.weekly_reconciliation import historical_cn8
+
+    checked = []
+    monkeypatch.setattr(stage_cn8, "controls", lambda folder, dates: checked.extend(dates))
+    monkeypatch.setattr(stage_cn8, "validate_month",
+                        lambda db, path, month: 733149 if month == "2010-01" else 1)
+    monkeypatch.setattr(stage_cn8, "check_parents", lambda db, children, parents: 216435)
+    for first, last in [(2010, 2016), (2017, 2021)]:
+        folder = tmp_path / str(first) / "cn-private"
+        folder.mkdir(parents=True)
+        files = {f"detail_{m}.parquet": "digest" for m in stage_cn8.months(first, last)}
+        (folder / "manifest.json").write_text(json.dumps({"files": files}))
+    assert historical_cn8(None, tmp_path, tmp_path)["months"] == 144
+    assert checked == stage_cn8.months(2010, 2021)
+    monkeypatch.setattr(stage_cn8, "check_parents", lambda db, children, parents: 216434)
+    with pytest.raises(ValueError, match="totals differ"):
+        historical_cn8(None, tmp_path, tmp_path)
+    (folder / "manifest.json").write_text('{"files": {}}')
+    with pytest.raises(ValueError, match="Unverified CN8"):
+        historical_cn8(None, tmp_path, tmp_path)

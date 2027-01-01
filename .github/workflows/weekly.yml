@@ -29,7 +29,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          mkdir sealed baseline data previous
+          umask 077
+          mkdir sealed baseline original previous
           prior=$(gh run list --workflow weekly.yml --branch main --status success -L 1 --json databaseId --jq '.[0].databaseId // empty')
           decrypt() {
             gpg --batch --pinentry-mode loopback --passphrase-fd 3 --output "$2" --decrypt "$1" 3<<< "$KEY"
@@ -52,8 +53,25 @@ jobs:
             tar -xzf "$RUNNER_TEMP/$run.tgz" -C "$destination"
           }
           restore 52886202677 dashboard-data ready.tar.gz.gpg b2cf3b1b06bc0c4fa56913fa3771d5efdc0525dedb83cf1fa986858dacd25c14 baseline
-          restore 52927446283 dashboard-data ready.tar.gz.gpg 0e799e8038c2287f7a6996df3c70871d085067b61fadd400340f58b6060384e9 data
-          restore 52937989094 comext-history history.tar.gz.gpg 3e3a749e6c0c3463d1453cff3bdc42695499e7e17b6789e85aa800c5e842e67d data
+          restore 52927446283 dashboard-data ready.tar.gz.gpg 0e799e8038c2287f7a6996df3c70871d085067b61fadd400340f58b6060384e9 original
+          restore 52937989094 comext-history history.tar.gz.gpg 3e3a749e6c0c3463d1453cff3bdc42695499e7e17b6789e85aa800c5e842e67d original
+          restore_extension() {
+            local id="$1" digest="$2" member="$3" destination="$4"
+            local zip="sealed/extension-$id.zip"
+            if [[ ! -f "$zip" ]]; then
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$zip"
+            fi
+            printf '%s  %s\n' "$digest" "$zip" | sha256sum -c -
+            unzip -p "$zip" "$member" > "$RUNNER_TEMP/$id.gpg"
+            decrypt "$RUNNER_TEMP/$id.gpg" "$RUNNER_TEMP/$id.tgz"
+            mkdir -p "$destination"
+            tar -xzf "$RUNNER_TEMP/$id.tgz" -C "$destination"
+          }
+          restore_extension 18395829438 a7dbe3e8416777e41574ca0d90442bf0025b98c4976533f82239bc9212215d1f extension.tgz.gpg "$RUNNER_TEMP/japan"
+          restore_extension 18389158704 59593dc4674b0dbf53c1c819e91af61280a9ca5a8876485e5f7cbbdbca4b6142 cn.tgz.gpg archives/2010
+          restore_extension 18389454845 6e4af60e3511e53eb4c14124eddc2c2701afa96b52d5b5babd709f58839d8bae cn.tgz.gpg archives/2017
+          PYTHONPATH=src python -m scripts.stage_japan original "$RUNNER_TEMP/japan/extension" data
+          cp -a original/{context,disclosures,policy} data/
       - name: Reconcile all months, products, reporters and partners
         run: |
           python -m scripts.weekly_reconciliation
@@ -84,7 +102,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: weekly-inputs
-          path: sealed/*.gpg
+          path: |
+            sealed/*.gpg
+            sealed/extension-*.zip
           retention-days: 30
           if-no-files-found: error
           compression-level: 0

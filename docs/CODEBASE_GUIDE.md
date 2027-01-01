@@ -382,6 +382,18 @@ such losses for review because the pinned archives predate retention.
 Absent manifests on both sides provide no coverage evidence. Malformed
 manifests or ambiguous records fail validation.
 
+The weekly job restores the pinned Japanese extension from artifact
+18395829438, checks the archive digest and each shard, and stages a fresh
+national tree alongside a copy of the verified EU HS6 archive. The original
+inputs stay separate. The first 120 Japanese months (2007–2016) require
+HS 854232 in both directions. All 119 months from January 2017 through
+November 2026 require seven products in each direction. The earlier checks
+use archived declarations and do not imply a fresh e-Stat World comparison.
+Two verified CN8 archives supply 144 months of detail through December 2021.
+The weekly comparison checks the 733,292 detail rows against 216,435 HS6
+declarations by month, reporter, partner and flow, excluding historical AN.
+CN8 from 2022 onward still needs the corresponding production archive.
+
 National matches require the same month, reporter, partner, flow and product.
 A new historical observation is an addition. A missing observation is a
 removal even if its earlier amount was zero. Changes in source, classification,
