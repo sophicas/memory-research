@@ -128,7 +128,7 @@ def run(root, baseline, previous=None, *, archives=Path("archives")):
         f"Japan includes {len(MONTHS)} months of HS 854232 only (2007–2016) and "
         f"{len(plan['JP']) - len(MONTHS)} months covering all seven products from 2017.",
         f"EU CN8 (2010–2021) reconciled {cn8['rows']:,} rows against {cn8['parents']:,} HS6 declarations. "
-        "CN8 from 2022 onward is outside this audit.",
+        "The separate modern CN8 check covers the reconstruction from 2022 onward.",
         f"Checked {summary['directed_pair_products']:,} directed pair and product combinations.",
         f"{summary['reported']:,} declarations include {summary['reported_zero']:,} reported zeros.",
         f"{summary['reporter_absent']:,} slots lack a reporter and {summary['partner_absent']:,} lack a partner.",

@@ -29,7 +29,6 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          umask 077
           mkdir sealed baseline original previous
           prior=$(gh run list --workflow weekly.yml --branch main --status success -L 1 --json databaseId --jq '.[0].databaseId // empty')
           decrypt() {
@@ -72,11 +71,41 @@ jobs:
           restore_extension 18389454845 6e4af60e3511e53eb4c14124eddc2c2701afa96b52d5b5babd709f58839d8bae cn.tgz.gpg archives/2017
           PYTHONPATH=src python -m scripts.stage_japan original "$RUNNER_TEMP/japan/extension" data
           cp -a original/{context,disclosures,policy} data/
+          if [[ -s sealed/modern-cn8.gpg ]]; then
+            decrypt sealed/modern-cn8.gpg "$RUNNER_TEMP/modern-cn8.tgz"
+            tar -xzf "$RUNNER_TEMP/modern-cn8.tgz" -C archives modern xx
+          else
+            export MEMORY_KEY_FILE="$RUNNER_TEMP/cn-key"
+            trap 'rm -f "$MEMORY_KEY_FILE"' EXIT
+            printf '%s' "$KEY" > "$MEMORY_KEY_FILE"
+            unset KEY
+            bash scripts/restore_xx.sh archives/xx
+          fi
       - name: Reconcile all months, products, reporters and partners
+        id: historical
         run: |
           python -m scripts.weekly_reconciliation
           cat data/audit/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Check 2022–2026 CN8 reconstruction against bilateral HS6 and production mix
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ ! -s sealed/modern-cn8.gpg ]]; then args+=(--reconstruct); fi
+          python -m scripts.weekly_cn8 "${args[@]}" | tee "$RUNNER_TEMP/cn8-report"
+          tail -1 "$RUNNER_TEMP/cn8-report" >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain verified modern CN8 inputs encrypted
+        id: modern
+        env:
+          KEY: ${{ secrets.MEMORY_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ ! -s sealed/modern-cn8.gpg ]]; then
+            tar -C archives -czf - modern xx/xx-review.json xx/xx.parquet |
+              gpg --batch --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 --symmetric --output sealed/modern-cn8.gpg 3<<< "$KEY"
+          fi
       - name: Compare Japanese partner and commodity totals with e-Stat
+        if: ${{ !cancelled() && steps.historical.outcome == 'success' }}
         env:
           JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
         run: |
@@ -90,7 +119,9 @@ jobs:
           set -euo pipefail
           mkdir data/audit/japan
           find . -maxdepth 1 -name 'comparison-*.json' -exec cp {} data/audit/japan/ \;
-          tar -C data/audit -czf - review_signals.parquet review_queue.parquet zero_conflicts.parquet review_context.parquet coverage.json weekly.json summary.md revisions declaration_calendar.parquet bilateral_coverage.parquet japan |
+          extra=()
+          if [[ -s data/audit/modern_cn8.json ]]; then extra+=(modern_cn8.json); fi
+          tar -C data/audit -czf - review_signals.parquet review_queue.parquet zero_conflicts.parquet review_context.parquet coverage.json weekly.json summary.md revisions declaration_calendar.parquet bilateral_coverage.parquet japan "${extra[@]}" |
             gpg --batch --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 --symmetric --output audit.tar.gz.gpg 3<<< "$KEY"
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('audit.tar.gz.gpg') != ''
@@ -100,6 +131,7 @@ jobs:
           retention-days: 30
           compression-level: 0
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.modern.outcome == 'success' }}
         with:
           name: weekly-inputs
           path: |

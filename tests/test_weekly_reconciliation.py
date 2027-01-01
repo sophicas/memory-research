@@ -4,6 +4,45 @@ import pytest
 from scripts.weekly_reconciliation import check_classifications, compare_signals
 
 
+def test_modern_cn8_requires_partner_identity_and_monthly_mix(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from scripts.stage_cn8 import check_parents, validate_month
+    from scripts.weekly_cn8 import COMEXT, PRODUCTION, verify_mix
+
+    month = "2022-01"
+    base = dict(month=month, reporter="DE", flow="import")
+    numeric, xx, hs = (tmp_path / name for name in ("numeric.parquet", "xx.parquet", "hs.parquet"))
+    children = [dict(base, partner="US", cn8="85423261", euros=2, usd=3),
+                dict(base, partner="US", cn8="85423269", euros=4, usd=6)]
+    pq.write_table(pa.Table.from_pylist(children), numeric)
+    residual = [dict(base, partner="US", cn8="854232XX", euros=2, usd=3),
+                dict(base, partner="JP", cn8="854232XX", euros=0, usd=0)]
+    pq.write_table(pa.Table.from_pylist(residual), xx)
+    parents = [dict(base, partner="US", hs6="854232", euros=8, usd=12),
+               dict(base, partner="JP", hs6="854232", euros=0, usd=0)]
+    pq.write_table(pa.Table.from_pylist(parents), hs)
+    reference = dict(cn8_vintage=PRODUCTION, rows=[
+        dict(base, source=COMEXT, label="Flash", usd=9),
+        dict(base, source=COMEXT, label="Unallocated (XX)", usd=3),
+    ])
+    with duckdb.connect() as db:
+        def check():
+            return check_parents(db, [numeric, xx], [hs], first=month, last=month)
+
+        assert validate_month(db, numeric, month) == 2
+        assert check() == 2
+        assert verify_mix(db, [numeric, xx], reference) == 2
+        reference["rows"][0]["usd"] = 9.01
+        with pytest.raises(ValueError, match="mix differs"):
+            verify_mix(db, [numeric, xx], reference)
+        for changed in [residual[:1], [dict(residual[0], partner="JP"), residual[1]],
+                        [dict(residual[0], usd=float("nan")), residual[1]]]:
+            pq.write_table(pa.Table.from_pylist(changed), xx)
+            with pytest.raises(ValueError, match="parent mismatch"):
+                check()
+
+
 def test_disappearing_evidence_does_not_count_as_resolved(tmp_path):
     with duckdb.connect() as db:
         files = [tmp_path / (name + ".parquet") for name in ("current", "observations", "previous")]

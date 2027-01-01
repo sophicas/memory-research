@@ -31,6 +31,7 @@ def validate_month(db, path, month):
     result = db.execute("""
         SELECT count(*), count(DISTINCT (reporter, partner, flow, cn8)),
                list(DISTINCT cn8), count(*) FILTER (WHERE month IS DISTINCT FROM ?
+               OR euros IS NULL OR NOT isfinite(euros) OR euros < 0
                OR partner IS NULL OR partner='AN' OR reporter IS NULL OR flow IS NULL
                OR flow NOT IN ('import','export') OR usd IS NULL OR NOT isfinite(usd) OR usd < 0)
         FROM read_parquet(?)
@@ -41,7 +42,7 @@ def validate_month(db, path, month):
     return n
 
 
-def check_parents(db, children, parents):
+def check_parents(db, children, parents, *, first="2010-01", last="2021-12"):
     # Independent of route selection. No cross-corridor netting or treating absent zeros as matches.
     mismatches = db.execute("""
         WITH detail AS (
@@ -50,13 +51,14 @@ def check_parents(db, children, parents):
         ), controls AS (
             SELECT month, reporter, partner, flow, euros, usd
             FROM read_parquet(?, union_by_name=true)
-            WHERE hs6='854232' AND month BETWEEN '2010-01' AND '2021-12' AND partner <> 'AN'
+            WHERE hs6='854232' AND month BETWEEN ? AND ? AND partner <> 'AN'
         )
         SELECT count(*), count(DISTINCT (month, reporter, partner, flow)),
                count(*) FILTER (WHERE eur IS NULL OR euros IS NULL OR eur <> euros
-                  OR usd IS NULL OR converted IS NULL OR abs(usd-converted) > 0.005)
+                  OR NOT isfinite(eur) OR NOT isfinite(euros) OR NOT isfinite(usd)
+                  OR usd IS NULL OR converted IS NULL OR NOT isfinite(converted) OR abs(usd-converted) > 0.005)
         FROM controls FULL JOIN detail USING (month, reporter, partner, flow)
-    """, [list(map(str, children)), list(map(str, parents))]).fetchone()
+    """, [list(map(str, children)), list(map(str, parents)), first, last]).fetchone()
     n, unique, errors = mismatches
     if n != unique or errors or not n:
         raise ValueError(f"Historical CN parent mismatch: {errors} differences, {n-unique} duplicates")
