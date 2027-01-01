@@ -243,14 +243,10 @@ def build_keyed_coverage(data_root: Path | None = None, env: dict[str, str] | No
 
     return [
         _entry("Micron Technology", "US:0723125", "SEC EDGAR", "SEC_USER_AGENT", {"Micron"}),
-        _entry(
-            "Western Digital / Sandisk",
-            "US:0106040/2023554",
-            "SEC EDGAR",
-            "SEC_USER_AGENT",
-            {"Western Digital", "Sandisk"},
-            "WDC/Sandisk separate post-2025 spin-off; do not sum FY2023-FY2025 carve-out overlap",
-        ),
+        _entry("Western Digital", "US:0106040", "SEC EDGAR", "SEC_USER_AGENT", {"Western Digital"},
+               "Check continuing operations after the 2025-02-21 flash separation"),
+        _entry("Sandisk", "US:2023554", "SEC EDGAR", "SEC_USER_AGENT", {"Sandisk"},
+               "Pre-separation flash results may overlap historical Western Digital filings"),
         _entry("Samsung Electronics", "KR:00126380", "Open DART", "KR_DART_API_KEY", {"Samsung Electronics"}),
         _entry("Kioxia Holdings", "JP:E35948", "EDINET", "JP_EDINET_API_KEY", {"Kioxia"}),
     ]

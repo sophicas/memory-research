@@ -28,10 +28,10 @@ def _blank(root: Path) -> dict[str, Any]:
         "coverage": [
             {"company": "Micron Technology", "company_id": "US:0723125", "source": "SEC EDGAR",
              "status": "key_required", "reason": "SEC_USER_AGENT is not configured", "record_count": 0},
-            {"company": "Western Digital / Sandisk", "company_id": "US:0106040/2023554",
-             "source": "SEC EDGAR", "status": "key_required",
-             "reason": "SEC_USER_AGENT is not configured; WDC/Sandisk are separate after the 2025 flash spin-off",
-             "record_count": 0},
+            {"company": "Western Digital", "company_id": "US:0106040", "source": "SEC EDGAR",
+             "status": "key_required", "reason": "SEC_USER_AGENT is not configured", "record_count": 0},
+            {"company": "Sandisk", "company_id": "US:2023554", "source": "SEC EDGAR",
+             "status": "key_required", "reason": "SEC_USER_AGENT is not configured", "record_count": 0},
             {"company": "Samsung Electronics", "company_id": "KR:00126380", "source": "Open DART",
              "status": "key_required", "reason": "KR_DART_API_KEY is not configured", "record_count": 0},
             {"company": "SK hynix", "company_id": "KR:00164779", "source": "Open DART",
@@ -98,3 +98,21 @@ def merge_financials(context, disclosures):
         if prior is None or (row.get("source_date") or "") >= (prior.get("source_date") or ""):
             merged[key] = row
     return list(merged.values())
+
+
+def issuer_coverage(coverage: list[dict], financials: list[dict]) -> list[dict]:
+    """Resolve legacy combined SEC coverage against the selected context without editing it."""
+    result = []
+    for row in coverage:
+        if row.get("company_id") != "US:0106040/2023554":
+            result.append(row)
+            continue
+        for company, identifier in (("Western Digital", "US:0106040"), ("Sandisk", "US:2023554")):
+            count = sum(f.get("company") == company for f in financials)
+            item = dict(row, company=company, company_id=identifier, record_count=count)
+            if count:
+                item.update(status="in_context_store", reason=f"{company} records in the selected context")
+            elif row.get("status") != "key_required":
+                item.update(status="configured_pending_context", reason=f"No {company} records in the selected context")
+            result.append(item)
+    return result

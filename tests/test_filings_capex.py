@@ -232,10 +232,10 @@ def test_parse_edinet_handles_non_kioxia_missing_end_date_and_malformed_values()
 def test_build_keyed_coverage_reports_missing_and_context_backed_statuses(tmp_path: Path):
     # No keys configured -> all key_required
     missing = build_keyed_coverage(data_root=tmp_path, env={})
-    assert len(missing) == 4
+    assert len(missing) == 5
     assert all(row["status"] == "key_required" and row["record_count"] == 0 for row in missing)
     wdc = next(row for row in missing if "Western Digital" in row["company"])
-    assert "FY2023-FY2025 carve-out overlap" in wdc["reason"]
+    assert "2025-02-21" in wdc["reason"]
 
     # Populate context store with Micron, WDC, Sandisk, Samsung (no Kioxia yet)
     ctx_dir = tmp_path / "context"
@@ -262,7 +262,7 @@ def test_build_keyed_coverage_reports_missing_and_context_backed_statuses(tmp_pa
         "JP_EDINET_API_KEY": fake_secret,
     }
     present = build_keyed_coverage(data_root=tmp_path, env=env)
-    assert len(present) == 4
+    assert len(present) == 5
     serialized = json.dumps(present)
     assert fake_secret not in serialized
 
@@ -271,9 +271,10 @@ def test_build_keyed_coverage_reports_missing_and_context_backed_statuses(tmp_pa
     assert by_company["Micron Technology"]["record_count"] == 2
     assert "data/context/v20261229_test.json" in by_company["Micron Technology"]["reason"]
 
-    assert by_company["Western Digital / Sandisk"]["status"] == "in_context_store"
-    assert by_company["Western Digital / Sandisk"]["record_count"] == 2
-    assert "FY2023-FY2025 carve-out overlap" in by_company["Western Digital / Sandisk"]["reason"]
+    for company, identifier in [("Sandisk", "US:2023554"), ("Western Digital", "US:0106040")]:
+        assert by_company[company]["status"] == "in_context_store"
+        assert by_company[company]["company_id"] == identifier
+        assert by_company[company]["record_count"] == 1
 
     assert by_company["Samsung Electronics"]["status"] == "in_context_store"
     assert by_company["Samsung Electronics"]["record_count"] == 1
@@ -412,3 +413,14 @@ def test_edinet_unordered_disclosures_never_picked_arbitrarily():
     first = parse_edinet(_make_edinet_zip(_annual_rows("2025-03-31", 10)), "S100OLD1")
     with pytest.raises(ValueError, match="Ambiguous"):
         list(_edinet_history(first + [dict(first[0], filing="S100NEW1")]))
+
+
+def test_legacy_combined_coverage_does_not_mask_missing_issuer():
+    from memory_intel.orchestration.disclosures import issuer_coverage
+
+    old = {"company_id": "US:0106040/2023554", "status": "in_context_store", "record_count": 10}
+    wdc, sndk = issuer_coverage([old], [{"company": "Sandisk"}])
+    assert wdc["record_count"] == 0 and wdc["status"] == "configured_pending_context"
+    assert sndk["record_count"] == 1 and sndk["status"] == "in_context_store"
+    assert old["record_count"] == 10
+    assert issuer_coverage([wdc, sndk], []) == [wdc, sndk]

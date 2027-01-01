@@ -89,23 +89,42 @@ companies:
     source_note: "Kioxia Holdings official Investor Relations and Tokyo Stock Exchange / EDINET disclosures."
     confidence: "high"
 
-  - company_id: sandisk_wdc
-    canonical_name: "SanDisk / Western Digital"
-    legal_entity: "SanDisk Corporation (separated from Western Digital Corporation in Feb 2025)"
-    parent_entity: "SanDisk Corporation (independent public company; legacy NAND segment formerly under WDC)"
-    ticker: "SNDK (historical WDC)"
+  - company_id: sandisk
+    canonical_name: "Sandisk"
+    legal_entity: "Sandisk Corporation"
+    parent_entity: "Sandisk Corporation"
+    former_parent_company_id: western_digital
+    separation_date: "2025-02-21"
+    ticker: "SNDK"
+    sec_cik: "0002023554"
     exchange: "NASDAQ"
     country: "USA"
-    ownership_notes: "Western Digital completed the spin-off/separation of its flash memory business as SanDisk Corporation (SNDK) in February 2025."
-    jv_notes: "Flash Ventures manufacturing joint ventures with Kioxia in Yokkaichi and Kitakami, Japan."
-    product_roles:
-      - "nand_idm"
-      - "ssd_supplier"
+    ownership_notes: "Independent following the separation of Western Digital's flash business."
+    jv_notes: "Flash Ventures with Kioxia in Yokkaichi and Kitakami, Japan."
+    product_roles: ["nand_idm", "ssd_supplier"]
     dram_exposure: false
     nand_exposure: true
     hbm_exposure: false
-    source_url: "https://investor.wdc.com/"
-    source_note: "Western Digital / SanDisk separation disclosures and SEC filings (note historical ticker transition WDC -> SNDK)."
+    source_url: "https://www.sec.gov/Archives/edgar/data/2023554/000202355425000034/sndk-20250627.htm"
+    source_note: "FY2025 Form 10-K. Check historical carve-out scope before comparing periods."
+    confidence: "high"
+
+  - company_id: western_digital
+    canonical_name: "Western Digital"
+    legal_entity: "Western Digital Corporation"
+    parent_entity: "Western Digital Corporation"
+    ticker: "WDC"
+    sec_cik: "0000106040"
+    exchange: "NASDAQ"
+    country: "USA"
+    ownership_notes: "Separated Sandisk on 2025-02-21. Historical consolidated results may include flash."
+    jv_notes: "Flash Ventures are tracked under Sandisk after separation."
+    product_roles: ["hdd_supplier"]
+    dram_exposure: false
+    nand_exposure: false
+    hbm_exposure: false
+    source_url: "https://www.sec.gov/Archives/edgar/data/106040/000010604025000038/wdc-20250627.htm"
+    source_note: "FY2025 Form 10-K presents the flash business as discontinued operations."
     confidence: "high"
 
   - company_id: nanya_technology

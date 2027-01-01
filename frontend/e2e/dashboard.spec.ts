@@ -1024,3 +1024,22 @@ for(const zh of [false,true]){
     await expect(table.getByRole("link",{name:/DEXTAUS/})).toHaveAttribute("href","https://fred.stlouisfed.org/series/DEXTAUS");
   });
 }
+
+for(const zh of [false,true]){
+  test("Flash separation scope "+(zh?"ZH":"EN"),async({page})=>{
+    if(zh) await page.addInitScript(()=>localStorage.setItem("language","zh-CN"));
+    const row={basis:"annual",source:"SEC EDGAR",unit:"USD",metric:"Revenue",value:120};
+    const financials=[
+      {...row,company:"Sandisk",start:"2024-06-29",period:"2025-06-27"},
+      {...row,company:"Western Digital",start:"2023-07-01",period:"2024-06-28"}];
+    await page.route("**/api/context",r=>r.fulfill({json:{financials}}));
+    await page.route("**/api/industry/mix",r=>r.fulfill({json:{rows:[]}}));
+    await page.goto("/industry");
+    const table=page.getByRole("table",{name:zh?"财务历史":"Financial history"});
+    await expect(table.getByRole("button",{name:/Western Digital/})).toContainText(zh?"分拆前":"Before separation");
+    const button=table.getByRole("button",{name:/Sandisk/});
+    await expect(button).toContainText(zh?"跨分拆日":"Spans separation");
+    await button.click();
+    await expect(table).toContainText(zh?"终止经营业务":"discontinued operations");
+  });
+}

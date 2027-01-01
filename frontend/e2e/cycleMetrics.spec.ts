@@ -42,3 +42,14 @@ test("Quarter ratios require compatible cumulative inputs",()=>{
   const other=inputs.map(x=>({...x,filing:"changed"}));
   expect(run([open],[rev,{...profit,cumulative_inputs:other},close])).toEqual({"Inventory growth":50});
 });
+
+test("skip inventory comparisons across the flash separation only for affected issuers",()=>{
+  for(const company of ["Western Digital","Sandisk","Other"]){
+    const group=[revenue,gross,capex,close].map(row=>({...row,company,period:"2025-03-31",
+      start:row.start?"2025-01-01":undefined}));
+    const metrics=run([{...open,company,period:"2024-12-31"}],group);
+    expect(metrics).toEqual(company==="Other"
+      ? {"Inventory growth":50,"Inventory days":22.5,"Capex / revenue":0}
+      : {"Capex / revenue":0});
+  }
+});

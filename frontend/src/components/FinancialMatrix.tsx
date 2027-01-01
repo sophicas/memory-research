@@ -1,4 +1,4 @@
-import { cycleMetrics, sameFlowEvidence } from "./cycleMetrics";
+import { cycleMetrics, flashIssuer, flashSeparation, sameFlowEvidence } from "./cycleMetrics";
 import { Fragment, useMemo, useState } from "react";
 import { useI18n } from "../i18n";
 
@@ -131,11 +131,17 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
         </tr></thead>
         <tbody>{visible.map(([id,rows])=>{
           const f=rows[0];
+          const scopeNote = !flashIssuer(f.company) ? null
+            : f.period < flashSeparation ? t("Before separation","分拆前")
+            : rows.some(row=>row.start && row.start < flashSeparation) ? t("Spans separation","跨分拆日")
+            : rows.every(row=>!row.start) ? t("Check reporting scope","核对披露口径")
+            : t("After separation","分拆后");
           return <Fragment key={id}><tr className="border-t">
             <th className="text-left sticky left-0 bg-white font-normal"><button type="button" aria-expanded={expanded===id}
               className="p-2 text-left text-teal-900" onClick={()=>setExpanded(expanded===id?"":id)}>
               <span className="font-semibold underline">{f.company}</span> · {f.period}<br/>
               <span className="text-slate-600">{f.source}</span>
+              {scopeNote && <span className="block text-xs text-amber-900">{scopeNote}</span>}
               {rows.every(r=>r.retained) && <span className="block text-xs text-amber-900">{t("Earlier snapshot","历史快照")}</span>}
             </button></th>
             {columns.map(k=>{
@@ -147,6 +153,9 @@ export function FinancialMatrix({facts,empty}:{facts:Fact[];empty:string}) {
             })}
           </tr>
           {expanded===id && <tr><td colSpan={columns.length+1} className="bg-slate-50 p-3 text-left">
+            {scopeNote && <p className="mb-2 text-amber-900">{t(
+              "Sandisk separated from Western Digital on 2025-02-21. Earlier Sandisk figures cover the flash business. Check whether Western Digital figures exclude discontinued operations before comparing. Inventory comparisons across the split are omitted.",
+              "闪迪于 2025-02-21 从西部数据分拆。此前的闪迪数据涵盖闪存业务。比较前请核实西部数据是否剔除了终止经营业务。跨分拆日的库存对比已省略。")}</p>}
             <p className="mb-2">{f.scope ? chinese ? scopes[f.scope]??f.scope : f.scope : t("Scope unspecified","口径未注明")}</p>
             <table className="text-left [&_td]:p-1 [&_th]:p-1">
               <thead><tr>{[t("Metric","指标"),t("Original amount","原始金额"),t("Period","报告期"),t("Filing","文件编号"),

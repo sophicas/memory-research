@@ -14,7 +14,8 @@ EXPECTED_COMPANIES = {
     "sk_hynix",
     "micron",
     "kioxia",
-    "sandisk_wdc",
+    "sandisk",
+    "western_digital",
     "nanya_technology",
     "winbond_electronics",
     "cxmt",
@@ -61,3 +62,19 @@ def test_company_master_contains_all_required_manufacturers_and_fields() -> None
         assert str(company["source_url"]).startswith("https://")
         assert str(company["source_note"]).strip()
         assert company["confidence"] in {"high", "medium", "low"}
+
+
+def test_flash_separation_matches_sec_issuer_registry():
+    from memory_intel.orchestration.context import SEC_ISSUERS
+
+    issuers = dict(SEC_ISSUERS)
+    rows = yaml.safe_load(COMPANY_MASTER_PATH.read_text(encoding="utf-8"))["companies"]
+    companies = {r["company_id"]: r for r in rows}
+    assert "sandisk_wdc" not in companies
+    flash = companies["sandisk"]
+    hdd = companies[flash["former_parent_company_id"]]
+    assert flash["separation_date"] == "2025-02-21"
+    assert flash["nand_exposure"] and not hdd["nand_exposure"]
+    for row, ticker in [(flash, "SNDK"), (hdd, "WDC")]:
+        assert row["ticker"] == ticker
+        assert issuers[row["sec_cik"]] == row["canonical_name"]

@@ -1322,16 +1322,16 @@ def create_app(
         context_financials = list(payload.get("financials") or [])
         context_policy = list(payload.get("policy") or [])
         try:
-            from memory_intel.orchestration.disclosures import load_disclosures, merge_financials
+            from memory_intel.orchestration.disclosures import issuer_coverage, load_disclosures, merge_financials
             disclosures = load_disclosures(resolved_data)
             merged_fin = merge_financials(context_financials, disclosures.get("records") or [])
             payload["financials"] = merged_fin
             present_sources = {str(r.get("source") or "") for r in merged_fin}
-            payload["disclosure_coverage"] = disclosures.get("coverage", [])
+            payload["disclosure_coverage"] = issuer_coverage(disclosures.get("coverage") or [], context_financials)
             payload["disclosure_vintage"] = disclosures.get("vintage")
             payload["unavailable"] = payload.get("unavailable", []) + [
                 {"source": row.get("source", ""), "reason": row.get("reason", "")}
-                for row in disclosures.get("coverage", [])
+                for row in payload["disclosure_coverage"]
                 if row.get("status") not in ("reported",)
                 and str(row.get("source") or "") not in present_sources
             ]

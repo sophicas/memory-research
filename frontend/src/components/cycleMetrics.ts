@@ -1,5 +1,8 @@
 import type { Fact } from "./FinancialMatrix";
 
+export const flashSeparation = "2025-02-21";
+export const flashIssuer = (company:string) => company==="Western Digital" || company==="Sandisk";
+
 const day = 86400000;
 function date(text?: string) {
   if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return NaN;
@@ -52,6 +55,8 @@ export function cycleMetrics(facts: Fact[]) {
       const prior = stocks.get(key(r,new Date(start-day).toISOString().slice(0,10)))??[];
       const open = unique(prior) && prior.find(f=>f.filing && !f.start && f.unit===r.unit);
       if (!open || open.value==null || open.value<0) continue;
+      // Opening and closing inventory may cover different businesses after the spin-off.
+      if (flashIssuer(r.company) && open.period < flashSeparation && close.period >= flashSeparation) continue;
       if (open.value>0) add("Inventory growth",100*(close.value-open.value)/open.value,open);
       const gross = matched(group.filter(f=>f.metric==="Gross profit"));
       if (gross && gross.value!=null && r.value>gross.value)

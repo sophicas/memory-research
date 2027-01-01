@@ -183,7 +183,7 @@ clusters:
       max_lon: 141.28
     linked_company_ids:
       - kioxia
-      - sandisk_wdc
+      - sandisk
     hazard_profile:
       seismic_monitor: true
       weather_monitor: true
@@ -204,7 +204,7 @@ clusters:
       max_lon: 136.75
     linked_company_ids:
       - kioxia
-      - sandisk_wdc
+      - sandisk
     hazard_profile:
       seismic_monitor: true
       weather_monitor: true
