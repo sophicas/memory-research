@@ -27,3 +27,12 @@ def test_census_rejects_duplicate_and_mismatched_dimensions():
                 table([*row[:-1], "2019-09"]), table([*row[:3], "-1", *row[4:]])):
         with pytest.raises(ValueError):
             controls(raw, "2019-08", {})
+
+
+def test_echoed_product_predicate_must_match():
+    header = [*FIELDS, "time", "E_COMMODITY"]
+    row = ["854232", "4270", "FRANCE", "0", "9", "2019-08", "854232"]
+    assert controls(json.dumps([header, row]), "2019-08", {})[0]["monthly"] == 0
+    row[0] = "847330"
+    with pytest.raises(ValueError, match="Conflicting"):
+        controls(json.dumps([header, row]), "2019-08", {})

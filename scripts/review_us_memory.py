@@ -29,12 +29,15 @@ def controls(raw, month, previous):
     if not raw:
         raise ValueError("No national response")
     header, *body = json.loads(raw)
-    if not body or len(set(header)) != len(header) or not {*FIELDS, "time"} <= set(header):
-        raise ValueError("Incomplete Census response")
+    if not body or not {*FIELDS, "time"} <= set(header):
+        raise ValueError(f"Incomplete Census response ({len(body)} rows, missing {set((*FIELDS, 'time')) - set(header)})")
     seen = set()
     rows = []
     for cells in body:
         r = dict(zip(header, cells, strict=True))
+        # The API may echo the commodity predicate after the requested fields.
+        if any(r[name] != cell for name, cell in zip(header, cells, strict=True)):
+            raise ValueError("Conflicting Census fields")
         if r["E_COMMODITY"] != "854232" or r["time"] != month:
             raise ValueError("Unexpected Census dimensions")
         code = r["CTY_CODE"]
