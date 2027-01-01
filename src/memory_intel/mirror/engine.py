@@ -1,4 +1,4 @@
-"""Strict 8-key mirror comparison engine (docs/03 §4, docs/04 §2.8, VR-18).
+"""Strict 8-key mirror comparison engine (docs/methodology/formulas.md §2.8, VR-18).
 
 All 8 compatibility keys must match for a valid mirror pair:
 1. period_key

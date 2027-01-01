@@ -103,9 +103,9 @@ v1_1_ux_deferrals:
     name: "Live ZH-CN UI Toggle"
     target_phase: "V1.1"
     status: "REAL_PARTIAL"
-    scope: "Enable live Simplified Chinese UI language switching after maintainer approves docs/glossary_en_zh.yaml."
+    scope: "Enable live Simplified Chinese UI language switching after maintainer approves docs/methodology/glossary-en-zh.yaml."
     planned_metrics: ["Approved glossary terms %"]
-    missing_data_rationale: "Bilingual EN/ZH-CN toggle is live across the 9 dashboard routes using draft docs/glossary_en_zh.yaml; formal human glossary approval (draft -> approved) remains pending."
+    missing_data_rationale: "Bilingual EN/ZH-CN toggle is live across the 9 dashboard routes using draft docs/methodology/glossary-en-zh.yaml; formal human glossary approval (draft -> approved) remains pending."
 
   - id: windows_task_scheduler
     name: "Windows Task Scheduler Automation"

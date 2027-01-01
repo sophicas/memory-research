@@ -13,7 +13,7 @@ export const en = {
     noSnapshotBannerTitle: "NO SNAPSHOT LOADED",
     noSnapshotBannerDesc:
       "No promoted last_good snapshot is active. Build a demo or Wave 1 snapshot to populate views.",
-    zhGatedTooltip: "Gated on maintainer-approved ZH-CN glossary (docs/glossary_en_zh.yaml)",
+    zhGatedTooltip: "Gated on maintainer-approved ZH-CN glossary (docs/methodology/glossary-en-zh.yaml)",
   },
   nav: {
     overview: "Overview",

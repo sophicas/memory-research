@@ -1,6 +1,6 @@
 """FX conversion, trade_observations_derived builder, and analytical indicators.
 
-Implements docs/04_formula_catalog.md (formula_version 0.1.0) with strict guards:
+Implements docs/methodology/formulas.md (formula_version 0.1.0) with strict guards:
 - Source USD precedence, then exact period-matched ECB/BIS FX (never carry forward).
 - Missing FX sets status ``incompatible_currency`` and leaves USD null.
 - Strict unit-value guards suppress null/non-positive/unknown/differing units.

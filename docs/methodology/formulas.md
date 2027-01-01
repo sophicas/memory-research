@@ -1,4 +1,4 @@
-# 04 — Formula Catalog & Financial Conventions
+# Formula Catalog & Financial Conventions
 
 **Version:** `0.1.0`  
 **Status:** Locked (Gate 0 baseline)  

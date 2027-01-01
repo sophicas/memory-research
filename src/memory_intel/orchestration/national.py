@@ -175,7 +175,7 @@ def countries():
 
 
 # Japan Customs chapter 85, 8542.32. Import and export schedules differ.
-# Historical code hierarchy and annual sources in docs/japan-memory-schedules.md.
+# Historical code hierarchy and annual sources in docs/sources/japan-memory-schedules.md.
 # https://www.customs.go.jp/yusyutu/2026_01_01/data/j_85.htm
 # https://www.customs.go.jp/tariff/2026_04_01/data/j_85.htm
 JP_MEMORY = {

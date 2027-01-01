@@ -109,7 +109,7 @@ class CatalogReader:
         return [s for s in self.load_sources() if s.get("module") == "qualitative"]
 
     def load_glossary(self) -> dict[str, Any]:
-        raw = _read_yaml(self.repo_root / "docs" / "glossary_en_zh.yaml")
+        raw = _read_yaml(self.repo_root / "docs" / "methodology" / "glossary-en-zh.yaml")
         terms = list(raw.get("terms") or [])
         status_counts: dict[str, int] = {}
         domain_counts: dict[str, int] = {}
@@ -155,8 +155,8 @@ class CatalogReader:
         }
 
     def load_validation_rules(self) -> list[dict[str, str]]:
-        """Parse VR-01..VR-21 directly from docs/05_validation_spec.md."""
-        spec_path = self.repo_root / "docs" / "05_validation_spec.md"
+        """Parse VR-01..VR-21 directly from docs/methodology/validation.md."""
+        spec_path = self.repo_root / "docs" / "methodology" / "validation.md"
         if not spec_path.is_file():
             return []
         rules: list[dict[str, str]] = []
@@ -180,8 +180,8 @@ class CatalogReader:
         return rules
 
     def load_discovery_leads(self) -> list[dict[str, Any]]:
-        """Return documented unverified discovery leads parsed from docs/07_rejected_sources_log.md."""
-        rejected_path = self.repo_root / "docs" / "07_rejected_sources_log.md"
+        """Return documented unverified discovery leads parsed from docs/sources/deferred-sources.md."""
+        rejected_path = self.repo_root / "docs" / "sources" / "deferred-sources.md"
         has_moneyrecipe = False
         excerpt = ""
         if rejected_path.is_file():
@@ -202,7 +202,7 @@ class CatalogReader:
                     "excluded_from_production": True,
                     "source_tier": "unverified_discovery_lead",
                     "data_label": "UNVERIFIED_LEAD",
-                    "reference_doc": "docs/07_rejected_sources_log.md",
+                    "reference_doc": "docs/sources/deferred-sources.md",
                     "summary": excerpt
                     or "Logged strictly as an unverified discovery lead; excluded from production ingestion and numeric trade totals.",
                     "reason": "Unverified source provenance, licensing, and terms of service. Strictly isolated from quantitative data.",

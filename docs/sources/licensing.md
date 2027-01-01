@@ -1,4 +1,4 @@
-# 06 — Rights & Licensing Decision Log
+# Rights & Licensing Decision Log
 
 **Version:** `0.1.0`  
 **Status:** `PENDING GATE 1 MAINTAINER SIGN-OFF`  
@@ -61,7 +61,7 @@ This project operates strictly for **personal, non-commercial research**. Howeve
 > **Wave 1 (keyless `APPROVE`):** `trade_eurostat_comext`, `trade_sg_singstat`, `trade_hk_csd` (via Trade-IDDS after reading `API_eng.pdf`), `fx_ecb` (non-TWD only).  
 > **Wave 2 (`APPROVE_WITH_KEY` after provisioning free `.env` keys):** `trade_us_census` (`US_CENSUS_API_KEY`), `trade_kr_customs` (`DATA_GO_KR_SERVICE_KEY`, exact USD), `trade_jp_estat` (`JAPAN_ESTAT_APP_ID`).  
 > **Hold (`HOLD_AMBIGUOUS`):** `trade_un_comtrade` (manual Sec. 5+ check), `trade_tw_customs` (no CCC REST API), `fx_bis` (HTTP 503 / CBC `BP01D01en` fallback).  
-> **Keep Blocked (`BLOCK`):** `trade_cn_gacc`, `Moneyrecipe` (`docs/07_rejected_sources_log.md`), `qual_x_api_v2`.
+> **Keep Blocked (`BLOCK`):** `trade_cn_gacc`, `Moneyrecipe` (`docs/sources/deferred-sources.md`), `qual_x_api_v2`.
 
 Before authorizing live API calls or smoke tests, the maintainer must review and sign off:
 

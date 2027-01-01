@@ -198,6 +198,7 @@ def test_methodology_endpoint_rules_formulas_and_draft_glossary(api_client: Test
     assert body["geography"]["map_join_config"]["primary_geojson_property"] == "ADM0_A3"
     # M7: data_dictionary_summary counts computed dynamically
     dd = body["data_dictionary_summary"]
+    assert (REPO_ROOT / dd["reference_doc"]).is_file()
     assert dd["validation_rules_count"] == len(body["validation_rules"])
     assert dd["native_fields_count"] == 43
     assert dd["observation_status_states"] == 17

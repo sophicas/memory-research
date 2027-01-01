@@ -1,4 +1,4 @@
-"""Quarantine queue and validation issue records (docs/05_validation_spec.md §3)."""
+"""Quarantine queue and validation issue records (docs/methodology/validation.md §3)."""
 
 from __future__ import annotations
 

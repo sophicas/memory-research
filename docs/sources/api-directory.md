@@ -1,4 +1,6 @@
-# Verification APIs & Free Expansion Directory
+# API directory
+
+This directory records the December 2026 review. Check [source configurations](../../config/sources/) and [licensing decisions](licensing.md) before collecting or publishing data. Credential availability varies by environment.
 
 **Updated:** 2026-12-29  
 **Focus:** **100% free / public APIs** to grow this project from memory (`HS 854232`) into a full **Global Semiconductor & Supply-Chain Intelligence Platform** (trade, filings, news, policy, logistics, energy, patents, R&D, and fab risk).  
@@ -48,9 +50,9 @@
 ## 3. Newly Added & Verified Keyless Sources (No Key Needed)
 
 All already in `config/sources/` as `status: candidate` (Gate 1 remains closed):
-- **Entity Master:** [filings_gleif_lei.yaml](file:///home/antigravity/sophicas/memory-research/config/sources/filings_gleif_lei.yaml) — **GLEIF Global LEI Index API** (`HTTP 200`, CC0 — links subsidiaries & parent groups globally).
-- **Fab Climate/Water Risk:** [policy_open_meteo_risk.yaml](file:///home/antigravity/sophicas/memory-research/config/sources/policy_open_meteo_risk.yaml) — **Open-Meteo API** (`HTTP 200`, non-commercial `<10k/day` — drought, heat & storm risk for TW/JP/KR/US/SG/MY fabs).
-- **Fab Seismic Risk:** [policy_usgs_seismic_risk.yaml](file:///home/antigravity/sophicas/memory-research/config/sources/policy_usgs_seismic_risk.yaml) — **USGS Earthquake Hazards API** (`HTTP 200`, public domain).
+- **Entity Master:** [filings_gleif_lei.yaml](../../config/sources/filings_gleif_lei.yaml) — **GLEIF Global LEI Index API** (`HTTP 200`, CC0 — links subsidiaries & parent groups globally).
+- **Fab Climate/Water Risk:** [policy_open_meteo_risk.yaml](../../config/sources/policy_open_meteo_risk.yaml) — **Open-Meteo API** (`HTTP 200`, non-commercial `<10k/day` — drought, heat & storm risk for TW/JP/KR/US/SG/MY fabs).
+- **Fab Seismic Risk:** [policy_usgs_seismic_risk.yaml](../../config/sources/policy_usgs_seismic_risk.yaml) — **USGS Earthquake Hazards API** (`HTTP 200`, public domain).
 - **FX / Macro / Policy:** `fx_ecb.yaml`, `fx_boj.yaml`, `macro_my_opendosm.yaml`, `macro_nl_cbs.yaml`, `macro_ca_statcan.yaml`, `policy_uk_hmrc_tariff.yaml`, `policy_us_bis_export_controls.yaml` (Federal Register verified `HTTP 200`), `macro_imf_wb_oecd.yaml` (IMF DataMapper verified `HTTP 200`), plus **IMF PortWatch** (https://portwatch.imf.org/ — daily port calls & chokepoints via ArcGIS REST).
 - **Free News RSS (no key, zero rate limits):** Use official **RSS/Atom** feeds for US Federal Register/BIS, SEC EDGAR 8-K, EU Commission, and Google News RSS queries for semiconductor/memory alerts.
 

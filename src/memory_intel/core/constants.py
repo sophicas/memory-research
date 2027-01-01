@@ -49,7 +49,7 @@ NON_NUMERIC_STATUSES: frozenset[str] = frozenset(
     }
 )
 
-# All 36 contractual fields from docs/03_data_dictionary.md §2 / schemas/observation.schema.json.
+# All 36 contractual fields from schemas/observation.schema.json.
 CONTRACTUAL_OBSERVATION_FIELDS: tuple[str, ...] = (
     "reporter_name_native",
     "reporter_code_native",

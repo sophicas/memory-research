@@ -12,7 +12,7 @@ def flash_schedule_code(code: str, source: str | None, flow: str | None, period:
     if direction not in {"import", "export"}:
         return None
     native = re.sub(r"[. -]", "", code)
-    # Annual references in docs/japan-memory-schedules.md.
+    # Annual references in docs/sources/japan-memory-schedules.md.
     if source == "trade_jp_estat" and 2007 <= year <= 2026:
         suffix = "031" if direction == "import" else "921"
         if native == "854232" + suffix:

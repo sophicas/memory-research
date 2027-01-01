@@ -2803,7 +2803,7 @@ def create_app(
                 "observation_status_states": observation_status_states,
                 "mirror_join_keys": len(MIRROR_JOIN_KEYS),
                 "validation_rules_count": len(validation_rules),
-                "reference_doc": "docs/03_data_dictionary.md",
+                "reference_doc": "schemas/observation.schema.json",
             },
         }
 

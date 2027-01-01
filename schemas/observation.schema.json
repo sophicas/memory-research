@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://sophicas.local/memory-research/schemas/observation.schema.json",
   "title": "Trade Observation (Native Layer — 36 Contractual Fields)",
-  "description": "Validates the 36 contractual fields of trade_observations_native (aligned with docs/03_data_dictionary.md) and enforces all 17 observation_status enum values on quality_status. Harmonizes fx_source null semantics (['ECB', 'BIS', null]).",
+  "description": "Validates the 36 contractual fields of trade_observations_native and enforces all 17 observation_status enum values on quality_status. Harmonizes fx_source null semantics (['ECB', 'BIS', null]).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -226,7 +226,7 @@
   "$defs": {
     "observation_status": {
       "type": "string",
-      "description": "All 17 required observation_status enum states (docs/03_data_dictionary.md §1).",
+      "description": "All 17 required observation_status enum states.",
       "enum": [
         "observed_positive",
         "observed_true_zero",

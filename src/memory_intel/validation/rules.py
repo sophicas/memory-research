@@ -1,4 +1,4 @@
-"""All 21 validation rules (VR-01..VR-21) per docs/05_validation_spec.md & config/app.yaml."""
+"""All 21 validation rules (VR-01..VR-21) per docs/methodology/validation.md & config/app.yaml."""
 
 from __future__ import annotations
 

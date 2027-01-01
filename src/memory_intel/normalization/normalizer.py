@@ -290,7 +290,7 @@ class ObservationNormalizer:
             if isinstance(raw.get("is_complete_period"), bool) or raw.get("is_complete_period") is None
             else bool(raw.get("is_complete_period")),
             "raw_artifact_id": _clean_optional_str(raw_artifact_id or raw.get("raw_artifact_id")),
-            # All 36 contractual fields (docs/03_data_dictionary.md §2)
+            # All 36 contractual fields (schemas/observation.schema.json)
             "reporter_name_native": str(raw.get("reporter_name_native") or "").strip(),
             "reporter_code_native": _clean_code(raw.get("reporter_code_native")),
             "partner_name_native": str(raw.get("partner_name_native") or "").strip(),

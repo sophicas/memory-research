@@ -1,4 +1,4 @@
-# 07 — Rejected, Deferred & Unverified Sources Log
+# Rejected, Deferred & Unverified Sources Log
 
 **Version:** `0.1.0`  
 **Status:** `PENDING GATE 1 MAINTAINER SIGN-OFF`  

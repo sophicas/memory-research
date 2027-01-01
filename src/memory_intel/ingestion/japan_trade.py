@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 def trade_tables(year: int) -> tuple[str, str]:
-    """Export then import, national goods tables. See docs/14 for sources."""
+    """Export then import, national goods tables. See docs/sources/api-directory.md for sources."""
     # National final tables. The earliest vintage also spans 2006, before HS 854232.
     if 2007 <= year <= 2010:
         return "0003228117", "0003228184"

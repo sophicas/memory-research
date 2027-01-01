@@ -1,4 +1,4 @@
-# 05 — Validation Specification & Quarantine Workflow
+# Validation Specification & Quarantine Workflow
 
 **Version:** `0.1.0`  
 **Status:** Locked (Gate 0 baseline)  
@@ -43,7 +43,7 @@ Validation rules protect analytical integrity by catching schema defects, semant
 | **VR-15** | **Extreme changes** | Detect MoM `>= 50%` or YoY `>= 100%` on observations where `max(current, prior) >= $1,000,000`. | `quarantine` | Place in `quarantine_queue` with `pending_review`; do not silently delete. |
 | **VR-16** | **Revisions** | Compare incoming vintage against prior vintage on matching natural keys; record material deltas, status transitions, and withdrawals. | `info` / `warning` | Preserve prior vintage history where licence permits; tag `revision_status = revised`. |
 | **VR-17** | **Annual-month reconciliation** | For reporters/periods with **all 12 complete months**, compare `sum(M01..M12)` against reported annual (`A`) total. Trigger at **`>= 5%`** discrepancy. | `quarantine` | Skip if any month is incomplete/missing; flag `pending_review` if `>= 5%`. |
-| **VR-18** | **Reporter-partner discrepancies** | Run strict 8-key mirror comparison (`docs/03` §4). Trigger at **`>= 10%`** symmetric % difference (`sym_pct_diff`). | `warning` | Record `exceeds_trigger = true` and retain unadjusted FOB-vs-CIF gap. |
+| **VR-18** | **Reporter-partner discrepancies** | Run strict 8-key mirror comparison (`docs/methodology/formulas.md` §2.8). Trigger at **`>= 10%`** symmetric % difference (`sym_pct_diff`). | `warning` | Record `exceeds_trigger = true` and retain unadjusted FOB-vs-CIF gap. |
 | **VR-19** | **Cross-source totals** | Compare overlapping sources for the same reporter/partner/product/period; log material divergence while ranking strictly recency-first then authority tier. | `warning` | Keep alternative sources side-by-side; badge mixed-source views. |
 | **VR-20** | **Country-code changes** | Detect changes in native reporter/partner codes or names between vintages or relative to `config/geography/boundary_map.yaml`. | `quarantine` | Block silent remapping; require maintainer approval and version bump in `geo_map_version`. |
 | **VR-21** | **Product-code changes** | Detect added, retired, split, or merged product codes relative to `config/taxonomy/product_taxonomy_v1.yaml` and concordances. | `quarantine` | Block silent remapping; flag `incompatible_product` / `incompatible_classification` until reviewed. |

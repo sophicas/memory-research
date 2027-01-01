@@ -6,6 +6,8 @@ An interactive dashboard for tracking global memory semiconductor trade (`HS 854
 
 ---
 
+[Documentation index](docs/README.md) · [Local setup](docs/guides/codebase.md) · [Deployment](docs/guides/deployment.md) · [Data sources](docs/sources/api-directory.md)
+
 ## Features
 
 - **Overview (`/`)** — Interactive 3D globe (with table view) of bilateral flows, monthly trends (`1M`–`All`), HS6 unit values (`USD/kg`), product breakdowns, reporter rankings, and a **Country Pair Explorer** (`In / Out / Both`, trade gap, `Line / Area / Bar`, and top partner `%` share).
@@ -65,4 +67,4 @@ Then open `http://localhost:8080`.
 
 ## Configuration
 
-Copy `.env.example` to `.env` (gitignored) and add any API keys you use. See [`docs/CODEBASE_GUIDE.md`](docs/CODEBASE_GUIDE.md) for architecture, API endpoints, deployment commands, and configured secret names, and [`docs/14_additional_country_verification_apis.md`](docs/14_additional_country_verification_apis.md) for the API list.
+Copy `.env.example` to `.env` for local credentials. See the [deployment guide](docs/guides/deployment.md) for credential names and the [API directory](docs/sources/api-directory.md) for source details.

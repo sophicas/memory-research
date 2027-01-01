@@ -58,11 +58,11 @@ def test_all_qualitative_source_yamls_validate_and_x_is_blocked_blank() -> None:
 def test_moneyrecipe_excluded_from_sources_and_logged_as_unverified_lead() -> None:
     for path in (REPO_ROOT / "config" / "sources").rglob("*.yaml"):
         assert "moneyrecipe" not in path.name.lower()
-    rejected_log = (REPO_ROOT / "docs" / "07_rejected_sources_log.md").read_text(encoding="utf-8")
+    rejected_log = (REPO_ROOT / "docs" / "sources" / "deferred-sources.md").read_text(encoding="utf-8")
     assert "Moneyrecipe" in rejected_log
     assert "UNVERIFIED_LEAD" in rejected_log
 
-    rights_log = (REPO_ROOT / "docs" / "06_rights_decision_log.md").read_text(encoding="utf-8")
+    rights_log = (REPO_ROOT / "docs" / "sources" / "licensing.md").read_text(encoding="utf-8")
     assert "personal, non-commercial" in rights_log
     assert "PENDING GATE 1 MAINTAINER SIGN-OFF" in rights_log
 
@@ -89,6 +89,23 @@ def test_app_yaml_locked_thresholds_and_gate1_defaults() -> None:
     assert thr["extreme_yoy_pct"] == 100.0
     assert thr["extreme_min_value_usd"] == 1000000
     assert thr["stale_lag_grace_days"] == 15
+
+
+def test_documentation_index_and_runtime_references() -> None:
+    import re
+    from memory_intel.api.catalog_reader import CatalogReader
+
+    docs = REPO_ROOT / "docs"
+    index = (docs / "README.md").read_text(encoding="utf-8")
+    for page in docs.rglob("*"):
+        if page.is_file() and page.suffix in {".md", ".yaml"} and page.name != "README.md":
+            assert f"]({page.relative_to(docs).as_posix()})" in index
+    for page in [REPO_ROOT / "README.md", *docs.rglob("*.md"),
+                 REPO_ROOT / "tests/README.md", REPO_ROOT / "scripts/README.md"]:
+        for target in re.findall(r"\]\((?!https?://|#)([^)]+)\)", page.read_text(encoding="utf-8")):
+            assert (page.parent / target.split("#")[0]).exists(), (page, target)
+    leads = CatalogReader(REPO_ROOT).load_discovery_leads()
+    assert leads and all((REPO_ROOT / lead["reference_doc"]).is_file() for lead in leads)
 
 
 def test_taxonomy_and_concordance_integrity() -> None:
@@ -197,7 +214,7 @@ def test_deferred_modules_and_fx_conventions() -> None:
 
 
 def test_draft_glossary_count_uniqueness_and_domains() -> None:
-    glossary = _load_yaml(REPO_ROOT / "docs" / "glossary_en_zh.yaml")
+    glossary = _load_yaml(REPO_ROOT / "docs" / "methodology" / "glossary-en-zh.yaml")
     assert glossary["status"] == "draft"
     assert glossary["approved_by"] is None
     terms = glossary["terms"]
