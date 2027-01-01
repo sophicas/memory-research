@@ -597,6 +597,12 @@ export function OverviewPage() {
               <p className="text-[11px] text-[#64748b] mt-0.5">
                 {tr("Mixed packages and unspecified ICs cannot be allocated by technology. Flash includes more than NAND. HBM is not reported separately.", "混合封装和未细分芯片无法按技术分配。闪存包含 NAND 等类型，海关编码不单列 HBM。")}
               </p>
+              {data.cn8_breakdown[0].start < "2017-01" && (
+                <p className="text-[11px] text-[#64748b] mt-1">
+                  {tr("Through 2016, CN 85423210 covers multichip ICs. From 2017, 85423219 covers multichip ICs and 85423211 identifies multi-component ICs separately. Historical Netherlands Antilles declarations are excluded from this breakdown.",
+                    "截至 2016 年，多芯片集成电路使用 CN 85423210。自 2017 年起，多芯片集成电路使用 85423219，多元件集成电路另列为 85423211。本明细不含原荷属安的列斯的申报记录。")}
+                </p>
+              )}
             </div>
             <span className="code-mono text-[10px] text-[#64748b]">DS-045409 · {data.cn8_vintage ?? tr("not loaded", "未加载")}</span>
           </div>

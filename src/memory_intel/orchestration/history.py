@@ -22,6 +22,7 @@ SUBCODES = ["854232" + suffix for suffix in "11 19 31 39 45 55 61 69 75 90".spli
 PRODUCTS = ["854232", "852351", "847330"]
 # Eurostat DS-045409 product labels. MCO and multichip codes do not identify DRAM.
 CN8_LABELS = {
+    "85423210": "Multichip ICs",  # Historical CN through 2016
     "85423211": "Multi-component ICs",
     "85423219": "Multichip ICs",
     "85423255": "UV EPROM",
@@ -300,6 +301,7 @@ def query_cn8_report(root: Path, *, date_from="", date_to="", vintage=None, pare
                 ), parent AS (
                     SELECT month, flow, reporter, partner, sum(usd) AS base
                     FROM read_parquet(?) WHERE hs6='854232' AND usd IS NOT NULL
+                      AND NOT (partner='AN' AND month<'2013-01')
                     GROUP BY ALL
                 ), shared AS (
                     SELECT month, flow FROM detail INTERSECT SELECT month, flow FROM parent

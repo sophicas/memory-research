@@ -79,3 +79,30 @@ def test_live_comparison_checks_native_rows_and_completeness():
         run([row, row], 2)
     with pytest.raises(ValueError, match="incomplete"):
         run([])
+
+
+def test_staged_cn8_controls_and_classification(tmp_path):
+    import duckdb
+    import pyarrow as pa
+    from scripts.stage_cn8 import validate_month, check_parents
+    from memory_intel.orchestration.history import query_cn8_report
+    vintage = "v20270101_000000_cn"
+    root = tmp_path / "cn8" / vintage
+    root.mkdir(parents=True)
+    month = "2010-01"
+    child, parent = root / "panel_2010-01.parquet", tmp_path / "parent.parquet"
+    row = dict(month=month, reporter="DE", partner="US", flow="export", euros=2, usd=3)
+    pq.write_table(pa.Table.from_pylist([dict(row, cn8="85423210")]), child)
+    pq.write_table(pa.Table.from_pylist([dict(row, hs6="854232"),
+                                        dict(row, hs6="854232", partner="AN")]), parent)
+    with duckdb.connect() as db:
+        assert validate_month(db, child, month) == 1
+        assert check_parents(db, [child], [parent]) == 1
+        result, audit = query_cn8_report(tmp_path, vintage=vintage, parent_files=[str(parent)])
+        assert result[0]["label"] == "Multichip ICs"
+        assert audit["exports"]["shortfall"] == 0
+        pq.write_table(pa.Table.from_pylist([dict(row, cn8="85423219", euros=3)]), child)
+        with pytest.raises(ValueError, match="Invalid CN"):
+            validate_month(db, child, month)
+        with pytest.raises(ValueError, match="parent mismatch"):
+            check_parents(db, [child], [parent])
