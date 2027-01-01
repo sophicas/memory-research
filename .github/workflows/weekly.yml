@@ -110,7 +110,7 @@ jobs:
           JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
         run: |
           ln -s data/national national
-          python -m scripts.review_japan all
+          python -m scripts.review_japan all --weekly-archive
       - name: Encrypt audit results
         if: always() && hashFiles('data/audit/summary.md') != ''
         env:

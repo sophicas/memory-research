@@ -30,6 +30,25 @@ def test_incompatible_or_duplicate_commodity_file(row):
         parse(row)
 
 
+def test_frozen_partner_review_preserves_strict_result_and_requires_world_and_archive_agreement():
+    from scripts.review_japan import archive_comparison, change_digest
+
+    old = dict(reporter="JP", source_id="trade_jp_estat", partner_native="50107",
+               partner_name="107_モンゴル", amount=100000, native_code="854232921")
+    new = dict(old, partner_native="50548", partner_name="548_レユニオン(仏)", amount=500)
+    rows = [old, new]
+    valid = archive_comparison(rows, {"MN": 100000}, 100500)
+    assert valid["status"] == "partner_mismatch" and valid["archive_status"] == "within_tolerance"
+    assert valid["mapping_additions"][0]["declarations"] == [{"native_code": "854232921", "yen": 500}]
+    zero = archive_comparison([old, dict(new, amount=0)], {"MN": 100000}, 100000)
+    assert zero["mapping_additions"][0]["declarations"][0]["yen"] == 0
+    for archived, world in [({"MN": 99999}, 100500), ({"MN": 100000}, 100499),
+                            ({"MN": 100000, "RE": 499}, 100500), ({"MN": 100000, "US": 0}, 100500)]:
+        assert archive_comparison(rows, archived, world)["archive_status"] == "partner_mismatch"
+    assert archive_comparison([old, dict(new, amount=2000)], {"MN": 100000}, 102000)["archive_status"] == "outside_tolerance"
+    assert change_digest([["JP", "RE", 1]]) != change_digest([["JP", "RE", 2]])
+
+
 def test_failed_cell_partner_diagnostics_separate_new_mapping_from_exclusions():
     from scripts.review_japan import partner_cells, reconcile
 

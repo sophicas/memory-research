@@ -25,6 +25,40 @@ from memory_intel.orchestration.jp_world import FILES, parse_values
 # to any single ISO economy. https://www.customs.go.jp/toukei/sankou/dgorder/a1.htm
 GROUP_326 = ("50326", "326_蘭領アンティール")
 
+# Run 52934398400, japan-comparisons artifact 18316208903. These
+# previously excluded identities became resolvable in partner version 2.
+V1_ADDITIONS = {"50317": "TC", "50332": "VG", "50335": "KN", "50548": "RE"}
+V1_CHANGE_DIGEST = "6dc5945edb5f7a0a0098662a3b5363d096d227f6c36bd03a47ea9a2996548e49"
+
+
+def archive_comparison(rows, archived, world):
+    """Audit the frozen v1 snapshot and the current resolver independently."""
+    current = reconcile(rows, archived, world)
+    original, additions = [], defaultdict(list)
+    for row in rows:
+        code = row["partner_native"]
+        partner = V1_ADDITIONS.get(code)
+        if partner and resolve_partner(row) == partner:
+            additions[code, partner].append(dict(native_code=row["native_code"], yen=int(row["amount"])))
+        else:
+            original.append(row)
+    if not additions:
+        return current
+    frozen = reconcile(original, archived, world)
+    changes = [dict(code=code, partner=partner, rows=len(records), declarations=records)
+               for (code, partner), records in sorted(additions.items())]
+    current.update(archive_status=frozen["status"], mapping_additions=changes)
+    # Preserve the strict comparison in the report. A changed archived value,
+    # missing partner, or unexplained world residual still fails the audit.
+    if (current["partner_mismatches"] != len(changes) or not current["all_rows_match_world"]
+            or any(item["partner"] in archived for item in changes)):
+        current["archive_status"] = "partner_mismatch"
+    return current
+
+
+def change_digest(changes):
+    return hashlib.sha256(json.dumps(sorted(changes), separators=(",", ":")).encode()).hexdigest()
+
 
 def partner_cells(rows):
     cells = defaultdict(list)
@@ -94,7 +128,7 @@ def commodity_file(client, file_id):
     return raw
 
 
-def review(folder, year, client, registry):
+def review(folder, year, client, registry, *, frozen=False):
     export, imports, last = FILES[year]
     report = {"year": year, "files": [], "comparisons": []}
     observed = defaultdict(dict)
@@ -156,7 +190,8 @@ def review(folder, year, client, registry):
             month = f"{year}-{i:02}"
             for hs in products:
                 key = month, flow, hs
-                result = reconcile(cells.get(key, []), observed.get(key, {}), values.get(key))
+                compare_cell = archive_comparison if frozen else reconcile
+                result = compare_cell(cells.get(key, []), observed.get(key, {}), values.get(key))
                 report["comparisons"].append(dict(month=month, flow=flow, product=hs, **result))
     return report
 
@@ -167,7 +202,19 @@ def main():
     if registry.get_source_config("trade_jp_estat").is_blocked:
         raise PermissionError("Source disabled")
     folder, = Path("national").glob("v*")
+    frozen = "--weekly-archive" in sys.argv[2:]
+    changes = []
+    if frozen:
+        from scripts.stage_japan import VINTAGE
+        if folder.name != VINTAGE or sys.argv[1] != "all" or os.getenv("CHECK_JP_PARTNERS") == "true":
+            raise ValueError("Frozen partner review requires the full weekly archive")
+        manifest = json.loads((folder / "manifest.json").read_text())
+        for year, (_, _, last) in FILES.items():
+            for month in range(1, last + 1):
+                if manifest[f"JP_{year}{month:02}"]["partner_version"] != 1:
+                    raise ValueError("Unexpected archived partner version")
     failed = False
+    positive = 0
     with httpx.Client(timeout=90) as client:
         years = sorted(FILES, reverse=True) if sys.argv[1] == "all" else [int(sys.argv[1])]
         if os.getenv("CHECK_JP_PARTNERS") == "true":
@@ -177,7 +224,7 @@ def main():
             if not years:
                 raise ValueError("Field review requires a full year")
         for year in years:
-            report = review(folder, year, client, registry)
+            report = review(folder, year, client, registry, frozen=frozen)
             encoded = json.dumps(report, indent=2, ensure_ascii=False)
             if os.environ["JAPAN_ESTAT_APP_ID"] in encoded:
                 raise ValueError("Unsafe diagnostics")
@@ -191,11 +238,28 @@ def main():
                 continue
             counts = Counter(r["status"] for r in report["comparisons"])
             print(year, dict(counts), "exact", sum(r["exact"] for r in report["comparisons"]))
+            if frozen:
+                counts = Counter(r.get("archive_status", r["status"]) for r in report["comparisons"])
+                print(year, "frozen archive", dict(counts))
+                changes.extend([r["month"], r["flow"], r["product"], a["code"], a["partner"], a["rows"]]
+                               for r in report["comparisons"] for a in r.get("mapping_additions", []))
+                positive += sum(d["yen"] > 0 for r in report["comparisons"]
+                                for a in r.get("mapping_additions", []) for d in a["declarations"])
             if "france" in report:
                 fields = report["france"]
                 failed |= any(not r["agrees"] for r in fields["months"])
                 failed |= any(r["agrees"] is False for r in fields["annual"].values())
             failed |= bool(set(counts) - {"within_tolerance", "both_zero"})
+    if frozen:
+        if change_digest(changes) != V1_CHANGE_DIGEST:
+            raise ValueError("Partner changes differ from the independently reviewed v1 exclusions")
+        message = (f"Japan: {len(changes)} known partner additions ({positive} positive, "
+                   f"{len(changes)-positive} reported zeros) still require a new data vintage. "
+                   "The frozen archive comparison does not certify current partner coverage.")
+        print(message)
+        if os.getenv("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as output:
+                print(message, file=output)
     return int(failed)
 
 
