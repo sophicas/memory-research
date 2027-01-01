@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { CoveragePanel } from "../components/CoveragePanel";
 import { useI18n } from "../i18n";
 import { useEffect, useState } from "react";
@@ -41,11 +42,14 @@ export function EvidencePage() {
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [data, setData] = useState<EvidenceResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [coverage, setCoverage] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const coverage = params.get("tab") === "coverage";
   const [selectedSource, setSelectedSource] = useState<SourceRecord | null>(null);
 
   useEffect(() => {
+    if (coverage || data) return;
     let current = true;
+    setError(null);
     api
       .evidence()
       .then((res) => {
@@ -59,22 +63,7 @@ export function EvidencePage() {
     return () => {
       current = false;
     };
-  }, []);
-
-  if (error) {
-    return (
-      <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-[#b42318] text-xs">
-        {error}
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className="py-12 text-center text-[#64748b] text-sm">
-        {tr("Loading evidence catalog…", "正在加载证据目录…")}
-      </div>
-    );
-  }
+  }, [coverage, data]);
 
   return (
     <div className="space-y-6">
@@ -113,10 +102,11 @@ export function EvidencePage() {
 
       <div className="flex gap-5 border-b border-slate-200 text-sm" role="group" aria-label={tr("Evidence view","证据视图")}>
         {[tr("Sources & processing","来源与处理"),tr("Coverage","数据覆盖")].map((label,i)=>
-          <button key={i} type="button" aria-pressed={coverage===Boolean(i)} onClick={()=>setCoverage(Boolean(i))}
+          <button key={i} type="button" aria-pressed={coverage===Boolean(i)} onClick={()=>setParams(i ? {tab:"coverage"} : {})}
             className="border-b-2 border-transparent pb-2 text-slate-600 aria-pressed:border-teal-700 aria-pressed:text-teal-800 aria-pressed:font-semibold">{label}</button>)}
       </div>
-      {coverage ? <CoveragePanel/> : <>
+      {coverage ? <CoveragePanel/> : error ? <p role="alert" className="text-sm text-red-800">{error}</p>
+        : !data ? <p role="status">{tr("Loading evidence catalog…", "正在加载证据目录…")}</p> : <>
       {/* What Data We Use & What We Did With It */}
       <section className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
         <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8]">

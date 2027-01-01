@@ -1,3 +1,4 @@
+import { coveragePath, coverageProduct } from "../lib/coveragePath";
 import type { GlobeCountryValue } from "./Globe3D";
 import { Link } from "react-router-dom";
 import { corridorPath } from "../lib/corridor";
@@ -245,12 +246,22 @@ function CountryRoutes({features, code, rows, query, period, chinese}: {
 }) {
   const tr = (en:string, zh:string) => chinese ? zh : en;
   const scope = new URLSearchParams(query);
+  const hs = coverageProduct(scope);
   // Use the entire directional network before the map applies line visibility
   // filters. Country shading may instead reflect raw declarations.
   return <section className="mt-2 border-t border-white/20 pt-2">
     <p className="text-teal-200">{tr("Covered routes","已覆盖路线")} · {period}</p>
     <p>{tr("Exports with import gap fills. Shares cover known routes only.",
       "出口申报优先，进口补缺。占比仅基于已知路线。")}</p>
+    <div className="my-2 flex flex-wrap gap-x-3 text-teal-200">
+      <p className="w-full">{tr("Full history · check missing months","完整历史 · 核查缺失月份")} · {hs}</p>
+      {[true,false].map(inbound=>{
+        const path=coveragePath(hs,inbound?undefined:code,inbound?code:undefined);
+        return path && <Link key={String(inbound)} to={path} className="underline py-1">
+          {inbound ? tr("Import gaps","进口缺失月份") : tr("Export gaps","出口缺失月份")}
+        </Link>;
+      })}
+    </div>
     {[true,false].map(inbound => {
       const partners = rows.filter(r => (inbound ? r.destination : r.origin) === code && r.value_usd > 0)
         .sort((a,b)=>b.value_usd-a.value_usd);

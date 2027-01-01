@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { ProvisionalImports } from "../components/ProvisionalImports";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Download, Lock, Repeat2 } from "lucide-react";
@@ -53,7 +54,16 @@ function save(name:string,report:unknown) {
 export function CoveragePanel(){
   const {chinese}=useI18n();
   const t=(en:string,zh:string)=>chinese?zh:en;
-  const [hs,setHs]=useState("854232");
+  const [params,update]=useSearchParams();
+  const hs=products.find(([code])=>code===params.get("hs6"))?.[0] ?? "854232";
+  function setHs(code:string){
+    const next=new URLSearchParams(params);
+    next.set("hs6",code);
+    next.delete("month");
+    next.delete("offset");
+    next.delete("pair");
+    update(next,{replace:true});
+  }
   const [retry,setRetry]=useState(0);
   const {data,error}=useReport<Summary>("summary?hs6="+hs+"&retry="+retry);
   return <section className="space-y-4 text-[#183651]">
@@ -75,11 +85,25 @@ export function CoveragePanel(){
 function Inventory({summary:s}:{summary:Summary}){
   const {chinese}=useI18n();
   const t=(en:string,zh:string)=>chinese?zh:en;
-  const [origin,setOrigin]=useState("");
-  const [destination,setDestination]=useState("");
-  const [offset,setOffset]=useState(0);
-  const [selected,setSelected]=useState<Pick<Route,"origin"|"destination">|null>(null);
-  const [limit,setLimit]=useState(25);
+  const [params,update]=useSearchParams();
+  const code=(key:string)=>s.codes.find(c=>c===params.get(key)) ?? "";
+  const origin=code("origin");
+  const destination=code("destination")===origin?"":code("destination");
+  const limit=[25,50,100,250,500].find(n=>String(n)===params.get("limit")) ?? 25;
+  const start=Number(params.get("offset"));
+  const offset=Number.isInteger(start) && start>=0 && start<s.possible_pairs && start%limit===0 ? start : 0;
+  const [a,b]=params.get("pair")?.split("-") ?? [];
+  const selected=a!==b && s.codes.includes(a) && s.codes.includes(b) &&
+    (!origin || origin===a) && (!destination || destination===b) ? {origin:a,destination:b} : null;
+  function change(values:Record<string,string>){
+    const next=new URLSearchParams(params);
+    for(const [key,value] of Object.entries(values)) value ? next.set(key,value) : next.delete(key);
+    update(next,{replace:true});
+  }
+  function filterPair(origin:string,destination:string){
+    change({origin,destination,offset:"",pair:"",gaps:"",month:""});
+  }
+  const setSelected=(r:Pick<Route,"origin"|"destination">|null)=>change({pair:r?r.origin+"-"+r.destination:""});
   const [retry,setRetry]=useState(0);
   const names=new Intl.DisplayNames([chinese?"zh-CN":"en"],{type:"region"});
   const name=(code:string)=>names.of(code) || code;
@@ -97,7 +121,7 @@ function Inventory({summary:s}:{summary:Summary}){
   const count=s.calendar.months;
   function filter(label:string,value:string,other:string,update:(v:string)=>void){
     return <EconomySearch label={label} value={value} codes={s.codes.filter(c=>c!==other)} name={name}
-      onChange={code=>{update(code);setOffset(0);setSelected(null);}}/>;
+      onChange={update}/>;
   }
   const spans=countries.data?.rows.filter(r=>
     (!origin&&!destination) || (origin===r.reporter&&r.flow==="export") || (destination===r.reporter&&r.flow==="import"));
@@ -114,11 +138,11 @@ function Inventory({summary:s}:{summary:Summary}){
           <strong className="mt-1 block text-sm tabular-nums">{value}</strong></div>)}
     </div>
     <div className="flex flex-wrap items-end gap-3">
-      {filter(t("Origin","始发地"),origin,destination,setOrigin)}
-      {filter(t("Destination","目的地"),destination,origin,setDestination)}
-      <button className={control} onClick={()=>{setOrigin(destination);setDestination(origin);setOffset(0);setSelected(null);}}>
+      {filter(t("Origin","始发地"),origin,destination,v=>filterPair(v,destination))}
+      {filter(t("Destination","目的地"),destination,origin,v=>filterPair(origin,v))}
+      <button className={control} onClick={()=>{filterPair(destination,origin);}}>
         <Repeat2 size={15} className="inline mr-1" aria-hidden="true"/>{t("Reverse","反向")}</button>
-      <button className={control} onClick={()=>{setOrigin("");setDestination("");setOffset(0);setSelected(null);}}>{t("Clear","清除")}</button>
+      <button className={control} onClick={()=>{filterPair("","");}}>{t("Clear","清除")}</button>
     </div>
     {restricted && <p className="text-xs text-purple-800"><Lock size={14} className="inline" aria-hidden="true"/> {t("Restricted preview · downloads disabled","受限预览 · 禁止下载")}</p>}
     {invalid ? <p role="alert">{t("Data changed. Reload to compare one vintage.","数据版本已更改，请刷新后比较同一版本。")}</p> :
@@ -161,11 +185,11 @@ function Inventory({summary:s}:{summary:Summary}){
           <td>{r.observed_months} / {count}</td><td className="text-amber-900">{count-r.observed_months}</td></tr>)}</tbody></table>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3 text-xs">
-        <label>{t("Rows","行数")} <select className={control} value={limit} onChange={e=>{setLimit(+e.target.value);setOffset(0);setSelected(null);}}>
+        <label>{t("Rows","行数")} <select className={control} value={limit} onChange={e=>{change({limit:e.target.value,offset:"",pair:""});}}>
           {[25,50,100,250,500].map(n=><option key={n}>{n}</option>)}</select></label>
         <span>{offset+1}–{offset+page.rows.length} / {page.total}</span>
         {[-1,1].map(d=><button key={d} className={control+" disabled:opacity-50"} disabled={d<0?!offset:offset+limit>=page.total}
-          onClick={()=>{setOffset(offset+d*limit);setSelected(null);}}>{d<0?t("Previous","上一页"):t("Next","下一页")}</button>)}
+          onClick={()=>{change({offset:String(offset+d*limit),pair:""});}}>{d<0?t("Previous","上一页"):t("Next","下一页")}</button>)}
       </div>
     </>}
     </>}
@@ -211,6 +235,9 @@ function PairMonths({route,rows,summary,restricted,close}:{
   const fmt=new Intl.NumberFormat(chinese?"zh-CN":"en-US",{style:"currency",currency:"USD",maximumFractionDigits:2});
   const threshold=summary.review_threshold_pct;
   const issues=rows.filter(r=>r.comparison!=="same_revision" || (r.symmetric_pct??0)>threshold);
+  const both=rows.filter(r=>r.exporter_usd!==null && r.importer_usd!==null).length;
+  const exporterOnly=rows.filter(r=>r.exporter_usd!==null && r.importer_usd===null).length;
+  const importerOnly=rows.filter(r=>r.exporter_usd===null && r.importer_usd!==null).length;
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{heading.current?.focus();},[]);
   const pair=route.origin+" → "+route.destination;
@@ -236,6 +263,15 @@ function PairMonths({route,rows,summary,restricted,close}:{
         {t("Download all months · JSON","下载全部月份 · JSON")}</button>}
       <button className="underline" onClick={close}>{t("Close detail","关闭明细")}</button>
     </div>
+    <dl className="my-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {[[t("Both reported","双方申报"),both],[t("Exporter only","仅出口方申报"),exporterOnly],
+        [t("Importer only","仅进口方申报"),importerOnly],[t("Neither reported","双方均无记录"),rows.length-both-exporterOnly-importerOnly]]
+        .map(([title,value])=><div key={title} className="border-l-2 border-teal-600 pl-2">
+          <dt>{title}</dt><dd className="font-semibold">{value} {t(value===1?"month":"months","个月")}</dd>
+        </div>)}
+    </dl>
+    <p className="text-slate-600">{t("Counts cover all months, including reported zeros. Other partners only means the reporter filed for this product and direction elsewhere that month. An absent record alone cannot establish why it is missing.",
+      "统计涵盖全部月份，含申报零值。“仅有其他伙伴记录”指该月同一报告方在相同产品和方向上仅对其他伙伴有申报。仅凭记录缺失无法确定原因。")}</p>
     <p className="my-2 text-slate-600">{t("Review includes missing reports, incompatible or unknown HS revisions and symmetric differences over {pct}. Valuation and timing may differ.",
       "核查范围包括申报缺失、HS 版本不一致或未知以及对称差异超过 {pct} 的月份。估值和申报时间可能不同。").replace("{pct}",threshold+"%")}</p>
     <div className="max-h-72 overflow-auto">
@@ -264,8 +300,15 @@ function ReporterGaps({reporter,exporting,summary,restricted,name,inspect}:{
 }){
   const {chinese}=useI18n();
   const t=(en:string,zh:string)=>chinese?zh:en;
-  const [open,setOpen]=useState(false);
-  const [period,setPeriod]=useState("");
+  const [params,update]=useSearchParams();
+  const open=params.get("gaps")==="1";
+  const period=params.get("month") ?? "";
+  function setPeriod(value:string){
+    const next=new URLSearchParams(params);
+    next.set("month",value);
+    next.delete("pair");
+    update(next,{replace:true});
+  }
   const [retry,setRetry]=useState(0);
   const flow=exporting?"export":"import";
   const {data,error}=useReport<Page<GapMonth>>(open?
@@ -277,7 +320,12 @@ function ReporterGaps({reporter,exporting,summary,restricted,name,inspect}:{
   const current=rows.find(r=>r.month===period) ?? positive[0] ?? rows[0];
   const fmt=new Intl.NumberFormat(chinese?"zh-CN":"en-US",{style:"currency",currency:"USD"});
   return <details className="rounded-sm border border-slate-200 bg-white p-3 text-xs"
-    onToggle={event=>setOpen(event.currentTarget.open)}>
+    open={open} onToggle={event=>{
+      if (event.currentTarget.open===open) return;
+      const next=new URLSearchParams(params);
+      if(open) next.delete("gaps"); else next.set("gaps","1");
+      update(next,{replace:true});
+    }}>
     <summary className="cursor-pointer font-semibold">{name(reporter)} · {exporting?
       t("Missing export months and partner imports","出口缺失月份与伙伴方进口申报"):
       t("Missing import months and partner exports","进口缺失月份与伙伴方出口申报")}</summary>
@@ -290,6 +338,7 @@ function ReporterGaps({reporter,exporting,summary,restricted,name,inspect}:{
           `Across the loaded calendar, ${rows.length} months lack a declaration from ${reporter}. Partners reported positive trade in ${positive.length} of them. Missing records do not establish zero trade.`,
           `已载入时段中，${reporter} 有 ${rows.length} 个月缺少申报，其中 ${positive.length} 个月有伙伴方申报正值。无记录不代表贸易额为零。`)}</p>
         <div className="flex flex-wrap items-center gap-3">
+          {period && current.month!==period && <p role="status">{t("The linked month is absent from this gap list. Showing an available month.","链接中的月份不在本次缺失清单内，已显示可用月份。")}</p>}
           <label>{t("Missing month","缺失月份")} <select className={control} value={current.month}
             onChange={e=>setPeriod(e.target.value)}>
             {rows.map(r=><option key={r.month} value={r.month}>{r.month} · {r.partners.length} {t("reports","条申报")}</option>)}

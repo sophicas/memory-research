@@ -1,3 +1,4 @@
+import { coveragePath, coverageProduct } from "../lib/coveragePath";
 import { Link } from "react-router-dom";
 import { corridorPath } from "../lib/corridor";
 import { ZeroConflicts, type DeclarationPair } from "./ZeroConflicts";
@@ -288,6 +289,8 @@ function CorridorWindow({route, standalone, query, chinese, selected, fullRange,
   }
   const forward = origin+" → "+destination;
   const reverse = destination+" → "+origin;
+  const hs = coverageProduct(params);
+  const audit = coveragePath(hs,origin,destination);
   return <section className="mt-1 space-y-1 border-t border-white/15 pt-1">
     <div className="flex justify-between">
       <h4 className="font-semibold text-white">{tr("Monthly corridor trend","走廊月度趋势")}</h4>
@@ -296,6 +299,9 @@ function CorridorWindow({route, standalone, query, chinese, selected, fullRange,
     <div className="flex justify-between gap-1 flex-wrap text-[10px]">
       {country(origin)}{country(destination)}
     </div>
+    {standalone && audit && <Link to={audit} className="block text-teal-200 underline py-1">
+      {tr("Check full reporting history","核查完整申报历史")} · {hs} · {origin} → {destination}
+    </Link>}
     {(!standalone || fullRange) && <Link className="inline-block text-teal-200 underline py-1"
       to={corridorPath(origin,destination,params)}>{tr("Open shareable corridor","打开可分享的贸易走廊")}</Link>}
     <ZeroConflicts rows={data.rows} chinese={chinese} inspect={period=>{

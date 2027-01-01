@@ -458,10 +458,16 @@ for (const zh of [false,true]) {
     }
     await page.getByRole("button",{name:/· US$/}).click();
     await expect(page.getByText("200.0%")).toBeVisible();
+    await expect(page).toHaveURL(/pair=JP-US/);
+    await page.reload();
+    await expect(gapMonth).toHaveValue("2026-09");
+    const counts=page.locator("dl").filter({hasText:zh?"双方均无记录":"Neither reported"});
+    await expect(counts.locator("dd")).toHaveText(zh?["1 个月","0 个月","1 个月","1 个月"]:["1 month","0 months","1 month","1 month"]);
+    await expect(page.getByText("200.0%")).toBeVisible();
     await page.getByRole("button",{name:zh?"关闭明细":"Close detail"}).click();
     await page.getByRole("button",{name:/JP.*US/}).click();
     await expect(page.getByText("200.0%")).toBeVisible();
-    await expect(page.getByText(zh?"仅有其他伙伴记录":"Other partners only")).toBeVisible();
+    await expect(page.getByText(zh?"仅有其他伙伴记录":"Other partners only",{exact:true})).toBeVisible();
     await expect(page.getByText(zh?"估值口径不同":"Different valuations")).toBeVisible();
     if(zh){
       await expect(page.getByText(/受限预览/)).toBeVisible();
@@ -572,6 +578,7 @@ for (const zh of [false, true]) {
         await expect(panel).toContainText("2025-01 – 2025-03");
         await expect(panel).toContainText(zh?"出口$0":"Exports$0");
         await expect(panel).toContainText(zh?"进口—":"Imports—");
+        await expect(panel.getByRole("link",{name:zh?"进口缺失月份":"Import gaps"})).toHaveAttribute("href",/destination=YT&gaps=1/);
         await expect(panel).toContainText("HHI 10000");
         await expect(panel.getByRole("link",{name:/DEU/})).toHaveAttribute("href",/corridor\/MYT-DEU/);
       }
