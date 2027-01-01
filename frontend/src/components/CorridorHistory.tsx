@@ -409,7 +409,7 @@ function CorridorWindow({route, standalone, query, chinese, selected, fullRange,
         {" "}{tr("Compare matching months only. Missing values or a zero average give —.",
           "仅比较月份一致的金额。缺报或均值为零时显示 —。")}
       </p>
-      <details className="my-1">
+      {standalone && <details className="my-1">
         <summary className="cursor-pointer py-1 text-teal-200">{tr("Native customs codes","原始海关编码")}</summary>
         <table className="w-full text-right text-[10px]">
           <thead><tr><th className="text-left">{tr("Native code","原始编码")}</th><th>{origin}</th><th>{destination}</th></tr></thead>
@@ -420,7 +420,7 @@ function CorridorWindow({route, standalone, query, chinese, selected, fullRange,
             </tr>))}
           </tbody>
         </table>
-      </details>
+      </details>}
       {discrepancy && <p>{tr("Detail differs from HS6. Coverage may be partial.","明细与 HS6 不符，覆盖可能不完整。")}</p>}
       <p>{tr("Included in HS6. HBM is not isolated.","已计入 HS6，无法单列 HBM。")}</p>
     </details> : displayed.has("854232") && <p className="text-[10px] text-slate-300/80 pt-1">

@@ -121,8 +121,7 @@ test('globe shows the leading route once and exposes its coverage on hover', asy
   await expect(card.getByText("Mirror",{exact:true})).toBeVisible();
   await card.getByText("Memory ICs · customs detail").click();
   await expect(card.getByText("DRAM · EU CN8 85423231")).toBeHidden();
-  await card.getByText("Native customs codes").click();
-  await expect(card.getByText("DRAM · EU CN8 85423231")).toBeVisible();
+  await expect(card.getByText("Native customs codes")).toHaveCount(0);
   await month.press("Home");
   await expect(card.getByText("No reports for this month")).toBeVisible();
   await expect(card.getByText("DRAM · EU CN8 85423231")).toHaveCount(0);
@@ -565,6 +564,11 @@ for (const zh of [false, true]) {
       await search.fill(query);
       await search.press("Enter");
       await expect(card.locator('span[aria-live=polite]')).toContainText(/^1 /);
+      if (query === "MYT") {
+        const panel = card.locator("aside[role=region]");
+        await expect(panel).toContainText("HHI 10000");
+        await expect(panel.getByRole("link",{name:/DEU/})).toHaveAttribute("href",/corridor\/MYT-DEU/);
+      }
       await card.getByRole("button",{name:(zh?"移除 ":"Remove ")+target,exact:true}).click();
     }
   });
@@ -722,6 +726,12 @@ for (const zh of [false,true]) {
       const code=(await selected.innerText()).split(" · ").at(-1)!;
       await country.press("Enter");
       const remove=card.getByRole("button",{name:(zh?"移除 ":"Remove ")+code});
+      const details = card.getByRole("button",{name:zh?"关闭经济体明细":"Close country details"});
+      await page.mouse.move(1,1);
+      await expect(details).toBeVisible();
+      await details.tap();
+      await expect(details).toBeHidden();
+      await expect(remove).toBeVisible();
       await remove.tap();
       const routes=card.getByRole("combobox",{name:zh?"查找路线":"Find route"});
       await routes.fill("KOR CHN");

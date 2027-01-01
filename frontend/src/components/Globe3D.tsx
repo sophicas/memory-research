@@ -1,3 +1,4 @@
+import { lonLatToVec3, projectRing, sharedVertices } from "./globeGeometry";
 import { economyName } from "../economyNames";
 import type { LeadingRoute } from "../types";
 import { TradeLegend, tradeTiers } from "./TradeLegend";
@@ -47,6 +48,7 @@ interface Globe3DProps {
   expanded?: boolean;
   loading: boolean;
   inspectLines: boolean;
+  countryRoutes: LeadingRoute[];
   periodLabel: string;
   geoJson: Record<string, unknown> | null;
   activeValues: GlobeCountryValue[];
@@ -74,13 +76,6 @@ type Vec3 = [number, number, number];
 let _px = 0;
 let _py = 0;
 let _pz = 0;
-
-function lonLatToVec3(lonDeg: number, latDeg: number): Vec3 {
-  const lon = lonDeg * DEG2RAD;
-  const lat = latDeg * DEG2RAD;
-  const cosLat = Math.cos(lat);
-  return [cosLat * Math.sin(lon), Math.sin(lat), cosLat * Math.cos(lon)];
-}
 
 function slerpVec3(a: Vec3, b: Vec3, t: number): Vec3 {
   const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
@@ -142,9 +137,8 @@ function parseGeoFeatures(chinese:boolean, raw: Record<string, unknown> | null):
     const gtype = String(geom.type ?? "");
     const pushRing = (rawRing: unknown) => {
       if (!Array.isArray(rawRing) || rawRing.length < 3) return;
-      const step = rawRing.length > 360 ? Math.ceil(rawRing.length / 260) : 1;
       const pts: Array<[number, number]> = [];
-      for (let i = 0; i < rawRing.length; i += step) {
+      for (let i = 0; i < rawRing.length; i++) {
         const pt = rawRing[i];
         if (Array.isArray(pt) && pt.length >= 2) {
           const lon = Number(pt[0]);
@@ -230,26 +224,11 @@ function closestRoute(entries: ArcCacheEntry[], x:number, y:number) {
   return result;
 }
 
-// A drag never needs all vertices of the 1:50m coastlines. Simplify in
-// sphere coordinates once, so a turn across the date line stays continuous.
-function motionRing(ring: Float32Array) {
-  if (ring.length < 24) return ring;
-  const points = [ring[0],ring[1],ring[2]];
-  for (let i=3; i<ring.length-3; i+=3) {
-    const last=points.length-3;
-    const dx=ring[i]-points[last], dy=ring[i+1]-points[last+1], dz=ring[i+2]-points[last+2];
-    if (dx*dx+dy*dy+dz*dz > .000025) points.push(ring[i],ring[i+1],ring[i+2]);
-  }
-  if(points.length<9) return ring;
-  points.push(ring[ring.length-3],ring[ring.length-2],ring[ring.length-1]);
-  return new Float32Array(points);
-}
-
 export function Globe3D({
   expanded = false, routePicker, loading, inspectLines, periodLabel, corridorQuery,
   geoJson,
   activeValues,
-  flows,
+  flows, countryRoutes,
   selected,
   onSelectCountry,
   showFlowLines,
@@ -328,7 +307,9 @@ export function Globe3D({
       setRouteSelected(old => old && {...old, route:next});
     }
   }, [flows, showFlowLines, inspectLines, loading]);
-  useEffect(() => { dismiss(); }, [resetToken, selectedKey]);
+  const [countryOpen, setCountryOpen] = useState(true);
+  const pinnedCode = countryOpen && !routeSelected ? selected.at(-1) : undefined;
+  useEffect(() => { dismiss(); setCountryOpen(true); }, [resetToken, selectedKey]);
   useImperativeHandle(routePicker,()=> (id,input)=>{
     const route = flows.find(arc=>arc.id===id);
     if (!route || loading || !inspectLines || !showFlowLines) return;
@@ -352,6 +333,7 @@ export function Globe3D({
     }
   },[routeSelected?.route.id]);
   function closeDetails() {
+    setCountryOpen(false);
     const target = returnTo.current ?? canvasRef.current;
     dismiss();
     hoverRef.current = null;
@@ -359,7 +341,7 @@ export function Globe3D({
     target?.focus({preventScroll:true});
   }
   useEffect(() => {
-    if (!choices.length && !routeSelected) return;
+    if (!choices.length && !routeSelected && !pinnedCode) return;
     const escape = (event:KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (choices.length) {
@@ -369,7 +351,7 @@ export function Globe3D({
     };
     document.addEventListener("keydown",escape);
     return () => document.removeEventListener("keydown",escape);
-  }, [choices,routeSelected]);
+  }, [choices,routeSelected,pinnedCode]);
   const hoverRef = useRef<{ code: string; name: string; x: number; y: number } | null>(null);
   const [tooltip, setTooltip] = useState<{
     code: string;
@@ -388,23 +370,16 @@ export function Globe3D({
 
   // Precompute flat Float32Array rings once per geoJson load
   const featureCache = useMemo(
-    () =>
-      features.map((f) => ({
+    () => {
+      const shared = sharedVertices(features);
+      return features.map(f => ({
         projectedArea: 0,
         code: f.code,
         name: f.name,
-        centroidVec: lonLatToVec3(f.centroid[0], f.centroid[1]),
-        vecRings: f.rings.map((ring) => {
-          const buf = new Float32Array(ring.length * 3);
-          for (let i = 0; i < ring.length; i++) {
-            const v = lonLatToVec3(ring[i][0], ring[i][1]);
-            buf[i * 3] = v[0];
-            buf[i * 3 + 1] = v[1];
-            buf[i * 3 + 2] = v[2];
-          }
-          return {full:buf, moving:motionRing(buf)};
-        }),
-      })),
+        centroidVec: lonLatToVec3(...f.centroid),
+        vecRings: f.rings.map(ring => projectRing(ring, shared)),
+      }));
+    },
     [features]
   );
 
@@ -705,8 +680,8 @@ export function Globe3D({
           let started = false;
           let lastPx = 0;
           let lastPy = 0;
-          const lastIdx = ring.length - 3;
-          for (let i = 0; i < ring.length; i += 3) {
+          const lastIdx = ring.length - 4;
+          for (let i = 0; i < ring.length; i += 4) {
             rotScratch(ring[i], ring[i + 1], ring[i + 2]);
             if (_pz >= -0.05) {
               anyFront = true;
@@ -719,7 +694,7 @@ export function Globe3D({
               } else {
                 const ddx = _px - lastPx;
                 const ddy = _py - lastPy;
-                if (ddx * ddx + ddy * ddy >= (interacting ? 2.25 : 0.35) || i === lastIdx) {
+                if (ring[i+3] || ddx * ddx + ddy * ddy >= (interacting ? 2.25 : 0.35) || i === lastIdx) {
                   twiceArea += (lastPx-firstX)*(_py-firstY) - (lastPy-firstY)*(_px-firstX);
                   baseCtx.lineTo(_px, _py);
                   lastPx = _px;
@@ -1160,8 +1135,11 @@ export function Globe3D({
     return () => canvas.removeEventListener("wheel", onNativeWheel);
   }, []);
 
-  const directValue = tooltip ? valueByCode.get(tooltip.code) : undefined;
-  const fallback = tooltip && !directValue && perspective==="reporter" ? partnerAmounts.get(tooltip.code) : undefined;
+  const pinned = pinnedCode && featureByCode.get(pinnedCode);
+  const country = pinned || tooltip;
+  const activeRoute = routeSelected ?? (pinned ? null : routeHover);
+  const directValue = country ? valueByCode.get(country.code) : undefined;
+  const fallback = country && !directValue && perspective==="reporter" ? partnerAmounts.get(country.code) : undefined;
   const hoveredVal = directValue ?? fallback;
   const isHoveredPartnerOnly = Boolean(fallback);
 
@@ -1260,17 +1238,17 @@ export function Globe3D({
       </div>
 
       <div data-globe-period className="absolute top-3 left-3 pointer-events-none rounded bg-[#091f34]/95 px-3 py-1.5 text-xs font-medium tabular-nums text-white">{periodLabel}</div>
-       <MapDetails selected={selected} corridorQuery={corridorQuery} chinese={chinese} partner={perspective==="partner"} onClose={routeSelected ? closeDetails : undefined} detail={(routeSelected ?? routeHover) ? (() => {
-        const current = routeSelected ?? routeHover!;
+       <MapDetails features={featureByCode} countryRoutes={countryRoutes} periodLabel={periodLabel} selected={selected} corridorQuery={corridorQuery} chinese={chinese} partner={perspective==="partner"} onClose={routeSelected || pinned ? closeDetails : undefined} detail={activeRoute ? (() => {
+        const current = activeRoute;
         return {
         name:current.route.fromName+" → "+current.route.toName,
         reverse:current.route.reverse?.details ?? (routeSelected ? current.route.counterpart : undefined),
         reverseName:current.route.toName+" → "+current.route.fromName,
         right:current.right, clickCountry:routeSelected ? undefined : current.country, routeValue:current.route.valueUsd, route:current.route.details
         };
-       })() : tooltip && {
-        name:tooltip.name,code:tooltip.code,amount:hoveredVal,partnerOnly:isHoveredPartnerOnly,
-        selected:selected.includes(tooltip.code),right:tooltip.x<(wrapperRef.current?.clientWidth??600)/2
+       })() : country && {
+        name:country.name,code:country.code,amount:hoveredVal,partnerOnly:isHoveredPartnerOnly,
+        selected:selected.includes(country.code),right:pinned ? true : (tooltip?.x ?? 0)<(wrapperRef.current?.clientWidth??600)/2
       }}/>
     </div>
   );

@@ -359,9 +359,7 @@ export function WorldMap({
   const partnerAmounts = useMemo(() => new Map(partnerValues.map(row =>
     [row.adm0_a3.toUpperCase(), row] as const)), [partnerValues]);
 
-  const displayedGlobeFlows = useMemo(() => {
-    if (!geoReady) return [];
-    const arcs: GlobeFlowArc[] = [];
+  const countryRoutes = useMemo(() => {
     const routes = [...leaders];
     if (selected.length) {
       for (const [origin,destination,value_usd,period_count,first_month,last_month,
@@ -371,6 +369,13 @@ export function WorldMap({
           exporter_usd,mirror_usd,export_share,import_share,top_outgoing:false,top_incoming:false});
       }
     }
+    return routes;
+  }, [leaders, links, selected]);
+
+  const displayedGlobeFlows = useMemo(() => {
+    if (!geoReady) return [];
+    const arcs: GlobeFlowArc[] = [];
+    const routes = countryRoutes;
     for (const route of routes) {
       if (route.value_usd < minimum) continue;
       if (lens==="dependence" && route.import_share < 25) continue;
@@ -641,7 +646,7 @@ export function WorldMap({
               periodLabel={loading ? tr("Updating…","更新中…") : dateLabel}
               geoJson={geoJson}
               activeValues={activeValues}
-              flows={displayedGlobeFlows}
+              flows={displayedGlobeFlows} countryRoutes={countryRoutes}
               selected={selected}
               onSelectCountry={setSelectedCode}
               showFlowLines={showFlowLines}

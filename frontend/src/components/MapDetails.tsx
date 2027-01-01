@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { corridorPath } from "../lib/corridor";
 import { CorridorHistory } from "./CorridorHistory";
 import type { LeadingRoute } from "../types";
 const currency = new Intl.NumberFormat("en-US", {
@@ -103,13 +105,16 @@ export type MapDetail = {
 };
 
 export function MapDetails({
-  selected: selectionOrder,
+  features, countryRoutes, periodLabel, selected: selectionOrder,
   corridorQuery,
   detail,
   chinese,
   partner,
   onClose,
 }: {
+  features: ReadonlyMap<string,{name:string}>;
+  countryRoutes: LeadingRoute[];
+  periodLabel: string;
   selected: string[];
   corridorQuery: string;
   detail: MapDetail | null;
@@ -130,12 +135,14 @@ export function MapDetails({
     >
       <div className="flex items-center gap-2">
         <div>
-          {onClose && <div className="text-[9px] uppercase tracking-[0.12em] text-[#8de3f3]">{tr("Corridor breakdown", "贸易走廊明细")}</div>}
+          {onClose && <div className="text-[9px] uppercase tracking-[0.12em] text-[#8de3f3]">{detail.route ? tr("Corridor breakdown", "贸易走廊明细") : tr("Country details","经济体明细")}</div>}
           <strong className="text-[13px] leading-4 text-white">{name}</strong>
         </div>
         {code && <span className="ml-auto font-mono text-[10px]">{code}</span>}
-        {onClose && <button data-close-route type="button" onClick={onClose} aria-label={tr("Close corridor details", "关闭走廊明细")} className="ml-auto min-h-11 min-w-11 rounded border border-white/25 text-lg text-white hover:bg-white/15">×</button>}
+        {onClose && <button data-close-route={detail.route ? true : undefined} type="button" onClick={onClose} aria-label={detail.route ? tr("Close corridor details", "关闭走廊明细") : tr("Close country details","关闭经济体明细")} className="ml-auto min-h-11 min-w-11 rounded border border-white/25 text-lg text-white hover:bg-white/15">×</button>}
       </div>
+      {onClose && code && !detail.route && <p className="mt-1 text-teal-200">{partner || partnerOnly
+        ? tr("Partner declarations","贸易伙伴申报") : tr("Own declarations","本经济体申报")}</p>}
       <div className="my-1 flex justify-between items-baseline text-sm text-white font-medium">
         {amount
           ? fmtUsd(amount.total_usd)
@@ -178,7 +185,9 @@ export function MapDetails({
       {partnerOnly && (
         <div>{tr("Reported by trading partners", "贸易伙伴申报")}</div>
       )}
-      {selected && (
+      {onClose && code && !detail.route && <CountryRoutes key={code} features={features} code={code} rows={countryRoutes}
+        query={corridorQuery} period={periodLabel} chinese={chinese} />}
+      {selected && !onClose && (
         <div className="mt-1 text-[#8de3f3]">{tr("Selected", "已选择")}</div>
       )}
     </aside>
@@ -219,4 +228,49 @@ function RouteCoverage({detail,tr}: {detail: MapDetail; tr:(en:string,zh:string)
         </div>
       )}
   </>;
+}
+
+function CountryRoutes({features, code, rows, query, period, chinese}: {
+  features: ReadonlyMap<string,{name:string}>;
+  code: string; rows: LeadingRoute[]; query: string; period: string; chinese: boolean;
+}) {
+  const tr = (en:string, zh:string) => chinese ? zh : en;
+  const scope = new URLSearchParams(query);
+  // Use the entire directional network before the map applies line visibility
+  // filters. Country shading may instead reflect raw declarations.
+  return <section className="mt-2 border-t border-white/20 pt-2">
+    <p className="text-teal-200">{tr("Covered routes","已覆盖路线")} · {period}</p>
+    <p>{tr("Exports with import gap fills. Shares cover known routes only.",
+      "出口申报优先，进口补缺。占比仅基于已知路线。")}</p>
+    {[true,false].map(inbound => {
+      const partners = rows.filter(r => (inbound ? r.destination : r.origin) === code && r.value_usd > 0)
+        .sort((a,b)=>b.value_usd-a.value_usd);
+      const total = partners.reduce((sum,r)=>sum+r.value_usd,0);
+      const share = (n:number) => (100*n/total).toFixed(1)+"%";
+      const top = (n:number) => share(partners.slice(0,n).reduce((sum,r)=>sum+r.value_usd,0));
+      const hhi = Math.round(partners.reduce((sum,r)=>sum+(100*r.value_usd/total)**2,0));
+      return <div key={String(inbound)} className="mt-2">
+        <div className="flex justify-between font-medium text-white">
+          <span>{inbound ? tr("Suppliers","供应来源") : tr("Export markets","出口市场")}</span>
+          <span>{total ? fmtUsd(total) : "—"}</span>
+        </div>
+        {total > 0 && <>
+          {partners.slice(0,3).map(r=>{
+            const other = inbound ? r.origin : r.destination;
+            return <Link key={other} className="flex items-center min-h-9 gap-2 text-teal-100 hover:underline"
+              to={corridorPath(code,other,scope)}>
+              <span className="flex-1">{features.get(other)?.name && features.get(other)?.name !== other ? features.get(other)?.name+" · " : ""}{other}</span>
+              <span>{fmtUsd(r.value_usd)}</span><span>{share(r.value_usd)}</span>
+            </Link>;
+          })}
+          <details><summary className="cursor-pointer py-1">{tr("Concentration and sources","集中度与来源")} · HHI {hhi}</summary>
+            <p>{tr("Partners","贸易伙伴")} {partners.length} · {tr("Top 3","前三")} {top(3)} · {tr("Top 5","前五")} {top(5)}</p>
+            <p>{tr("Import fills","进口补缺")} {share(partners.reduce((sum,r)=>sum+r.mirror_usd,0))}</p>
+            <p>{tr("HHI sums squared partner percentages. Missing partners may raise it.",
+              "HHI 为各伙伴百分比的平方和。缺少伙伴可能导致数值偏高。")}</p>
+          </details>
+        </>}
+      </div>;
+    })}
+  </section>;
 }
