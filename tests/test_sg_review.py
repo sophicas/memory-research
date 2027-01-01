@@ -171,3 +171,16 @@ def test_small_residual_above_one_percent_is_retained():
     assert needs_review(component_checks(records, gaps))
     assert gaps == [dict(market="JAPAN", hs6="854232", test="exports", components=2,
                          delta_sgd="1000", exceeds_one_percent=True, whole_thousands=True)]
+
+
+def test_empty_product_is_diagnosed_not_filled_as_zero():
+    from scripts.review_sg import NoProductRows
+    adapter = build_default_registry().create_adapter("trade_sg_singstat")
+    raw = fixture([dict(period="2003 Jan", hs4Products="8542 - Circuits", value="100")])
+    with pytest.raises(NoProductRows) as error:
+        sample(adapter, lambda *_: raw, "2003-01", "854232")
+    diagnostic = error.value.diagnostic
+    assert diagnostic["levels"] == {4: 1}
+    assert diagnostic["period_matches"] == 1 and diagnostic["matching_parents"] == 0
+    assert len(diagnostic["sha256"]) == 1
+    assert "value" not in diagnostic

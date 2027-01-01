@@ -17,17 +17,37 @@ from memory_intel.orchestration.singstat_audit import component_checks, metadata
 from memory_intel.orchestration.wave1 import SINGSTAT_REGIONS, parse_singstat_period
 
 
+class NoProductRows(ValueError):
+    """A completed search returned no explicit six- or eight-digit product match."""
+
+    def __init__(self, diagnostic):
+        super().__init__("Empty or unfiltered SingStat response")
+        self.diagnostic = diagnostic
+
+
 def sample(adapter, get, month, hs, max_pages=8):
     digests = []
+    levels = Counter()
+    matching_parents = 0
+    period_matches = 0
 
     def capture(*args):
+        nonlocal matching_parents, period_matches
         raw = get(*args)
+        for r in json.loads(raw.decode("utf-8-sig"))["Data"].get("rows") or []:
+            if not isinstance(r, dict):
+                raise ValueError("Malformed SingStat row")
+            level = next((n for n in (8, 6, 4, 2) if r.get(f"hs{n}Products")), 0)
+            levels[level] += 1
+            matching_parents += adapter._extract_hs_code(r.get("hs6Products")) == hs
+            period_matches += parse_singstat_period(r.get("period")) == month
         digests.append(hashlib.sha256(raw).hexdigest())
         return raw
 
     rows = list(singstat_rows(adapter, capture, month, hs, max_pages, print))
     if not rows:
-        raise ValueError("Empty or unfiltered SingStat response")
+        raise NoProductRows(dict(sha256=digests, levels=dict(levels),
+                                 matching_parents=matching_parents, period_matches=period_matches))
     if any(parse_singstat_period(r["period_native"]) != month or r["currency"] != "SGD"
            or r["unit_measurement"].lower() not in ("thousand dollars", "thousand sgd") for r in rows):
         raise ValueError("Unexpected SingStat month or units")
@@ -107,7 +127,15 @@ def main(start, product, end=""):
         failed = False
         for month in dates:
             for hs in PRODUCTS + PROXIES if product == "all" else [product]:
-                rows, digests = sample(adapter, get, month, hs)
+                path = Path(f"sg-review-{month}-{hs}.json")
+                try:
+                    rows, digests = sample(adapter, get, month, hs)
+                except NoProductRows as exc:
+                    diagnostic = dict(month=month, hs6=hs, metadata=info, status="no_matched_product",
+                                      **exc.diagnostic)
+                    path.write_text(json.dumps(diagnostic, indent=2), encoding="utf8")
+                    failed = True
+                    continue
                 discrepancies = []
                 components = component_checks(rows, discrepancies)
                 report = dict(month=month, hs6=hs, sha256=digests, metadata=info,
@@ -116,7 +144,7 @@ def main(start, product, end=""):
                 checks = report["mapped_hs6_checks"]
                 failed |= bool(report["unmatched"]) or any(checks.get(flow) != "within_one_percent" for flow in (
                     "MERCHANDISE IMPORTS", "DOMESTIC EXPORTS", "RE-EXPORTS", "MERCHANDISE EXPORTS"))
-                Path(f"sg-review-{month}-{hs}.json").write_text(json.dumps(report, indent=2), encoding="utf8")
+                path.write_text(json.dumps(report, indent=2), encoding="utf8")
         return int(failed)
 
 
