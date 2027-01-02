@@ -54,7 +54,7 @@ def test_verify_staged_caches_checks_bundle_prepared_history_and_overview(tmp_pa
     snap = source / "data/snapshots/snap_1"
     snap.mkdir(parents=True)
     (source / "data/snapshots/last_good.pointer").write_text("snap_1\n", encoding="utf8")
-    (snap / "manifest.json").write_text('{"data_label":"SYNTHETIC"}', encoding="utf8")
+    (snap / "snapshot_manifest.json").write_text('{"data_label":"SYNTHETIC"}', encoding="utf8")
     hist = source / "data/history/v20261231_123456"
     hist.mkdir(parents=True)
     (source / "data/history/active.txt").write_text(hist.name, encoding="ascii")
@@ -78,7 +78,7 @@ def test_verify_staged_caches_checks_bundle_prepared_history_and_overview(tmp_pa
     assert verify_staged_caches(relocated / "data") == meta
 
     # Missing pointed snapshot manifest fails strict verification.
-    snap_manifest = relocated / "data/snapshots/snap_1/manifest.json"
+    snap_manifest = relocated / "data/snapshots/snap_1/snapshot_manifest.json"
     saved_manifest = snap_manifest.read_text(encoding="utf8")
     snap_manifest.unlink()
     with pytest.raises(ValueError, match="Missing active snapshot manifest"):
@@ -116,7 +116,7 @@ def test_verify_national_release_direct_launch_without_pythonpath(tmp_path):
     snap = source / "data/snapshots/snap_1"
     snap.mkdir(parents=True)
     (source / "data/snapshots/last_good.pointer").write_text("snap_1\n", encoding="utf8")
-    (snap / "manifest.json").write_text('{"data_label":"SYNTHETIC"}', encoding="utf8")
+    (snap / "snapshot_manifest.json").write_text('{"data_label":"SYNTHETIC"}', encoding="utf8")
     hist = source / "data/history/v20261231_123456"
     hist.mkdir(parents=True)
     (source / "data/history/active.txt").write_text(hist.name, encoding="ascii")

@@ -12,6 +12,7 @@ import httpx
 
 from scripts.action_data import bootstrap, months, SOURCES
 from scripts.watch_publications import fetch
+from memory_intel.core.publication_dates import default_publication_month
 from memory_intel.ingestion.base import check_global_gate
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.asia import PRODUCTS, PROXIES
@@ -87,9 +88,16 @@ def diagnose(root, registry, get, reporter, month, products):
                 excluded=[dict(code=k[0], label=k[1], rows=count) for k, count in sorted(labels.items())])
 
 
+def resolve_month(arg=None, *, now=None):
+    value = (arg or "").strip()
+    if value:
+        months(value, value, now=now)
+        return value
+    return default_publication_month((SOURCES["US"], SOURCES["JP"]), now=now)
+
+
 def main():
-    month = sys.argv[1]
-    months(month, month)
+    month = resolve_month(sys.argv[1] if len(sys.argv) > 1 else None)
     registry = build_default_registry()
     check_global_gate(registry.app_config)
     failed = False

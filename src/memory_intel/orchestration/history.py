@@ -13,6 +13,7 @@ import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from memory_intel.core.publication_dates import default_publication_month, is_valid_month
 from memory_intel.ingestion.base import check_global_gate
 from memory_intel.ingestion.raw_writer import RawArtifactWriter
 from memory_intel.ingestion.registry import build_default_registry
@@ -98,7 +99,7 @@ def separate_historical_groups(rows, output, key, manifest):
     return [r for r in rows if r["partner"] != "AN"]
 
 
-def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, resume=None, start_year=None,
+def build_history(root: Path, *, allow_live=False, end=None, detail=False, resume=None, start_year=None,
                   include_proxies=False, include_xx=True):
     """Download a bounded monthly panel. CN8 is separate and never added to HS6."""
     if not allow_live:
@@ -106,7 +107,9 @@ def build_history(root: Path, *, allow_live=False, end="2026-10", detail=False, 
     if detail and include_proxies:
         raise ValueError("Proxy HS6 products cannot be mixed with CN8 detail")
     stamp = datetime.now(UTC)
-    if not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])",end) or not (("2022-01" if detail else "2010-01") <= end < stamp.strftime("%Y-%m")):
+    if end is None or (isinstance(end, str) and not end.strip()):
+        end = default_publication_month(COMEXT, now=stamp)
+    if not is_valid_month(end) or not (("2022-01" if detail else "2010-01") <= end < stamp.strftime("%Y-%m")):
         raise ValueError("Invalid end month for this history series")
     vintage = resume or stamp.strftime("v%Y%m%d_%H%M%S") + ("_cn" if detail else "")
     if not re.fullmatch(r"v[0-9]{8}_[0-9]{6}(_cn)?",vintage):

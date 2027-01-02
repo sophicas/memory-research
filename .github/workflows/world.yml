@@ -3,9 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       month:
+        description: Optional YYYY-MM; defaults using conservative US/JP expected lag
         type: string
-        required: true
-        default: '2026-10'
+        required: false
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -29,7 +30,12 @@ jobs:
           MONTH: ${{ inputs.month }}
           US_CENSUS_API_KEY: ${{ secrets.US_CENSUS_API_KEY }}
           JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
-        run: python -m scripts.review_world "$MONTH"
+        run: |
+          if [[ -n "$MONTH" ]]; then
+            python -m scripts.review_world "$MONTH"
+          else
+            python -m scripts.review_world
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

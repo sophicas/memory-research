@@ -189,3 +189,33 @@ def test_summary_counts_changes_without_exposing_private_data():
     assert "| 848620 | 2026-11 | — | 0 | 0 | 1 | 0 | 2 | 0 |" in text
     assert "private" not in text and "failed" in text
     assert "2027-01" in text and "provisional_9_digit" in text
+
+
+def test_internal_unobserved_month_flagged_on_first_run(registry):
+    def handler(request):
+        if request.url.host == "api.census.gov":
+            month = request.url.params["time"]
+            if "imports" in request.url.path and month in ("2026-09", "2026-11"):
+                return httpx.Response(200, json=[
+                    ["I_COMMODITY", "I_COMMODITY_LDESC", "GEN_VAL_MO", "CTY_NAME", "CTY_CODE", "time"],
+                    ["8542320051", "memory", "10", "Japan", "5880", month],
+                ])
+            if "exports" in request.url.path and month == "2026-11":
+                return httpx.Response(200, json=[
+                    ["E_COMMODITY", "E_COMMODITY_LDESC", "ALL_VAL_MO", "CTY_NAME", "CTY_CODE", "time"],
+                    ["8542320051", "memory", "5", "Japan", "5880", month],
+                ])
+            return httpx.Response(204)
+        return httpx.Response(429)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        state, report = monitor.watch(client, registry, NOW, {}, False)
+
+    us = report["sources"]["trade_us_census"]
+    assert us["error"] == "internal unobserved month"
+    assert us["failed_products"] == ["854232"]
+    assert us["products"]["854232"]["internal_unobserved"] == ["US/import/2026-10"]
+    assert state == {}
+    text = monitor.summary(report)
+    assert "internal unobserved month(s): 2026-10" in text
+    assert "private-test-key" not in json.dumps([state, report, text])

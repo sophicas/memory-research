@@ -7,6 +7,7 @@ import zlib
 from pathlib import Path
 
 from memory_intel.orchestration.history_panel import _digest
+from memory_intel.snapshots.builder import MANIFEST_FILENAME
 
 REQUIRED_OVERVIEW_KEYS = ("kpis", "snapshot_meta")
 
@@ -36,7 +37,7 @@ def _signature(root: Path, data: Path, *, strict: bool = False) -> str:
             raise ValueError("Invalid snapshot pointer")
         if snap_id:
             snap_dir = _safe_child(snap_pointer.parent, snap_id, "snapshot pointer")
-            snap_manifest = snap_dir / "manifest.json"
+            snap_manifest = snap_dir / MANIFEST_FILENAME
             if strict and not snap_manifest.is_file():
                 raise ValueError(f"Missing active snapshot manifest: {snap_id}")
             entries.append(("data", snap_manifest))

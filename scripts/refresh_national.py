@@ -21,7 +21,13 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from memory_intel.core.publication_dates import (
+    default_publication_month,
+    is_valid_month,
+    latest_completed_month,
+)
 from memory_intel.ingestion.base import check_global_gate
+from memory_intel.ingestion.japan_trade import trade_tables
 from memory_intel.ingestion.registry import build_default_registry
 from memory_intel.orchestration.asia import _periods, PRODUCTS, PROXIES
 from memory_intel.orchestration.jp_trade import japan_month
@@ -76,6 +82,30 @@ def complete_japan_panel(rows):
     return {(row["flow"], row["hs6"]) for row in rows} == expected
 
 
+def resolve_reporter_ends(reporters, end=None, *, now=None):
+    """Return final month per reporter using explicit end or each source's own default lag."""
+    explicit = (end or "").strip()
+    if explicit:
+        return {rep: explicit for rep in dict.fromkeys(reporters)}
+    return {
+        rep: default_publication_month(SOURCES[rep], now=now)
+        for rep in dict.fromkeys(reporters)
+    }
+
+
+def split_verified_jp_months(periods):
+    """Partition JP months into (verified, unverified) by verified e-Stat table years."""
+    verified, unverified = [], []
+    for month in periods:
+        try:
+            trade_tables(int(month[:4]))
+        except ValueError:
+            unverified.append(month)
+        else:
+            verified.append(month)
+    return verified, unverified
+
+
 def build(
     root,
     start,
@@ -91,11 +121,24 @@ def build(
     release_resume=False,
     jp_all_products=False,
     remap_partners=False,
+    reporter_ends=None,
+    now=None,
 ):
-    if not "2010-01" <= start <= end <= "2026-12" or not reporters:
+    if not reporters:
         raise ValueError("Unsupported period or empty reporter set")
-    for m in [start, end]:
-        datetime.strptime(m, "%Y-%m")
+    unique_reporters = list(dict.fromkeys(reporters))
+    if reporter_ends is not None:
+        if any(rep not in reporter_ends for rep in unique_reporters):
+            raise ValueError("Missing reporter end month")
+        ends = {rep: reporter_ends[rep] for rep in unique_reporters}
+    else:
+        ends = {rep: end for rep in unique_reporters}
+    latest_allowed = latest_completed_month(now)
+    for rep_end in (start, *ends.values()):
+        if not is_valid_month(rep_end):
+            raise ValueError("Unsupported period or empty reporter set")
+    if any(not "2010-01" <= start <= rep_end <= latest_allowed for rep_end in ends.values()):
+        raise ValueError("Unsupported period or empty reporter set")
     if max_pages < 1 or workers not in range(1, 5):
         raise ValueError("Invalid request limits")
     folder = stage(root, vintage, seed_active)
@@ -103,11 +146,25 @@ def build(
     coverage = json.loads(manifest.read_text(encoding="utf8")) if manifest.exists() else {}
     names = ("panel", "detail", "reexports", "excluded")
     pending = []
-    for rep in dict.fromkeys(reporters):
-        for period in _periods(start, end):
-            month = period[:4] + "-" + period[4:]
-            if month < ("2013-01" if rep == "US" else "2017-01"):
-                continue
+    held_jp = []
+    for rep in unique_reporters:
+        rep_months = [
+            period[:4] + "-" + period[4:]
+            for period in _periods(start, ends[rep])
+            if period[:4] + "-" + period[4:] >= ("2013-01" if rep == "US" else "2017-01")
+        ]
+        if rep == "JP":
+            rep_months, unverified = split_verified_jp_months(rep_months)
+            if unverified:
+                held_jp.extend(unverified)
+                print(
+                    "::warning::Holding JP months without verified e-Stat tables: "
+                    + ", ".join(unverified)
+                    + "; continuing other requested reporters/verified months only",
+                    flush=True,
+                )
+        for month in rep_months:
+            period = month.replace("-", "")
             key = rep + "_" + period
             files = {k: folder / f"{k}_{rep}_{month}.parquet" for k in names}
             stats = coverage.get(key, {})
@@ -128,6 +185,11 @@ def build(
                     continue
             pending.append((rep, month, key, files))
     if not pending:
+        if held_jp and not coverage:
+            raise ValueError(
+                "No verified Japanese commodity tables for requested months: "
+                + ", ".join(held_jp)
+            )
         if not coverage:
             raise ValueError("No supported reporter months")
         return folder
@@ -140,7 +202,8 @@ def build(
         currencies[r] for r, m, _, _ in pending if r in ("SG", "JP") and (m, currencies[r]) not in rates
     }
     if needed:
-        for key, value in historical_fx(registry, get, start, end, needed).items():
+        fx_end = max(m for r, m, _, _ in pending if r in ("SG", "JP"))
+        for key, value in historical_fx(registry, get, start, fx_end, needed).items():
             rates.setdefault(key, value)
         checkpoint(
             fxfile, [dict(month=m, currency=c, usd_per_unit=v) for (m, c), v in sorted(rates.items())]
@@ -211,7 +274,11 @@ def main():
     parser.add_argument("--remap-partners", action="store_true")
     parser.add_argument("--release-resume", action="store_true", help="Verify only archived US/JP panel and detail files on resume")
     parser.add_argument("--start", default="2010-01")
-    parser.add_argument("--end", default="2026-10")
+    parser.add_argument(
+        "--end",
+        default=None,
+        help="Optional final month (YYYY-MM); defaults using each requested reporter's expected lag",
+    )
     parser.add_argument(
         "--reporters",
         nargs="+",
@@ -280,10 +347,18 @@ def main():
             digest.write_text(hashlib.sha256(raw).hexdigest())
             return raw
 
+        ends = resolve_reporter_ends(args.reporters, args.end)
+        held_jp = []
+        if "JP" in ends and max(args.start, "2017-01") <= ends["JP"]:
+            jp_months = [
+                p[:4] + "-" + p[4:]
+                for p in _periods(max(args.start, "2017-01"), ends["JP"])
+            ]
+            _, held_jp = split_verified_jp_months(jp_months)
         folder = build(
             ROOT / "data",
             args.start,
-            args.end,
+            max(ends.values()),
             args.reporters,
             get,
             registry,
@@ -294,9 +369,16 @@ def main():
             release_resume=args.release_resume,
             remap_partners=args.remap_partners,
             jp_all_products=args.jp_all_products,
+            reporter_ends=ends,
         )
         print("Staged", folder)
         if args.promote:
+            if held_jp:
+                raise SystemExit(
+                    "Held JP months lack verified e-Stat tables ("
+                    + ", ".join(held_jp)
+                    + "). Existing pointer unchanged"
+                )
             report = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
             for rep in args.reporters:
                 slices = [v for k, v in report.items() if k.startswith(rep + "_")]

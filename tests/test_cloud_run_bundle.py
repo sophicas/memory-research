@@ -26,7 +26,7 @@ def _copy_bundle_runtime(source: Path) -> None:
         shutil.copytree(repo / rel, dest, ignore=ignore)
     snap = source / "data" / "snapshots" / "snap_1"
     snap.mkdir(parents=True, exist_ok=True)
-    (snap / "manifest.json").write_text('{"data_label":"SYNTHETIC"}', encoding="utf-8")
+    (snap / "snapshot_manifest.json").write_text('{"data_label":"SYNTHETIC"}', encoding="utf-8")
 
 
 def _gcloudignore_matches(rules: list[str], rel_path: str) -> bool:
@@ -385,7 +385,7 @@ def test_overview_cache_validation_detects_missing_corrupt_and_changed_inputs(tm
     snap = data / "snapshots/snap_1"
     snap.mkdir(parents=True)
     (data / "snapshots/last_good.pointer").write_text("snap_1\n", encoding="utf8")
-    (snap / "manifest.json").write_text('{"data_label":"REAL_PARTIAL"}', encoding="utf8")
+    (snap / "snapshot_manifest.json").write_text('{"data_label":"REAL_PARTIAL"}', encoding="utf8")
 
     for name, vintage in (("history", "v20261231_010203"),
                           ("national", "v20261231_040506"),
@@ -473,7 +473,7 @@ def test_overview_cache_validation_detects_missing_corrupt_and_changed_inputs(tm
     # Restore valid cache, then mutate every tracked input category
     write_cache()
     mutations = [
-        (data / "snapshots/snap_1/manifest.json", '{"data_label":"SYNTHETIC"}'),
+        (data / "snapshots/snap_1/snapshot_manifest.json", '{"data_label":"SYNTHETIC"}'),
         (data / "history/v20261231_010203/panel_2024-01.parquet", b"history-v2"),
         (data / "national/v20261231_040506/panel_2024-01.parquet", b"national-v2"),
         (data / "cn8/v20261231_070809_cn/panel_2024-01.parquet", b"cn8-v2"),
@@ -515,9 +515,11 @@ def test_overview_cache_validation_detects_missing_corrupt_and_changed_inputs(tm
     assert verify_overview(root, data)
 
     # Strict mode rejects missing pointed snapshot manifest and empty snapshot pointer.
-    snap_manifest = data / "snapshots/snap_1/manifest.json"
+    snap_manifest = data / "snapshots/snap_1/snapshot_manifest.json"
     snap_manifest_bytes = snap_manifest.read_bytes()
     snap_manifest.unlink()
+    # A vintage manifest cannot substitute for the snapshot builder's manifest.
+    snap_manifest.with_name("manifest.json").write_bytes(snap_manifest_bytes)
     with pytest.raises(ValueError, match="Missing active snapshot manifest"):
         verify_overview(root, data)
     assert read_overview(root, data) is None

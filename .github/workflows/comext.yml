@@ -7,9 +7,10 @@ on:
         default: '2010'
         required: true
       end:
+        description: Optional final month (YYYY-MM); defaults using Eurostat expected lag
         type: string
-        default: '2026-10'
-        required: true
+        default: ''
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -35,7 +36,9 @@ jobs:
         run: |
           set -euo pipefail
           test ! -e data/history
-          python scripts/cli.py refresh-history --allow-live --include-proxies --start-year "$START" --end "$END"
+          args=(--allow-live --include-proxies --start-year "$START")
+          if [[ -n "$END" ]]; then args+=(--end "$END"); fi
+          python scripts/cli.py refresh-history "${args[@]}"
       - name: Verify all directed pairs and product coverage
         run: |
           set -euo pipefail

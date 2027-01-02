@@ -12,9 +12,9 @@ on:
         required: true
         default: '2022-01'
       end:
-        description: Last US month and default Japan month
-        required: true
-        default: '2026-10'
+        description: Optional last US month and default Japan month (YYYY-MM); defaults using US Census expected lag
+        required: false
+        default: ''
       remap_partners:
         description: Recollect months built with earlier national partner mappings
         type: boolean
@@ -109,7 +109,8 @@ jobs:
           if [[ "$MODE" == release && -d "$RUNNER_TEMP/prior-release" ]]; then
             args+=(--baseline "$RUNNER_TEMP/prior-release")
           fi
-          python scripts/action_data.py --start "$START" --end "$END" "${args[@]}"
+          if [[ -n "$END" ]]; then args+=(--end "$END"); fi
+          python scripts/action_data.py --start "$START" "${args[@]}"
       - name: Encrypt completed data or interrupted progress
         if: always() && inputs.mode == 'release'
         env:

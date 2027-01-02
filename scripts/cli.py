@@ -486,7 +486,11 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("--allow-live", action="store_true")
 
     history.add_argument("--start-year", type=int)
-    history.add_argument("--end", default="2026-10")
+    history.add_argument(
+        "--end",
+        default=None,
+        help="Optional final month (YYYY-MM); defaults using Eurostat expected lag",
+    )
     mode = history.add_mutually_exclusive_group()
     mode.add_argument("--cn8", action="store_true")
     mode.add_argument("--include-proxies", action="store_true",
@@ -495,7 +499,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     def run_history(args):
         from memory_intel.orchestration.history import build_history
-        print(build_history(REPO_ROOT / "data", allow_live=args.allow_live, end=args.end,
+        end = args.end.strip() if isinstance(args.end, str) else None
+        print(build_history(REPO_ROOT / "data", allow_live=args.allow_live, end=end or None,
                             detail=args.cn8, resume=args.resume, start_year=args.start_year,
                             include_proxies=args.include_proxies))
         return 0

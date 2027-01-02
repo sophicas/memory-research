@@ -3,7 +3,8 @@ module: trade
 authority_tier: 2
 status: candidate
 schema_version: "1.0.0"
-expected_lag_days: 60
+# Conservative all-partner pull window. First extra-EU data can precede intra-EU detail.
+expected_lag_days: 90
 
 publisher: "Eurostat (European Commission)"
 dataset: "Comext International Trade in Goods (DS-045409 / CN8 & HS)"
@@ -16,7 +17,7 @@ classification: "CN8 (annual updates) mapped to HS 2022 baseline for 2022+"
 frequency: "monthly, annual"
 historical_depth: "2017+ targeted (pre-2020 includes UK in historical EU-28 aggregate)"
 revision_policy: "Frequent monthly revisions until annual finalization"
-publication_lag: "~45–60 days after reference month"
+publication_lag: "First release about 45 days after month-end. Check intra-EU reporter coverage separately."
 units: "EUR (native), net mass (kg), supplementary units where applicable"
 valuation: "FOB-type exports / CIF-type imports (intra-EU dispatch/arrival rules differ)"
 terms: "https://ec.europa.eu/eurostat/help/copyright-notice"

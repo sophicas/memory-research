@@ -126,6 +126,22 @@ def compare(previous, slots, window, reporters, product="854232"):
     return current, dict(changes)
 
 
+def internal_unobserved(slots, checked, reporters, product="854232"):
+    """Return unobserved slots strictly between observed months per reporter and flow."""
+    ordered = sorted(checked)
+    gaps = []
+    for reporter in reporters:
+        for flow in ("export", "import"):
+            observed = [m for m in ordered if slots.get(slot_key(product, reporter, flow, m))]
+            if len(observed) < 2:
+                continue
+            first, last = observed[0], observed[-1]
+            for month in ordered:
+                if first < month < last and not slots.get(slot_key(product, reporter, flow, month)):
+                    gaps.append(slot_key(product, reporter, flow, month))
+    return gaps
+
+
 def watch(client, registry, now, previous, weekly):
     gate = registry.app_config["gate_status"]
     if not (gate["gate_1_approved"] and gate["live_ingestion_enabled"]):
@@ -179,10 +195,18 @@ def watch(client, registry, now, previous, weekly):
                     for flow in ("export", "import")
                 }
                 latest = max(filter(None, latest_by_flow.values()), default=None)
+                gaps = internal_unobserved(slots, checked, reporters, code)
                 by_product[code] = dict(latest_observed=latest, latest_by_flow=latest_by_flow,
                                         changes=changes)
-                if not latest or "lost" in changes:
-                    result["error"] = "missing previously observed data" if latest else "no observations"
+                if gaps:
+                    by_product[code]["internal_unobserved"] = gaps
+                if not latest or "lost" in changes or gaps:
+                    if not latest:
+                        result["error"] = "no observations"
+                    elif "lost" in changes:
+                        result["error"] = "missing previously observed data"
+                    else:
+                        result["error"] = "internal unobserved month"
                     result.setdefault("failed_products", []).append(code)
             if source == JP:
                 result["release_notes"] = {m: release_status(m) for m in checked if release_status(m)}
@@ -216,6 +240,11 @@ def summary(report):
             notes.append(f"- {source} {month} at publication on {release['published']} "
                          f"had {release['export']} exports and {release['import']} imports.")
         for code, product in result.get("products", {}).items():
+            if product.get("internal_unobserved"):
+                gap_months = ", ".join(
+                    sorted({k.split("/")[-1] for k in product["internal_unobserved"]})
+                )
+                notes.append(f"- {source} {code} has internal unobserved month(s): {gap_months}.")
             dates = product["latest_by_flow"]
             counts = [str(len(product["changes"].get(k, [])))
                       for k in ("baseline", "new", "revised", "unchanged", "unobserved", "lost")]
