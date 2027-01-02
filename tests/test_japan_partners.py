@@ -145,7 +145,10 @@ def test_weekly_isolation_and_round_trip(tmp_path, monkeypatch):
 
     def run(candidate):
         review.review(source, 2017, None, None, frozen=True, candidate=candidate)
-        candidate.finish(changes)
+        # Live reviews group exports and imports separately across all months.
+        by_flow = sorted(changes, key=lambda item: item[1])
+        assert by_flow != candidate.changes
+        candidate.finish(by_flow)
         return 0
 
     target = Path("jp-partner-candidate")

@@ -203,7 +203,9 @@ class Candidate:
         additions = [r for year in self.years.values() for m in year["months"].values() for r in m["additions"]]
         unresolved = check_exclusions(r for year in self.years.values()
                                       for m in year["months"].values() for r in m["excluded"])
-        if (self.years.keys() != FILES.keys() or self.changes != changes
+        # Staging iterates months first, while e-Stat reviews each flow first.
+        # Compare the full multiset, including repeated keys and source row counts.
+        if (self.years.keys() != FILES.keys() or sorted(self.changes) != sorted(changes)
                 or change_digest(changes) != V1_CHANGE_DIGEST or len(changes) != 132
                 or len(additions) != 132 or sum(r["yen"] > 0 for r in additions) != 13):
             raise ValueError("Unexpected partner addition scope")
