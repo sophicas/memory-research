@@ -300,6 +300,41 @@ def test_oom_load_banner_meta_matches_bundle_without_loading_parquet(demo_app_en
     assert reader_meta._cached_meta_id is None
 
 
+def test_mass_conversion_rejects_invalid_denominators() -> None:
+    from memory_intel.api.app import _positive_mass_kg
+
+    assert _positive_mass_kg("1.25", "100kg") == 125
+    assert _positive_mass_kg(3, "kg") == 3
+    assert _positive_mass_kg(3, " KG ") == 3
+    assert _positive_mass_kg(1, "pieces") is None
+    for bad in (None, True, 0, -2, "na", "NaN", "inf", 1e308):
+        assert _positive_mass_kg(bad, "100kg") is None
+
+
+def test_mass_history_matches_value_to_valid_weight(tmp_path: Path) -> None:
+    panel = tmp_path / "history" / "v20261230_120000"
+    panel.mkdir(parents=True)
+    (panel.parent / "active.txt").write_text(panel.name, encoding="ascii")
+    table = pa.table({
+        "month": ["2013-12"] * 6 + ["2014-01"] * 2,
+        "reporter": ["BE"] * 8,
+        "partner": ["US", "JP", "KR", "CA", "AU", "DE", "JP", "US"],
+        "flow": ["export"] * 8,
+        "hs6": ["854232"] * 8,
+        "revision": ["HS2012"] * 8,
+        "usd": [1000., 200., 300., 400., 500., 600., 700., 800.],
+        "kg": [100., float("nan"), float("inf"), -1., 0., 20., 1e308, 1e308],
+        "kg_estimated": [False] * 5 + [True, False, False],
+    })
+    pq.write_table(table, panel / "panel_test.parquet")
+    client = TestClient(create_app(repo_root=REPO_ROOT, data_dir=tmp_path, backups_dir=tmp_path / "backups"))
+    response = client.get("/api/overview/history")
+    assert response.status_code == 200, response.text[:200]
+    assert response.json()["mass_values"] == [
+        {"hs6": "854232", "flow": "export", "period": "2013-12", "usd_per_kg": 10.0, "coarse_comext": True}
+    ]
+
+
 def test_oom_health_and_overview_history_avoid_full_snapshot_load(tmp_path: Path) -> None:
     data_dir = tmp_path / "hist_data"
     hist_dir = data_dir / "history"
@@ -340,7 +375,7 @@ def test_oom_health_and_overview_history_avoid_full_snapshot_load(tmp_path: Path
             "revision": ["HS2022", "HS2022"],
             "euros": [1000.0, 2000.0],
             "usd": [1100.0, 2150.0],
-            "kg": [10.0, 20.0],
+            "kg": [10.0, float("inf")],
         }
     )
     pq.write_table(table, panel_dir / "panel_2024.parquet")
@@ -369,6 +404,9 @@ def test_oom_health_and_overview_history_avoid_full_snapshot_load(tmp_path: Path
         assert oh["snapshot_meta"]["snapshot_id"] == f"history:{vintage}"
         assert oh["snapshot_meta"]["data_label"] == "REAL_PARTIAL"
         assert oh["snapshot_meta"]["validation_summary"] == {"errors": 0}
+        assert oh["mass_values"] == [
+            {"hs6": "854232", "flow": "export", "period": "2024-01", "usd_per_kg": 110.0}
+        ]
 
 
 def test_oom_read_parquet_rows_inplace_cleaning(tmp_path: Path) -> None:

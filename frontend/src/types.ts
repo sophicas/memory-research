@@ -89,7 +89,7 @@ export interface OverviewResponse {
   selected_period?: string;
   provisional_jp_imports?: string[];
   cn8_vintage?: string | null;
-  mass_values?: Array<{hs6:string; flow:string; period:string; usd_per_kg:number}>;
+  mass_values?: Array<{hs6:string; flow:string; period:string; usd_per_kg:number; coarse_comext?:boolean}>;
   all_corridors?: OverviewResponse["top_corridors"];
   snapshot_meta: SnapshotMeta;
   kpis: {

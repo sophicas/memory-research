@@ -100,6 +100,10 @@ function OverviewVisit() {
   const fixed = !!comparison?.monthly.length && !allReports;
   const filteredTrend = fixed ? comparison.monthly : data?.monthly_trend ?? [];
 
+  const massPeriods = useMemo(() => Array.from(new Set([
+    ...(data?.monthly_trend ?? []).map(row => row.period_key),
+    ...(data?.mass_values ?? []).map(row => row.period),
+  ])).sort(), [data?.monthly_trend, data?.mass_values]);
   const massOption = useMemo<echarts.EChartsOption>(() => {
     const groups = new Map<string, Map<string, number>>();
     for (const row of data?.mass_values ?? []) {
@@ -111,18 +115,18 @@ function OverviewVisit() {
     return {
       legend:{type:"scroll"}, tooltip:{trigger:"axis",confine:true},
       grid:{left:70,right:22,bottom:35,top:54},
-      xAxis:{type:"category", data:filteredTrend.map(m=>m.period_key)},
+      xAxis:{type:"category", data:massPeriods},
       yAxis:{type:"value",scale:true},
       series:Array.from(groups, ([id,periods])=>{
         const [code, flow] = id.split(" ");
         return {
           id, type:"line" as const,
           name: `${hs6Label(code, chinese)} · ${formatFlowLabel(flow, chinese)}`,
-          data:filteredTrend.map(m=>periods.get(m.period_key) ?? null),
+          data:massPeriods.map(period=>periods.get(period) ?? null),
         };
       }),
     };
-  }, [data?.mass_values, filteredTrend, chinese]);
+  }, [data?.mass_values, massPeriods, chinese]);
 
   const trendOption = useMemo<echarts.EChartsOption>(() => {
     const pts = filteredTrend;
@@ -520,15 +524,23 @@ function OverviewVisit() {
           <div>
             <h2 className="font-editorial text-base text-[#051c2c]">{tr("Trade unit values · USD/kg", "贸易单位价值 · 美元/公斤")}</h2>
             <p className="text-[11px] text-[#64748b] mt-0.5">{tr(
-              "Value divided by reported weight (valid mass rows only) — mix-sensitive proxy, not chip spot price.",
-              "申报货值除以有效重量——受产品结构影响的代理指标，并非芯片现货价格。"
+              "Total trade value divided by total weight for reports with valid weights. Product mix and coverage can shift this ratio even if chip prices stay flat.",
+              "仅纳入重量有效的记录，用总货值除以总重量。即使芯片价格不变，产品结构和覆盖范围的变化也会影响这一比值。"
             )}</p>
+            {fixed && <p className="text-[11px] text-[#64748b] mt-0.5">{tr(
+              "This chart includes eligible reports even when the trend above is limited to continuous series.",
+              "即使上方趋势图仅显示连续申报序列，本图仍纳入所有重量有效的申报记录。"
+            )}</p>}
+            {data.mass_values.some(row => row.coarse_comext) && (
+              <p className="text-[11px] text-[#64748b] mt-0.5">{tr(
+                "Some EU weights appear in 100 kg steps before 2010 and Belgian weights through 2013. Small shipments can be missing from this ratio.",
+                "2010 年前部分欧盟数据以及截至 2013 年的比利时数据以 100 公斤为单位记录重量。小批量货物可能未计入这一比值。"
+              )}</p>
+            )}
           </div>
-          {filteredTrend.length > 0 && (
+          {massPeriods.length > 0 && (
             <span className="code-mono text-[11px] font-medium text-[#334e68] bg-[#f1f5f9] border border-[#dde2e8] rounded-sm px-2 py-0.5">
-              {filteredTrend[0].period_key === filteredTrend[filteredTrend.length - 1].period_key
-                ? filteredTrend[0].period_key
-                : `${filteredTrend[0].period_key} → ${filteredTrend[filteredTrend.length - 1].period_key}`}
+              {massPeriods.length === 1 ? massPeriods[0] : `${massPeriods[0]} → ${massPeriods[massPeriods.length - 1]}`}
             </span>
           )}
         </div>

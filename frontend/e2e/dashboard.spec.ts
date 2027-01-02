@@ -52,6 +52,18 @@ test('overview failure is visible and a reload recovers', async ({ page }) => {
   await expect(page.locator('canvas').first()).toBeVisible();
 });
 
+test('overview explains coarse historical weights in both languages', async ({ page }) => {
+  const json = await (await page.request.get('/api/overview/history?compact=true')).json();
+  await page.route('**/api/overview/history**', route => route.fulfill({ json: {
+    ...json,
+    mass_values: [{ hs6: '854232', flow: 'export', period: '2009-12', usd_per_kg: 75, coarse_comext: true }],
+  }}));
+  await page.goto('/');
+  await expect(page.getByText(/Some EU weights appear in 100 kg steps/)).toBeVisible();
+  await page.getByRole('button', { name: 'English / 中文' }).click();
+  await expect(page.getByText(/小批量货物可能未计入这一比值/)).toBeVisible();
+});
+
 test('overview rejects reversed dates', async ({ page }) => {
   const json = await (await page.request.get('/api/overview/history?compact=true')).json();
   await page.route('**/api/overview/history**', async route => {

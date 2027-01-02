@@ -7,6 +7,7 @@ import json
 from functools import lru_cache
 from pydantic_core import to_json
 import logging
+import math
 import re
 import threading
 import uuid
@@ -263,6 +264,17 @@ def _numeric_usd(row: dict[str, Any]) -> float | None:
         return float(val)
     except (TypeError, ValueError):
         return None
+
+
+def _positive_mass_kg(quantity: Any, unit: str | None) -> float | None:
+    unit = unit.strip().lower() if isinstance(unit, str) else None
+    if unit not in ("kg", "100kg") or isinstance(quantity, bool):
+        return None
+    try:
+        kg = float(quantity) * (100 if unit == "100kg" else 1)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return kg if math.isfinite(kg) and kg > 0 else None
 
 
 def _product_group_label(row: dict[str, Any]) -> str:
@@ -1445,16 +1457,17 @@ def create_app(
         result["selected_period"] = period
         mass = defaultdict(lambda: [0.0, 0.0])
         for r in resolve_disjoint_rows(rows)[0]:
-            unit = r.get("quantity_1_unit")
+            kg = _positive_mass_kg(r.get("quantity_1"), r.get("quantity_1_unit"))
             usd = _numeric_usd(r)
             if (_is_non_mappable(r) or not r.get("unit_value_valid") or usd is None
-                    or unit not in ("kg", "100kg") or not r.get("quantity_1")):
+                    or r.get("kg_estimated") or not math.isfinite(usd) or usd < 0 or kg is None):
                 continue
             key = (str(r["product_code_native"])[:6], r["flow_code"], r["period_key"])
             mass[key][0] += usd
-            mass[key][1] += float(r["quantity_1"]) * (100 if unit == "100kg" else 1)
+            mass[key][1] += kg
         result["mass_values"] = [dict(hs6=code, flow=flow, period=period_k, usd_per_kg=round(usd/kg, 2))
-            for (code, flow, period_k), (usd, kg) in sorted(mass.items()) if kg > 0]
+            for (code, flow, period_k), (usd, kg) in sorted(mass.items())
+            if math.isfinite(kg) and math.isfinite(usd / kg)]
         _overview_cache[cache_key] = result
         return result
 
@@ -1666,7 +1679,7 @@ def create_app(
             con.execute(
                 f"""
                 CREATE TEMP TABLE filtered_panel AS
-                SELECT month, reporter, partner, hs6, flow, usd, kg
+                SELECT month, reporter, partner, hs6, flow, usd, kg, source_id, kg_estimated
                 FROM panel
                 WHERE {where_sql}
                 """,
@@ -1740,10 +1753,14 @@ def create_app(
 
             mass_rows = con.execute(
                 """
-                SELECT hs6, flow, month, SUM(usd) AS total_usd, SUM(kg) AS total_kg
+                SELECT hs6, flow, month, SUM(usd) AS total_usd, SUM(kg) AS total_kg,
+                       bool_or(source_id = 'trade_eurostat_comext' AND
+                               (month < '2010-01' OR (reporter = 'BE' AND month < '2014-01')))
                 FROM filtered_panel
-                WHERE kg IS NOT NULL AND kg > 0
+                WHERE isfinite(kg) AND kg > 0 AND isfinite(usd) AND usd >= 0
+                  AND NOT coalesce(kg_estimated, false)
                 GROUP BY hs6, flow, month
+                HAVING isfinite(SUM(kg)) AND isfinite(SUM(usd) / SUM(kg))
                 ORDER BY month
                 """
             ).fetchall()
@@ -1900,8 +1917,9 @@ def create_app(
                 "flow": str(flow),
                 "period": str(m),
                 "usd_per_kg": round(float(usd) / float(kg), 2),
+                **({"coarse_comext": True} if coarse else {}),
             }
-            for code, flow, m, usd, kg in mass_rows
+            for code, flow, m, usd, kg, coarse in mass_rows
             if kg and float(kg) > 0
         ]
 
