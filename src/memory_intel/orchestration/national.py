@@ -10,6 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from memory_intel.core.constants import build_geo_lookup
+
 from .history import ECB
 from .jp_trade import boj_rates
 from .wave1 import SINGSTAT_MARKETS, parse_singstat_period, period_to_singstat_time_filter
@@ -206,7 +207,21 @@ def _flash_family(text):
     return text.strip() == "NOR" or bool(re.search(r"(?<![A-Z])NAND(?![A-Z])|ナンド", text))
 
 
+_RELATED_PRODUCTS = {
+    "852351": "Solid-state storage",
+    "847330": "Computer parts",
+    "848620": "Semiconductor equipment",
+    "848690": "Equipment parts",
+    "847150": "Processing units",
+    "847180": "Other computer units",
+}
+
+
 def memory_label(source, flow, code, description, month=None):
+    # A product description can mention memory without classifying the goods as ICs.
+    product = _RELATED_PRODUCTS.get(str(code)[:6])
+    if product:
+        return product
     text = unicodedata.normalize("NFKC", str(description or "")).upper()
     if source == "trade_jp_estat":
         mapped = JP_MEMORY.get(flow, {}).get(str(code))
@@ -230,6 +245,9 @@ def memory_label(source, flow, code, description, month=None):
 
 def detail_label(source, flow, code, label, month=None):
     """Apply the same schedule rules to legacy labels without rewriting vintages."""
+    product = _RELATED_PRODUCTS.get(str(code)[:6])
+    if product:
+        return product
     if source == "trade_jp_estat" or _flash_family(unicodedata.normalize("NFKC", str(label)).upper()):
         return memory_label(source, flow, code, label, month)
     return label
