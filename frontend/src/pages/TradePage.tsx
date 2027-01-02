@@ -476,7 +476,7 @@ export function TradePage() {
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             {data?.local_preview ? (
-              <span className="text-xs text-[#486581]">{tr("Local UN Comtrade preview · No redistribution","本地联合国商品贸易预览 · 不可转发")}</span>
+              <span className="text-xs text-[#486581]">{tr("UN Comtrade · Local preview","联合国商品贸易数据库 · 本地预览")}</span>
             ) : <>
             {!data?.counting && (<label className="inline-flex items-center gap-1.5 text-xs text-[#334e68] cursor-pointer select-none">
               <input

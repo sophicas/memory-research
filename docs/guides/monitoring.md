@@ -110,7 +110,7 @@ older fiscal periods with their original provenance. A changed candidate
 produces an encrypted `verified-context` artifact. No candidate is generated
 for an unchanged comparison against the accepted snapshot. Update the pinned
 archive, digest and member path together when the accepted baseline changes.
-Only Antigravity deploys candidates.
+Deploy only owner-approved major releases after local acceptance and CI.
 
 ## Policy history during source outages
 

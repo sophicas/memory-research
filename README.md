@@ -2,7 +2,7 @@
 
 An interactive dashboard for tracking global memory semiconductor trade (`HS 854232` — DRAM, NAND/NOR Flash, SRAM, HBM), bilateral corridors, product unit values, and cross-source data quality.
 
-**Live Dashboard:** https://memory-intel-dashboard-1072959718789.asia-southeast1.run.app
+Use [local development on 8081](http://127.0.0.1:8081/) for daily work. [Private Cloud Run on 8082](http://127.0.0.1:8082/) requires the [authenticated proxy](docs/guides/deployment.md#private-dashboard). Reserve it for checking deployed releases.
 
 ---
 
@@ -44,10 +44,10 @@ npx tsc --noEmit && npm run build
 cd ..
 
 # Start server (serves API + built frontend)
-python3 -m uvicorn memory_intel.api.app:app --app-dir src --host 0.0.0.0 --port 8080
+python3 -m uvicorn memory_intel.api.app:app --app-dir src --host 127.0.0.1 --port 8081
 ```
 
-Then open `http://localhost:8080`.
+Then open http://127.0.0.1:8081/. This standalone command uses the checkout's configured data. For the recovered dataset, use the workspace launcher instead.
 
 ---
 

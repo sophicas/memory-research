@@ -4,6 +4,30 @@ import pytest
 from scripts.weekly_reconciliation import check_classifications, compare_signals
 
 
+def test_production_digest_retains_partner_amounts_and_zero(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from scripts.weekly_cn8 import declaration_digest
+
+    base = dict(month="2022-01", reporter="DE", flow="import", cn8="854232XX",
+                revision="HS2022", source_id="trade_eurostat_comext", valuation="CIF",
+                kg=None, supplementary=None, qty=None, qty_unit=None,
+                kg_estimated=False, re_export_flag="unspecified")
+    first = dict(base, partner="JP", euros=0., usd=0.)
+    second = dict(base, partner="US", euros=2., usd=3.)
+    path = tmp_path / "detail.parquet"
+    with duckdb.connect() as db:
+        def fingerprint(*rows):
+            pq.write_table(pa.Table.from_pylist(rows), path)
+            return declaration_digest(db, [path])
+
+        expected = fingerprint(first, second)
+        assert fingerprint(second, first) == expected
+        assert fingerprint(second) != expected
+        assert fingerprint(dict(first, partner="US"), dict(second, partner="JP")) != expected
+        assert fingerprint(first, dict(second, kg=0.)) != expected
+
+
 def test_modern_cn8_requires_partner_identity_and_monthly_mix(tmp_path):
     import pyarrow as pa
     import pyarrow.parquet as pq

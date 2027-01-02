@@ -2,6 +2,16 @@
 
 [Documentation](../README.md) · [Project home](../../README.md)
 
+## Private dashboard
+
+Develop locally on port 8081. For release checks, run this command on a trusted computer with an authorised Google Cloud CLI account. Open http://127.0.0.1:8082/ while the proxy runs. Stop it with Ctrl+C. Both localhost links require a running process.
+
+```sh
+gcloud run services proxy memory-intel-dashboard --project=zeta-scene-517402-f4 --region=asia-southeast1 --port=8082
+```
+
+The [Cloud Run endpoint](https://memory-intel-dashboard-469785268544.asia-southeast1.run.app) requires authenticated requests. Keep anonymous invocation disabled.
+
 ## Credential names
 
 Stored only in gitignored `.env` (`chmod 600`) and encrypted **GitHub Actions Repository Secrets** (`sophicas/memory-research`):
@@ -71,11 +81,12 @@ production data and rollback bundle unchanged.
 python3 scripts/prepare_cloud_run_bundle.py --output /tmp/memory-intel-cloudrun-bundle-ui
 # Ensure vendor/ contains Linux Python 3.13 wheels before --no-build deploy
 gcloud alpha run deploy memory-intel-dashboard \
+  --project=zeta-scene-517402-f4 \
   --source /tmp/memory-intel-cloudrun-bundle-ui \
   --region asia-southeast1 \
   --base-image=python313 --no-build --run-upload \
   --memory=2Gi --cpu=1 --concurrency=20 \
-  --allow-unauthenticated \
+  --no-traffic --tag=candidate \
   --set-env-vars=PYTHONPATH=./vendor:. --quiet
 ```
 

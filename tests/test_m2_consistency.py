@@ -114,11 +114,17 @@ def test_trade_cn_gacc_yaml_is_consistently_blocked() -> None:
 
 
 def test_overview_product_scope_separates_core_memory_from_broad_proxy() -> None:
-    snap_dir = REPO_ROOT / "data/snapshots/snap_20261229_035338_be305b"
-    if not snap_dir.exists():
-        pytest.skip("Active snapshot not present locally")
+    snapshot = "snap_20261229_035338_be305b"
+    data = REPO_ROOT / "data"
+    for root in (data, data / "local-preview/production-00045-q46"):
+        pointer = root / "snapshots/last_good.pointer"
+        if pointer.is_file() and pointer.read_text().strip() == snapshot:
+            assert (pointer.parent / snapshot).is_dir()
+            break
+    else:
+        pytest.skip("Reference snapshot not active locally")
 
-    app = create_app(repo_root=REPO_ROOT, data_dir=REPO_ROOT / "data")
+    app = create_app(repo_root=REPO_ROOT, data_dir=root)
     client = TestClient(app)
     resp = client.get("/api/overview")
     assert resp.status_code == 200

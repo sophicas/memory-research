@@ -4,7 +4,7 @@
 
 **Repository:** `sophicas/memory-research` (single branch: **`main`**)<br>
 **Live Deployment:** Google Cloud Run — `memory-intel-dashboard` (`asia-southeast1`, `2Gi` RAM, `concurrency: 20`)<br>
-**URL:** `https://memory-intel-dashboard-1072959718789.asia-southeast1.run.app`
+Use [8081](http://127.0.0.1:8081/) locally. Reserve [8082](http://127.0.0.1:8082/) for the [authenticated deployment proxy](deployment.md#private-dashboard).
 
 ---
 
@@ -111,5 +111,5 @@ npx tsc --noEmit && npm run build
 cd ..
 
 # Run local API + built UI
-python3 -m uvicorn memory_intel.api.app:app --app-dir src --host 127.0.0.1 --port 8080
+python3 -m uvicorn memory_intel.api.app:app --app-dir src --host 127.0.0.1 --port 8081
 ```

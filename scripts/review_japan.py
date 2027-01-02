@@ -128,7 +128,7 @@ def commodity_file(client, file_id):
     return raw
 
 
-def review(folder, year, client, registry, *, frozen=False):
+def review(folder, year, client, registry, *, frozen=False, candidate=None):
     export, imports, last = FILES[year]
     report = {"year": year, "files": [], "comparisons": []}
     observed = defaultdict(dict)
@@ -174,6 +174,7 @@ def review(folder, year, client, registry, *, frozen=False):
             return dict(year=year, **fields)
         report["france"] = fields
     cells = fetch_cells(registry, client, [f"{year}-{i:02}" for i in range(1, last + 1)], products)
+    worlds = {}
     for flow, file_id in [("export", export), ("import", imports)]:
         raw = commodity_file(client, file_id)
         print(year, flow, file_id, len(raw), flush=True)
@@ -185,6 +186,7 @@ def review(folder, year, client, registry, *, frozen=False):
             if "Year" in header and "HS" in header:
                 print("Header", repr(header), flush=True)
             raise
+        worlds.update(values)
         report["files"].append(dict(flow=flow, id=file_id, sha256=hashlib.sha256(raw).hexdigest()))
         for i in range(1, last + 1):
             month = f"{year}-{i:02}"
@@ -193,10 +195,21 @@ def review(folder, year, client, registry, *, frozen=False):
                 compare_cell = archive_comparison if frozen else reconcile
                 result = compare_cell(cells.get(key, []), observed.get(key, {}), values.get(key))
                 report["comparisons"].append(dict(month=month, flow=flow, product=hs, **result))
+    if candidate is not None:
+        candidate.add_year(year, cells, worlds, report)
     return report
 
 
 def main():
+    if "--stage-partners" in sys.argv:
+        if sys.argv[1:] != ["all", "--weekly-archive", "--stage-partners"]:
+            raise ValueError("Partner staging requires all --weekly-archive --stage-partners")
+        from scripts.stage_japan_partners import stage
+        return stage(run_review)
+    return run_review()
+
+
+def run_review(candidate=None):
     registry = build_default_registry()
     check_global_gate(registry.app_config)
     if registry.get_source_config("trade_jp_estat").is_blocked:
@@ -224,7 +237,7 @@ def main():
             if not years:
                 raise ValueError("Field review requires a full year")
         for year in years:
-            report = review(folder, year, client, registry, frozen=frozen)
+            report = review(folder, year, client, registry, frozen=frozen, candidate=candidate)
             encoded = json.dumps(report, indent=2, ensure_ascii=False)
             if os.environ["JAPAN_ESTAT_APP_ID"] in encoded:
                 raise ValueError("Unsafe diagnostics")
@@ -253,6 +266,8 @@ def main():
     if frozen:
         if change_digest(changes) != V1_CHANGE_DIGEST:
             raise ValueError("Partner changes differ from the independently reviewed v1 exclusions")
+        if candidate is not None and not failed:
+            candidate.finish(changes)
         message = (f"Japan: {len(changes)} known partner additions ({positive} positive, "
                    f"{len(changes)-positive} reported zeros) still require a new data vintage. "
                    "The frozen archive comparison does not certify current partner coverage.")

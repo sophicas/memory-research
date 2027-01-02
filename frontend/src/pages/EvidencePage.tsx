@@ -155,10 +155,10 @@ export function EvidencePage() {
                   href: null,
                 },
                 {
-                  name: "UN Comtrade Preview (Local-only)",
-                  cov: tr("Asia reporters (excluded from public server)", "亚洲报告方（未上传公共服务器）"),
-                  proc: tr("Kept local-only pending written UNSD redistribution permission", "等待 UNSD 书面再分发许可，仅本地保留"),
-                  dl: tr("Restricted — no export", "受限 · 禁止导出"),
+                  name: tr("UN Comtrade", "联合国商品贸易数据库"),
+                  cov: tr("Asian reporting economies", "亚洲报告经济体"),
+                  proc: tr("Local research preview", "本地研究预览"),
+                  dl: tr("No download", "暂无下载"),
                   href: null,
                 },
               ].map((row) => (

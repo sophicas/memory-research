@@ -18,6 +18,14 @@ Use Comtrade for **HK and SG bilateral history** on loopback. The separate `--re
 
 Japan uses distinct [export](https://www.customs.go.jp/yusyutu/2026_01_01/data/j_85.htm) and [import](https://www.customs.go.jp/tariff/2026_04_01/data/j_85.htm) schedules. The API resolves existing Japanese subcodes at read time. Export suffix 100 describes mounting status only. Other RAM cannot support an SRAM estimate. Generic Flash cannot support a NAND estimate. [TPEx monthly revenue](https://data.gov.tw/dataset/56510) supplies Phison 8299 in thousands of TWD.
 
+## Weekly archive controls
+
+Run the weekly workflow on main. It restores encrypted inputs and leaves production pointers unchanged. The modern CN8 step uses the 58 months from January 2022 through October 2026. It checks 313,205 numeric rows and 824 unallocated import rows against bilateral HS6, then checks all 986 monthly mix cells and a digest of the full sorted declarations. The controls come from the recovered 00045 archive. No dashboard login is needed.
+
+To review a mismatch, use the original monthly files from `v20270101_112546_cn`. Verify their manifest hashes before running `declaration_digest(db, paths)` and `mix_digest(production_mix(db, paths))` from `scripts.weekly_cn8` with those 58 paths. Compare changed keys, native values, quantities and FX before accepting any revised baseline. Never update the controls from a failed reconstruction alone.
+
+The Japanese step uses `python -m scripts.review_japan all --weekly-archive --stage-partners` in the restored workspace. The optional candidate requires the original monthly FX file and the frozen partner inventory. Review `japan-candidate/verification.json` inside the encrypted results for native codes, yen, excluded groups, source hashes and World comparisons. A matching exclusion digest establishes partner keys and counts only. Review the new declaration amounts separately before any release.
+
 ## Taiwan reference checks
 
 Use manually downloaded [International Trade Administration commodity definitions](https://data.gov.tw/dataset/5971) and [Customs Administration national totals](https://data.gov.tw/dataset/6053). Preserve the source CSV under the ignored data directory. These checks do not access GA30 or change an active vintage.

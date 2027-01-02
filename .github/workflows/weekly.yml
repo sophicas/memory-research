@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           args=()
           if [[ ! -s sealed/modern-cn8.gpg ]]; then args+=(--reconstruct); fi
-          python -m scripts.weekly_cn8 "${args[@]}" | tee "$RUNNER_TEMP/cn8-report"
+          PYTHONPATH=src python -m scripts.weekly_cn8 "${args[@]}" | tee "$RUNNER_TEMP/cn8-report"
           tail -1 "$RUNNER_TEMP/cn8-report" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain verified modern CN8 inputs encrypted
         id: modern
@@ -110,7 +110,9 @@ jobs:
           JAPAN_ESTAT_APP_ID: ${{ secrets.JAPAN_ESTAT_APP_ID }}
         run: |
           ln -s data/national national
-          python -m scripts.review_japan all --weekly-archive
+          python -m scripts.review_japan all --weekly-archive --stage-partners
+          test -s jp-partner-candidate/verification.json
+          mv jp-partner-candidate data/audit/japan-candidate
       - name: Encrypt audit results
         if: always() && hashFiles('data/audit/summary.md') != ''
         env:
@@ -120,6 +122,7 @@ jobs:
           mkdir data/audit/japan
           find . -maxdepth 1 -name 'comparison-*.json' -exec cp {} data/audit/japan/ \;
           extra=()
+          if [[ -s data/audit/japan-candidate/verification.json ]]; then extra+=(japan-candidate); fi
           if [[ -s data/audit/modern_cn8.json ]]; then extra+=(modern_cn8.json); fi
           tar -C data/audit -czf - review_signals.parquet review_queue.parquet zero_conflicts.parquet review_context.parquet coverage.json weekly.json summary.md revisions declaration_calendar.parquet bilateral_coverage.parquet japan "${extra[@]}" |
             gpg --batch --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 --symmetric --output audit.tar.gz.gpg 3<<< "$KEY"
