@@ -75,6 +75,7 @@ export function TradePage() {
   const [data, setData] = useState<TradeResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const [selectedRow, setSelectedRow] = useState<TradeObservation | null>(null);
   const [compareMode, setCompareMode] = useState<"line" | "area" | "bar" | "indexed">("line");
 
@@ -104,7 +105,7 @@ export function TradePage() {
       .catch((err) => current && setError(err instanceof Error ? err.message : tr("Failed to query trade data", "贸易数据查询失败")))
       .finally(() => { if(current) setLoading(false); });
     return () => {current=false;};
-  }, [searchParams]);
+  }, [searchParams, retry]);
 
   const updateFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -273,7 +274,7 @@ export function TradePage() {
 
   // ECharts options
   const rankingsOption = useMemo<echarts.EChartsOption>(() => {
-    const items = (data?.aggregations.rankings ?? []).slice(0, 10).reverse();
+    const items = (data?.aggregations?.rankings ?? []).slice(0, 10).reverse();
     return {
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
       grid: { left: 120, right: 32, top: 16, bottom: 28 },
@@ -299,7 +300,7 @@ export function TradePage() {
   }, [data]);
 
   const compositionOption = useMemo<echarts.EChartsOption>(() => {
-    const items = data?.aggregations.composition ?? [];
+    const items = data?.aggregations?.composition ?? [];
     return {
       tooltip: { trigger: "item" },
       legend: { bottom: 0, textStyle: { color: "#486581", fontSize: 11 } },
@@ -318,7 +319,7 @@ export function TradePage() {
   }, [data]);
 
   const heatmapOption = useMemo<echarts.EChartsOption>(() => {
-    const cm = data?.aggregations.corridor_matrix;
+    const cm = data?.aggregations?.corridor_matrix;
     const reporters = cm?.reporters ?? [];
     const partners = cm?.partners ?? [];
     const vals = (cm?.cells ?? []).map((c) => c.value_usd).filter((v) => v > 0);
@@ -420,8 +421,10 @@ export function TradePage() {
   }, [data]);
 
   const facets = data?.facets;
-  const hhi = data?.aggregations.hhi;
-  const totalPages = data ? Math.max(1, Math.ceil(data.total_count / data.page_size)) : 1;
+  const hhi = data?.aggregations?.hhi;
+  const totalCount = Number.isFinite(data?.total_count) ? data!.total_count : 0;
+  const pageSizeVal = Number.isFinite(data?.page_size) && (data?.page_size ?? 0) > 0 ? data!.page_size : 50;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSizeVal));
   const quarantinedCount = data?.snapshot_meta?.validation_summary?.quarantined_count;
   const hasSgpReporter = (facets?.reporters ?? []).some(
     (r) => r.toUpperCase() === "SGP" || r.toUpperCase() === "SG"
@@ -771,8 +774,15 @@ export function TradePage() {
       )}
 
       {error && (
-        <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-[#b42318] text-xs">
-          {error}
+        <div role="alert" className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-[#b42318] text-xs flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setRetry((n) => n + 1)}
+            className="rounded-sm border border-[#f3c6c2] bg-white px-3 py-1.5 font-medium text-[#b42318] hover:bg-[#fef3f2]"
+          >
+            {tr("Retry", "重试")}
+          </button>
         </div>
       )}
 
@@ -780,7 +790,7 @@ export function TradePage() {
       <Tabs.Root defaultValue="table" className="space-y-4">
         <Tabs.List className="flex flex-wrap gap-1 border-b border-[#dde2e8]">
           {[
-            { value: "table", label: tr(`Data Table (${data?.total_count ?? 0})`, `数据明细 (${data?.total_count ?? 0})`) },
+            { value: "table", label: tr(`Data Table (${totalCount.toLocaleString()})`, `数据明细 (${totalCount.toLocaleString()})`) },
             { value: "rankings", label: tr("Rankings", "排名") },
             { value: "multiples", label: tr("Comparison", "对比叠加") },
             { value: "matrix", label: tr("Corridor Matrix", "走廊矩阵") },
@@ -798,7 +808,7 @@ export function TradePage() {
 
         <Tabs.Content value="table">
           <div className="rounded-sm border border-[#dde2e8] bg-white text-[#132a42] overflow-hidden">
-            <div className="overflow-x-auto max-h-[520px]">
+            <div className="overflow-x-auto max-h-[520px]" role="region" tabIndex={0} aria-label={tr("Trade observations table", "贸易观测明细表")}>
               <table className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 z-10 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
                   {table.getHeaderGroups().map((hg) => (
@@ -821,10 +831,25 @@ export function TradePage() {
                         {tr("Querying snapshot…", "正在查询快照…")}
                       </td>
                     </tr>
+                  ) : error ? (
+                    <tr>
+                      <td colSpan={columns.length} className="px-4 py-8 text-center text-[#b42318]">
+                        {tr("Could not load observations due to a request error. Use Retry above.", "请求失败，无法加载观测记录。请点击上方重试。")}
+                      </td>
+                    </tr>
                   ) : table.getRowModel().rows.length === 0 ? (
                     <tr>
-                      <td colSpan={columns.length} className="px-4 py-8 text-center text-[#64748b]">
-                        {tr("No observations match the active filters.", "当前筛选条件下无匹配观测记录。")}
+                      <td colSpan={columns.length} className="px-4 py-8 text-center text-[#475569] space-y-2">
+                        <div>{tr("No observations match the active filters.", "当前筛选条件下无匹配观测记录。")}</div>
+                        {activeChips.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={resetFilters}
+                            className="rounded-sm border border-[#c2cbd6] bg-white px-3 py-1 text-xs font-medium text-[#132a42] hover:bg-[#f1f5f9]"
+                          >
+                            {tr("Reset filters", "重置筛选")}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ) : (
@@ -848,8 +873,8 @@ export function TradePage() {
             <div className="px-4 py-2.5 bg-[#f7f8fa] border-t border-[#dde2e8] flex flex-wrap items-center justify-between gap-2 text-xs text-[#486581]">
               <span>
                 {tr(
-                  `Showing ${data?.rows.length ?? 0} of ${data?.total_count ?? 0} row(s) · Click any row for source-record drawer`,
-                  `显示 ${data?.rows.length ?? 0} / ${data?.total_count ?? 0} 条记录 · 点击任意行查看溯源详情`
+                  `Showing ${(data?.rows.length ?? 0).toLocaleString()} of ${totalCount.toLocaleString()} row(s) · Click any row for source-record drawer`,
+                  `显示 ${(data?.rows.length ?? 0).toLocaleString()} / ${totalCount.toLocaleString()} 条记录 · 点击任意行查看溯源详情`
                 )}
               </span>
               <div className="flex flex-wrap items-center gap-2">
@@ -998,12 +1023,12 @@ export function TradePage() {
                 chinese={chinese}
               />
             </div>
-            {(data?.aggregations.small_multiples ?? []).length === 0 ? (
+            {(data?.aggregations?.small_multiples ?? []).length === 0 ? (
               <div className="p-8 text-center text-xs text-[#64748b]">
                 {tr("No time-series data available for active filters.", "当前筛选条件下暂无时间序列数据。")}
               </div>
             ) : (() => {
-              const allSm = data?.aggregations.small_multiples ?? [];
+              const allSm = data?.aggregations?.small_multiples ?? [];
               const palette = ["#2251ff", "#0f766e", "#d97706", "#7050b5", "#dc2626", "#334e68"];
               const periods = Array.from(
                 new Set(allSm.flatMap((sm) => sm.series.map((pt) => pt.period_key)))

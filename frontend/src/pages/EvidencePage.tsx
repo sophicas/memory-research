@@ -42,6 +42,7 @@ export function EvidencePage() {
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [data, setData] = useState<EvidenceResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const [params, setParams] = useSearchParams();
   const coverage = params.get("tab") === "coverage";
   const [selectedSource, setSelectedSource] = useState<SourceRecord | null>(null);
@@ -63,7 +64,7 @@ export function EvidencePage() {
     return () => {
       current = false;
     };
-  }, [coverage, data]);
+  }, [coverage, data, retry]);
 
   return (
     <div className="space-y-6">
@@ -103,10 +104,24 @@ export function EvidencePage() {
       <div className="flex gap-5 border-b border-slate-200 text-sm" role="group" aria-label={tr("Evidence view","证据视图")}>
         {[tr("Sources & processing","来源与处理"),tr("Coverage","数据覆盖")].map((label,i)=>
           <button key={i} type="button" aria-pressed={coverage===Boolean(i)} onClick={()=>setParams(i ? {tab:"coverage"} : {})}
-            className="border-b-2 border-transparent pb-2 text-slate-600 aria-pressed:border-teal-700 aria-pressed:text-teal-800 aria-pressed:font-semibold">{label}</button>)}
+            className="min-h-[36px] border-b-2 border-transparent py-2 text-slate-600 aria-pressed:border-teal-700 aria-pressed:text-teal-800 aria-pressed:font-semibold">{label}</button>)}
       </div>
-      {coverage ? <CoveragePanel/> : error ? <p role="alert" className="text-sm text-red-800">{error}</p>
-        : !data ? <p role="status">{tr("Loading evidence catalog…", "正在加载证据目录…")}</p> : <>
+      {coverage ? <CoveragePanel/> : error ? (
+        <div role="alert" className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-sm text-[#b42318] flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setRetry((n) => n + 1)}
+            className="rounded-sm border border-[#f3c6c2] bg-white px-3 py-1.5 text-xs font-medium text-[#b42318] hover:bg-[#fef3f2]"
+          >
+            {tr("Retry", "重试")}
+          </button>
+        </div>
+      ) : !data ? <p role="status">{tr("Loading evidence catalog…", "正在加载证据目录…")}</p> : (() => {
+        const qualSources = Array.isArray(data.qualitative_sources) ? data.qualitative_sources : [];
+        const leads = Array.isArray(data.leads) ? data.leads : [];
+        const catalogSources = Array.isArray(data.catalog_sources) ? data.catalog_sources : [];
+        return <>
       {/* What Data We Use & What We Did With It */}
       <section className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
         <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8]">
@@ -187,13 +202,19 @@ export function EvidencePage() {
         <h2 className="font-editorial text-base text-[#051c2c] flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-[#334e68]" aria-hidden="true" />
           {tr(
-            `Qualitative Institutional Sources (${data.qualitative_sources.length})`,
-            `定性机构数据源（${data.qualitative_sources.length}）`
+            `Qualitative Institutional Sources (${qualSources.length})`,
+            `定性机构数据源（${qualSources.length}）`
           )}
         </h2>
+        {qualSources.length === 0 ? (
+          <p className="rounded-sm border border-[#dde2e8] bg-white p-4 text-xs text-[#475569]">
+            {tr("No qualitative institutional sources are listed in this response.", "当前响应未包含定性机构数据源。")}
+          </p>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {data.qualitative_sources.map((src) => {
+          {qualSources.map((src) => {
             const isBlocked = src.status === "blocked";
+            const handles = Array.isArray(src.handles) ? src.handles : [];
             return (
               <div
                 key={src.source_id}
@@ -227,12 +248,12 @@ export function EvidencePage() {
                       <strong>{tr("BLOCKED:", "已屏蔽：")}</strong>{" "}
                       {src.api_key_requirements ?? tr("Awaiting approval", "等待审批")}
                       {chinese
-                        ? `。实名账号保持留空（${src.handles.length}）。`
-                        : `. Named handles remain blank (${src.handles.length}).`}
+                        ? `。实名账号保持留空（${handles.length}）。`
+                        : `. Named handles remain blank (${handles.length}).`}
                     </span>
                   </div>
                 )}
-                <div className="pt-2 border-t border-[#edf0f4] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748b]">
+                <div className="pt-2 border-t border-[#edf0f4] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#475569]">
                   <span className="code-mono">
                     {tr("Rights:", "权利判定：")} {src.rights_decision}
                   </span>
@@ -244,6 +265,7 @@ export function EvidencePage() {
             );
           })}
         </div>
+        )}
       </section>
 
       {/* Discovery Leads (Moneyrecipe marked UNVERIFIED_LEAD) */}
@@ -252,8 +274,13 @@ export function EvidencePage() {
           <AlertTriangle className="h-4 w-4 text-[#9a6700]" aria-hidden="true" />
           {tr("Unverified Discovery Leads (Excluded from Production)", "未验证发现线索（已排除出生产环境）")}
         </h2>
+        {leads.length === 0 ? (
+          <p className="rounded-sm border border-[#dde2e8] bg-white p-4 text-xs text-[#475569]">
+            {tr("No unverified discovery leads are listed in this response.", "当前响应未包含未验证发现线索。")}
+          </p>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {data.leads.map((lead) => (
+          {leads.map((lead) => (
             <div
               key={lead.lead_id}
               className="rounded-sm border border-[#e5cfa0] border-l-2 border-l-[#9a6700] bg-[#fdf6e7]/60 p-4 space-y-2"
@@ -264,13 +291,14 @@ export function EvidencePage() {
               </div>
               <p className="text-xs text-[#334e68]">{lead.summary}</p>
               <p className="text-[11px] text-[#5c3d00]">{lead.reason}</p>
-              <div className="code-mono text-[10px] text-[#64748b]">
+              <div className="code-mono text-[10px] text-[#5c3d00]">
                 excluded_from_production: {String(lead.excluded_from_production)} · {tr("Ref:", "参考：")}{" "}
                 {lead.reference_doc}
               </div>
             </div>
           ))}
         </div>
+        )}
       </section>
 
       {/* Full Source Catalog & Rights Checklist Matrix */}
@@ -278,15 +306,15 @@ export function EvidencePage() {
         <div className="px-4 py-3 bg-[#f7f8fa] border-b border-[#dde2e8] flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-editorial text-base text-[#051c2c]">
             {tr(
-              `Complete Source Catalogue & 16-Item Rights Summary (${data.catalog_sources.length})`,
-              `完整数据源目录与 16 项权利摘要（${data.catalog_sources.length}）`
+              `Complete Source Catalogue & 16-Item Rights Summary (${catalogSources.length})`,
+              `完整数据源目录与 16 项权利摘要（${catalogSources.length}）`
             )}
           </h2>
-          <span className="text-[11px] text-[#64748b]">
+          <span className="text-[11px] text-[#475569]">
             {tr("Click any row to inspect all 27 fields & 16 rights items", "点击任意行查看全部 27 项字段与 16 项权利清单")}
           </span>
         </div>
-        <div className="overflow-x-auto max-h-[460px]">
+        <div className="overflow-x-auto max-h-[460px]" role="region" tabIndex={0} aria-label={tr("Complete source catalogue", "完整数据源目录")}>
           <table className="w-full text-xs border-collapse">
             <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
               <tr>
@@ -301,7 +329,13 @@ export function EvidencePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#edf0f4]">
-              {data.catalog_sources.map((src) => (
+              {catalogSources.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-6 text-center text-[#475569]">
+                    {tr("No source catalogue entries are available in this response.", "当前响应未包含数据源目录条目。")}
+                  </td>
+                </tr>
+              ) : catalogSources.map((src) => (
                 <tr
                   key={src.source_id}
                   tabIndex={0}
@@ -317,13 +351,13 @@ export function EvidencePage() {
                   }`}
                 >
                   <td className="px-3 py-2 code-mono font-medium text-[#2251ff] underline decoration-[#cbd5e1]">{src.source_id}</td>
-                  <td className="px-3 py-2 code-mono text-[#64748b]">{src.module}</td>
+                  <td className="px-3 py-2 code-mono text-[#475569]">{src.module}</td>
                   <td className="px-3 py-2 text-center tabular-nums">{src.authority_tier ?? "—"}</td>
                   <td className="px-3 py-2"><StatusBadge status={src.status} /></td>
                   <td className="px-3 py-2"><StatusBadge status={src.rights_decision} /></td>
                   <td className="px-3 py-2 code-mono text-[#486581]">{src.rights_items_total}</td>
                   <td className="px-3 py-2 text-[#334e68]">{src.publisher}</td>
-                  <td className="px-3 py-2 text-[11px] text-[#64748b] max-w-xs truncate">
+                  <td className="px-3 py-2 text-[11px] text-[#475569] min-w-[160px] max-w-xs break-words" title={src.api_key_requirements ?? undefined}>
                     {src.api_key_requirements ?? "—"}
                   </td>
                 </tr>
@@ -459,7 +493,8 @@ export function EvidencePage() {
           </div>
         </div>
       )}
-      </>}
+      </>;
+      })()}
     </div>
   );
 }

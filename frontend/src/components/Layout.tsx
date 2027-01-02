@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
+import { buildNavTarget } from "../lib/scopeParams";
 import {
   AlertTriangle,
   Languages,
@@ -27,6 +28,7 @@ const NAV_ITEMS = [
 
 export function Layout({ health, healthLoading = false, children }: LayoutProps) {
   const { t, chinese, toggle } = useI18n();
+  const location = useLocation();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuButton = React.useRef<HTMLButtonElement>(null);
@@ -118,7 +120,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
           {NAV_ITEMS.map((item) => (
             <NavLink
               key={item.to}
-              to={item.to}
+              to={buildNavTarget(item.to, location.pathname, location.search)}
               end={item.end}
               className={({ isActive }) =>
                 `inline-flex items-center px-1.5 xl:px-2.5 text-[11px] xl:text-xs font-medium tracking-wide whitespace-nowrap border-b-2 transition-colors ${
@@ -141,7 +143,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
           <button
             type="button"
             onClick={toggle}
-            aria-label="English / 中文"
+            aria-label={chinese ? "EN · Switch to English" : "中文 · 切换中文"}
             aria-pressed={chinese}
             className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-sm border border-white/20 px-2 py-1 text-xs sm:min-h-0"
           >
@@ -174,7 +176,7 @@ export function Layout({ health, healthLoading = false, children }: LayoutProps)
           {NAV_ITEMS.map((item) => (
             <NavLink
               key={item.to}
-              to={item.to}
+              to={buildNavTarget(item.to, location.pathname, location.search)}
               end={item.end}
               onClick={() => setMobileOpen(false)}
               className={({ isActive }) =>

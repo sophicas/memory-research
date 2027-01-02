@@ -77,6 +77,17 @@ def test_collected_coverage_endpoints(tmp_path):
     assert summary["calendar"] == {"start_month":"2021-12", "end_month":"2022-04", "months":5}
     assert summary["review_threshold_pct"] == 10
     assert "JP" in summary["codes"] and not summary["restricted"]
+    ranked = get("matrix?sort=observed&limit=1")
+    assert ranked["total"] == summary["possible_pairs"]
+    assert ranked["rows"][0]["origin"] == "DE"
+    assert ranked["rows"][0]["destination"] == "US"
+    assert ranked["rows"][0]["observed_months"] == 3
+    active = get("matrix?sort=observed&active=1&limit=1&offset=1")
+    assert active["total"] == 2 and active["rows"][0]["destination"] == "FR"
+    assert get("matrix?active=1&offset=2")["rows"] == []
+    assert get("matrix?active=1&origin=JP")["total"] == 0
+    assert get("matrix?active=1&destination=US")["total"] == 1
+    assert client.get("/api/coverage/matrix?sort=wrong").status_code == 422
     assert get("matrix?origin=DE&destination=US")["total"] == 1
     assert get("matrix?destination=US")["total"] == summary["economies"]-1
     assert get("matrix?destination=US&origin=DE&offset=1")["rows"] == []

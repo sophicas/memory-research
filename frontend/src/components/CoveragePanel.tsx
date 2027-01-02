@@ -91,6 +91,8 @@ function Inventory({summary:s}:{summary:Summary}){
   const origin=code("origin");
   const destination=code("destination")===origin?"":code("destination");
   const limit=[25,50,100,250,500].find(n=>String(n)===params.get("limit")) ?? 25;
+  const sortMode:"observed"|"alpha"=params.get("sort")==="alpha"?"alpha":"observed";
+  const activeOnly=params.get("active")==="1";
   const start=Number(params.get("offset"));
   const offset=Number.isInteger(start) && start>=0 && start<s.possible_pairs && start%limit===0 ? start : 0;
   const [a,b]=params.get("pair")?.split("-") ?? [];
@@ -123,7 +125,8 @@ function Inventory({summary:s}:{summary:Summary}){
   const economy=(code:string)=><span className="inline-flex items-center gap-1.5">
     <img className="w-4" src={flagUrl(code)} alt=""/>{name(code)} <span className="text-slate-500">{code}</span></span>;
   const query="hs6="+s.hs6+"&retry="+retry;
-  const matrix=useReport<Page<Route>>("matrix?"+query+"&origin="+origin+"&destination="+destination+"&offset="+offset+"&limit="+limit);
+  const matrix=useReport<Page<Route>>("matrix?"+query+"&origin="+origin+"&destination="+destination+
+    "&sort="+sortMode+"&active="+Number(activeOnly)+"&offset="+offset+"&limit="+limit);
   const countries=useReport<Page<Country> & {freshness?:Freshness[];calendar_end?:string}>("countries?"+query);
   const months=useReport<Page<Month>>(selected?"pair?"+query+"&origin="+selected.origin+"&destination="+selected.destination:"");
   const consistent=(r:Meta)=>r.history_vintage===s.history_vintage && r.national_vintage===s.national_vintage && r.hs6===s.hs6;
@@ -145,6 +148,9 @@ function Inventory({summary:s}:{summary:Summary}){
   const lagging=freshness?.filter(r=>r.months_behind_calendar>0).length;
   const gaps=freshness?.filter(r=>r.internal_gaps.length>0).length;
   const page=matrix.data;
+  const displayedRows=page?.rows ?? [];
+  const canPrev=offset>0;
+  const canNext=offset+limit<(page?.total??0);
   const download=<Download size={14} aria-hidden="true"/>;
   return <>
     <ProvisionalImports months={s.provisional_jp_imports} />
@@ -179,7 +185,7 @@ function Inventory({summary:s}:{summary:Summary}){
       <div className="mb-2 flex flex-wrap gap-2">
         <span>{t("History","历史")} · {s.history_vintage??"—"}</span>
         <span>{t("National","各国来源")} · {s.national_vintage??"—"}</span>
-        {!restricted && <button className="inline-flex items-center gap-1 text-teal-800 underline"
+        {!restricted && <button type="button" className="inline-flex min-h-[32px] items-center gap-1 rounded-sm px-1.5 py-1 text-teal-800 underline hover:bg-teal-50"
           onClick={()=>save(["sources",s.hs6,origin||"all",destination||"all"].join("-"),
             {summary:s,origin,destination,scope:"reporter_all_partners",freshness,revisions:spans})}>
           {download}{t("Download source coverage · JSON","下载来源覆盖 · JSON")}
@@ -221,18 +227,44 @@ function Inventory({summary:s}:{summary:Summary}){
       restricted={restricted} summary={s} close={()=>setSelected(null)}/> : <p role="status">{t("Loading months…","正在载入月份…")}</p>)}
     <div className="flex items-center flex-wrap justify-between gap-2 text-xs">
       <h3 className="font-editorial text-lg">{t("Country-pair matrix","双边覆盖矩阵")}</h3>
-      {page && !restricted && countries.data && <button className="inline-flex items-center gap-1 text-teal-800 underline"
-        onClick={()=>save("coverage-"+s.hs6+"-"+offset,{summary:s,origin,destination,offset,rows:page.rows,reporters:spans,freshness})}>
-        {download}{t("Download this page · JSON","下载本页 · JSON")}</button>}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex items-center gap-1.5">
+          <span className="text-slate-600">{t("Sort","排序")}</span>
+          <select aria-label={t("Sort country-pair matrix","排序双边覆盖矩阵")} className={control} value={sortMode}
+            onChange={e=>change({sort:e.target.value==="alpha"?"alpha":"",offset:"",pair:""})}>
+            <option value="observed">{t("Observed months ↓","有记录月数 ↓")}</option>
+            <option value="alpha">{t("Alphabetical","字母顺序")}</option>
+          </select>
+        </label>
+        <label className="inline-flex min-h-[32px] items-center gap-1.5 rounded-sm border border-slate-300 bg-white px-2 py-1 cursor-pointer select-none">
+          <input type="checkbox" checked={activeOnly}
+            onChange={e=>change({active:e.target.checked?"1":"",offset:"",pair:""})}/>
+          <span>{t("Active pairs only","仅显示有记录配对")}</span>
+        </label>
+        {page && !restricted && countries.data && <button type="button" className="inline-flex min-h-[32px] items-center gap-1 rounded-sm px-1.5 py-1 text-teal-800 underline hover:bg-teal-50"
+          onClick={()=>save("coverage-"+s.hs6+"-"+offset,{summary:s,origin,destination,offset:offset,sort:sortMode,active_only:activeOnly,
+            limit,total:page.total,rows:displayedRows,reporters:spans,freshness})}>
+          {download}{t("Download this page · JSON","下载本页 · JSON")}</button>}
+      </div>
     </div>
     <p className="text-xs text-slate-600">{t("Months with export and import reports can overlap. Missing counts months with neither report. Select a route to inspect both sides.",
       "出口与进口申报月份可能重叠。缺失月数指双方均无记录的月份。选择路线查看双方明细。")}</p>
+    {page && <p className="text-xs text-slate-600" role="status">
+      {activeOnly ? t("Active pairs only. ","仅显示有记录配对。") : ""}
+      {sortMode==="observed"
+        ? t("All matching pairs ranked by months with observations.","所有匹配配对按有记录月数降序排列。")
+        : t("All matching pairs sorted alphabetically.","所有匹配配对按字母顺序排列。")}
+    </p>}
     {!page ? <p role="status">{t("Loading routes…","正在载入路线…")}</p> : <>
       <div className="max-h-[480px] overflow-auto rounded-sm border border-slate-200 bg-white">
         <table className={table}><thead className="sticky top-0"><tr>
           {[t("Origin → Destination","始发地 → 目的地"),t("First – last","起止月份"),t("Direct","直接申报"),t("Mirror","镜像申报"),t("Observed","有记录"),t("Missing","缺失")].map(x=><th key={x}>{x}</th>)}
-        </tr></thead><tbody>{page.rows.map(r=><tr key={r.origin+r.destination} className={selected?.origin===r.origin&&selected.destination===r.destination?"bg-teal-50":"hover:bg-slate-50"}>
-          <td><button className="inline-flex items-center gap-2 text-teal-900 hover:underline" onClick={()=>setSelected(r)}>
+        </tr></thead><tbody>{displayedRows.length===0 ? <tr><td colSpan={6} className="p-4 text-center text-slate-600">
+          {activeOnly
+            ? t("No active pairs match these filters.","当前筛选条件下没有有记录的配对。")
+            : t("No pairs match the current selection.","当前选择无匹配配对。")}
+        </td></tr> : displayedRows.map(r=><tr key={r.origin+r.destination} className={selected?.origin===r.origin&&selected.destination===r.destination?"bg-teal-50":"hover:bg-slate-50"}>
+          <td><button type="button" className="inline-flex min-h-[32px] items-center gap-2 py-1 text-teal-900 hover:underline" onClick={()=>setSelected(r)}>
             {economy(r.origin)}<ArrowRight size={14} aria-hidden="true"/>{economy(r.destination)}</button></td>
           <td>{range(r)}</td><td className="text-emerald-800">{r.exports}</td><td className="text-blue-800">{r.imports}</td>
           <td>{r.observed_months} / {count}</td><td className="text-amber-900">{count-r.observed_months}</td></tr>)}</tbody></table>
@@ -240,9 +272,11 @@ function Inventory({summary:s}:{summary:Summary}){
       <div className="flex flex-wrap items-center justify-end gap-3 text-xs">
         <label>{t("Rows","行数")} <select className={control} value={limit} onChange={e=>{change({limit:e.target.value,offset:"",pair:""});}}>
           {[25,50,100,250,500].map(n=><option key={n}>{n}</option>)}</select></label>
-        <span>{offset+1}–{offset+page.rows.length} / {page.total}</span>
-        {[-1,1].map(d=><button key={d} className={control+" disabled:opacity-50"} disabled={d<0?!offset:offset+limit>=page.total}
-          onClick={()=>{change({offset:String(offset+d*limit),pair:""});}}>{d<0?t("Previous","上一页"):t("Next","下一页")}</button>)}
+        <span>{displayedRows.length ? (offset+1).toLocaleString()+"–"+(offset+displayedRows.length).toLocaleString() : "0"} / {page.total.toLocaleString()}</span>
+        {[-1,1].map(d=><button key={d} className={control+" disabled:opacity-50"} disabled={d<0?!canPrev:!canNext}
+          onClick={()=>{
+            change({offset:String(Math.max(0,offset+d*limit)),pair:""});
+          }}>{d<0?t("Previous","上一页"):t("Next","下一页")}</button>)}
       </div>
     </>}
     </>}

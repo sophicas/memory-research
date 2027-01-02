@@ -131,8 +131,11 @@ export function IndustryPage() {
   const [flow, setFlow] = useState("export");
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
+    setLoading(true);
+    setError(false);
     const load = async (url: string) => {
       const r = await fetch(url, { signal: controller.signal });
       if (!r.ok) throw Error(String(r.status));
@@ -153,7 +156,7 @@ export function IndustryPage() {
       }
     });
     return () => controller.abort();
-  }, [companiesOnly]);
+  }, [companiesOnly, retry]);
   const empty = loading
     ? tr("Loading…", "加载中…")
     : tr(
@@ -271,9 +274,16 @@ export function IndustryPage() {
         </p>
       </header>
       {error && (
-        <p role="alert">
-          {tr("Some sources could not be loaded.", "部分数据源加载失败。")}
-        </p>
+        <div role="alert" className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-3.5 text-xs text-[#b42318] flex flex-wrap items-center justify-between gap-3">
+          <span>{tr("Some sources could not be loaded.", "部分数据源加载失败。")}</span>
+          <button
+            type="button"
+            onClick={() => setRetry((n) => n + 1)}
+            className="rounded-sm border border-[#f3c6c2] bg-white px-3 py-1.5 font-medium text-[#b42318] hover:bg-[#fef3f2]"
+          >
+            {tr("Retry", "重试")}
+          </button>
+        </div>
       )}
       <section className={card}>
         <div className="flex flex-wrap items-center gap-2">
@@ -423,7 +433,11 @@ export function IndustryPage() {
             </div>
           </div>
         ) : (
-          <p>{empty}</p>
+          <p className={error ? "text-xs text-[#b42318]" : "text-xs text-[#475569]"}>
+            {error && !loading
+              ? tr("Memory IC mix data could not be loaded. Use Retry above.", "无法加载存储芯片贸易结构数据。请点击上方重试。")
+              : empty}
+          </p>
         )}
         <p className="text-xs">
           {tr(

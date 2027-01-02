@@ -60,7 +60,7 @@ test('overview explains coarse historical weights in both languages', async ({ p
   }}));
   await page.goto('/');
   await expect(page.getByText(/Some EU weights appear in 100 kg steps/)).toBeVisible();
-  await page.getByRole('button', { name: 'English / 中文' }).click();
+  await page.getByRole('button', { name: '中文 · 切换中文' }).click();
   await expect(page.getByText(/小批量货物可能未计入这一比值/)).toBeVisible();
 });
 
@@ -323,7 +323,7 @@ test("chart controls isolate series and dates without reloading the globe", asyn
   await expect(exports).toHaveAttribute("aria-pressed","false");
   await chart.getByText("Enlarge").click();
   await expect(chart.locator("canvas")).toHaveCSS("height","460px");
-  const language = page.getByRole("button",{name:"English / 中文"});
+  const language = page.getByRole("button",{name:/^(中文 · 切换中文|EN · Switch to English)$/});
   await language.click();
   await page.setViewportSize({width:390,height:844});
   await expect(chart.getByLabel("图表起始")).toHaveValue("12");

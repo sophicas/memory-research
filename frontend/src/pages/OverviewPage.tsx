@@ -1,5 +1,10 @@
 import { identifiedTechnology } from "../lib/memoryTechnology";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigationType, useSearchParams } from "react-router-dom";
+import {
+  compatibleCountingFromParams,
+  compatibleHs6FromParams,
+  normalizeDateRange,
+} from "../lib/scopeParams";
 import { useOverviewState } from "../useOverviewState";
 import { ProvisionalImports } from "../components/ProvisionalImports";
 import { economyName } from "../economyNames";
@@ -7,7 +12,7 @@ import { hs6Label } from "../lib/countryLabels";
 import { CountryPairExplorer } from "../components/CountryPairExplorer";
 import { CountingRule, type Counting } from "../components/CountingRule";
 import { useI18n } from "../i18n";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type * as echarts from "echarts";
 import { AlertTriangle, ArrowRight } from "lucide-react";
@@ -21,8 +26,13 @@ import { WorldMap, preloadWorld } from "../components/WorldMap";
 import type { OverviewResponse } from "../types";
 
 export function OverviewPage() {
-  const { key } = useLocation();
-  return <OverviewVisit key={key} />;
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const visitKeyRef = useRef(location.key);
+  if (navigationType !== "REPLACE") {
+    visitKeyRef.current = location.key;
+  }
+  return <OverviewVisit key={visitKeyRef.current} />;
 }
 
 function OverviewVisit() {
@@ -30,11 +40,20 @@ function OverviewVisit() {
   useEffect(() => { void preloadWorld().catch(() => {}); }, []);
   const { chinese } = useI18n();
   const tr = (en: string, zh: string) => (chinese ? zh : en);
-  const [counting,setCounting] = useOverviewState<Counting>("OverviewPage.counting", "routes");
-  const [hs6, setHs6] = useOverviewState<string>("OverviewPage.hs6", "");
-  const [timeframe, setTimeframe] = useOverviewState<string>("OverviewPage.timeframe", "all");
-  const [fromMonth, setFromMonth] = useOverviewState<string>("OverviewPage.fromMonth", "");
-  const [toMonth, setToMonth] = useOverviewState<string>("OverviewPage.toMonth", "");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialDateRange = normalizeDateRange(
+    searchParams.get("date_from"),
+    searchParams.get("date_to")
+  );
+  const initialHs6 = compatibleHs6FromParams(searchParams);
+  const initialCounting = compatibleCountingFromParams(searchParams) ?? "routes";
+  const initialTimeframe =
+    initialDateRange.dateFrom || initialDateRange.dateTo ? "custom" : "all";
+  const [counting, setCounting] = useOverviewState<Counting>("OverviewPage.counting", initialCounting);
+  const [hs6, setHs6] = useOverviewState<string>("OverviewPage.hs6", initialHs6);
+  const [timeframe, setTimeframe] = useOverviewState<string>("OverviewPage.timeframe", initialTimeframe);
+  const [fromMonth, setFromMonth] = useOverviewState<string>("OverviewPage.fromMonth", initialDateRange.dateFrom);
+  const [toMonth, setToMonth] = useOverviewState<string>("OverviewPage.toMonth", initialDateRange.dateTo);
   const [availablePeriods, setAvailablePeriods] = useOverviewState<string[]>("OverviewPage.availablePeriods", []);
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [side, setSide] = useOverviewState<"imports" | "exports">("OverviewPage.side", "imports");
@@ -51,6 +70,7 @@ function OverviewVisit() {
   const [allReports, setAllReports] = useOverviewState<boolean>("OverviewPage.allReports", false);
   const [loadingScope, setLoadingScope] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
 
   const shiftMonths = (ym: string, delta: number): string => {
     const [y, m] = ym.split("-").map(Number);
@@ -64,11 +84,33 @@ function OverviewVisit() {
   const latestMonth = availablePeriods.at(-1) ?? "";
   const spans: Record<string,number> = { "1m": 0, "3m": 2, "6m": 5, "1y": 11, "2y": 23, "3y": 35, "5y": 59 };
   const rangeEnd = timeframe === "custom" ? toMonth : timeframe === "all" ? "" : latestMonth;
-  const rangeStart = timeframe === "custom" ? fromMonth : timeframe === "all" ? "" : shiftMonths(latestMonth, -spans[timeframe]);
+  const rangeStart = timeframe === "custom" ? fromMonth : timeframe === "all" ? "" : (latestMonth ? shiftMonths(latestMonth, -spans[timeframe]) : "");
   const explorer = new URLSearchParams({ counting });
   if (rangeStart) explorer.set("date_from",rangeStart);
   if (rangeEnd) explorer.set("date_to",rangeEnd);
   if (hs6) explorer.set("hs_code",hs6);
+
+  // Keep compatible Overview filters reflected in the URL so header navigation
+  // and reloads preserve HS6/date/counting without remounting the visit.
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams);
+    if (hs6) next.set("hs6", hs6);
+    else next.delete("hs6");
+    if (counting && counting !== "routes") next.set("counting", counting);
+    else next.delete("counting");
+    if (timeframe === "all") {
+      next.delete("date_from");
+      next.delete("date_to");
+    } else if (rangeStart || rangeEnd) {
+      if (rangeStart) next.set("date_from", rangeStart);
+      else next.delete("date_from");
+      if (rangeEnd) next.set("date_to", rangeEnd);
+      else next.delete("date_to");
+    }
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [hs6, counting, timeframe, rangeStart, rangeEnd, searchParams, setSearchParams]);
 
   useEffect(() => {
     let current = true;
@@ -94,7 +136,7 @@ function OverviewVisit() {
       });
     return () => { current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hs6, rangeStart, rangeEnd, counting]);
+  }, [hs6, rangeStart, rangeEnd, counting, retry]);
 
   const comparison = data?.comparable_trend;
   const fixed = !!comparison?.monthly.length && !allReports;
@@ -216,8 +258,15 @@ function OverviewVisit() {
 
   if (error) {
     return (
-      <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-6 text-[#b42318] text-sm">
-        {tr(`Failed to load Executive Overview: ${error}`, `无法加载高管总览：${error}`)}
+      <div role="alert" className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-6 text-[#b42318] text-sm flex flex-wrap items-center justify-between gap-3">
+        <span>{tr(`Failed to load Executive Overview: ${error}`, `无法加载高管总览：${error}`)}</span>
+        <button
+          type="button"
+          onClick={() => setRetry((n) => n + 1)}
+          className="rounded-sm border border-[#f3c6c2] bg-white px-3 py-1.5 text-xs font-medium text-[#b42318] hover:bg-[#fef3f2]"
+        >
+          {tr("Retry", "重试")}
+        </button>
       </div>
     );
   }
@@ -243,7 +292,7 @@ function OverviewVisit() {
           <span className="w-24 shrink-0 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#486581]">
             {tr("Product scope", "产品范围")}
           </span>
-          <div className="flex flex-wrap items-center rounded-sm border border-[#cbd5e1] bg-[#f8fafc] overflow-hidden divide-x divide-[#cbd5e1]">
+          <div className="flex flex-wrap items-center gap-1 sm:gap-0 sm:rounded-sm sm:border sm:border-[#cbd5e1] sm:bg-[#f8fafc] sm:overflow-hidden sm:divide-x sm:divide-[#cbd5e1]">
             {([
               ["", "All HS6", "全部"],
               ["core", "ICs + Storage", "芯片与存储"],
@@ -260,10 +309,10 @@ function OverviewVisit() {
                     setHs6(code);
                   }
                 }}
-                className={`px-3 py-1.5 font-medium transition-colors ${
+                className={`px-3 py-1.5 font-medium transition-colors max-sm:rounded-sm max-sm:border ${
                   hs6 === code
-                    ? "bg-[#102a43] text-white"
-                    : "bg-white text-[#334e68] hover:bg-[#f1f5f9]"
+                    ? "bg-[#102a43] text-white max-sm:border-[#102a43]"
+                    : "bg-white text-[#334e68] hover:bg-[#f1f5f9] max-sm:border-[#cbd5e1]"
                 }`}
               >
                 {chinese ? zh : en}
@@ -277,7 +326,7 @@ function OverviewVisit() {
             <span className="w-24 shrink-0 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#486581]">
               {tr("Time frame", "时间范围")}
             </span>
-            <div className="flex flex-wrap items-center rounded-sm border border-[#cbd5e1] bg-[#f8fafc] overflow-hidden divide-x divide-[#cbd5e1]">
+            <div className="flex flex-wrap items-center gap-1 sm:gap-0 sm:rounded-sm sm:border sm:border-[#cbd5e1] sm:bg-[#f8fafc] sm:overflow-hidden sm:divide-x sm:divide-[#cbd5e1]">
               {([
                 ["1m", "1M", "1月"],
                 ["3m", "Quarter", "季度"],
@@ -297,10 +346,10 @@ function OverviewVisit() {
                     setFromMonth("");
                     setToMonth("");
                   }}
-                  className={`px-3 py-1.5 font-medium transition-colors ${
+                  className={`px-3 py-1.5 font-medium transition-colors max-sm:rounded-sm max-sm:border ${
                     timeframe === key
-                      ? "bg-[#102a43] text-white"
-                      : "bg-white text-[#334e68] hover:bg-[#f1f5f9]"
+                      ? "bg-[#102a43] text-white max-sm:border-[#102a43]"
+                      : "bg-white text-[#334e68] hover:bg-[#f1f5f9] max-sm:border-[#cbd5e1]"
                   }`}
                 >
                   {chinese ? zh : en}

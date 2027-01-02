@@ -2,6 +2,7 @@
 import json
 import re
 from contextlib import contextmanager
+from typing import Literal
 
 from fastapi import HTTPException, Query
 
@@ -148,6 +149,7 @@ def register_coverage(app, root, data, panel, national, national_files, extra):
 
     @app.get("/api/coverage/matrix")
     def matrix(hs6: str = "854232", origin: str = "", destination: str = "",
+               sort: Literal["alpha", "observed"] = "alpha", active: bool = False,
                limit: int = Query(50, ge=1, le=500),
                offset: int = Query(0, ge=0)):
         with inventory(hs6) as (db, codes, meta):
@@ -156,28 +158,35 @@ def register_coverage(app, root, data, panel, national, national_files, extra):
             if destination and (destination not in codes or destination == origin):
                 raise HTTPException(422, "Invalid ISO2 destination")
             origins = [origin] if origin else codes
-            width = len(codes)-1
-            total = len(origins)*width
-            pairs = []
-            for index in range(offset, min(offset+limit, total)):
-                i, j = divmod(index, width)
-                a = origins[i]
-                pairs.append((a, codes[j + int(codes[j] >= a)]))
-            if destination:
-                filtered = [(code, destination) for code in origins if code != destination]
-                total = len(filtered)
-                pairs = filtered[offset:offset+limit]
-            rows = []
-            if pairs:
-                rows = records(db.execute("""
-                    WITH page AS (SELECT unnest(?) AS origin, unnest(?) AS destination)
+            destinations = [destination] if destination else codes
+            # Sort the complete filtered set before paging. Include unobserved
+            # routes unless the caller explicitly requests active pairs only.
+            ordering = ("observed_months DESC, exports+imports DESC, "
+                        if sort == "observed" else "") + "origin, destination"
+            db.execute("""
+                CREATE TEMP TABLE coverage_routes AS
+                WITH counts AS (
                     SELECT origin, destination, min(month) AS first_seen, max(month) AS last_seen,
                            count(DISTINCT month) AS observed_months,
                            count(*) FILTER(flow='export') AS exports,
                            count(*) FILTER(flow='import') AS imports
-                    FROM page LEFT JOIN product USING(origin,destination)
-                    GROUP BY ALL ORDER BY origin, destination""", list(zip(*pairs))))
-            return dict(meta, rows=rows, total=total, offset=offset, limit=limit)
+                    FROM product GROUP BY origin, destination
+                )
+                SELECT origin, destination, first_seen, last_seen,
+                       coalesce(observed_months, 0) AS observed_months,
+                       coalesce(exports, 0) AS exports, coalesce(imports, 0) AS imports
+                FROM (SELECT unnest(?) AS origin) o
+                CROSS JOIN (SELECT unnest(?) AS destination) d
+                LEFT JOIN counts USING(origin, destination)
+                WHERE origin <> destination AND (NOT ? OR observed_months > 0)
+            """, [origins, destinations, active])
+            total = db.execute("SELECT count(*) FROM coverage_routes").fetchone()[0]
+            rows = records(db.execute(
+                f"SELECT * FROM coverage_routes ORDER BY {ordering} LIMIT ? OFFSET ?",
+                [limit, min(offset, total)],
+            ))
+            return dict(meta, rows=rows, total=total, offset=offset, limit=limit,
+                        sort=sort, active=active)
 
     def series(origin, destination, hs6):
         with inventory(hs6) as (db, codes, meta):

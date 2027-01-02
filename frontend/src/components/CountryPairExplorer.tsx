@@ -218,7 +218,12 @@ export function CountryPairExplorer() {
             })}
           </div>}
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2 text-[11px]" title={tr("Values show the latest month in range, not the cumulative total.", "数值为所选区间内最新月份的单月数据，并非累计总额。")}>
+          {latestIdx >= 0 && (
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-[#486581]">
+              {tr(`Latest (${periods[latestIdx]}):`, `最新 (${periods[latestIdx]})：`)}
+            </span>
+          )}
           {latestExp !== null && (
             <span className="code-mono px-2 py-0.5 rounded-sm bg-[#ecf9f6] border border-[#a7e0d4] text-[#0f766e]">
               {tr("Exp", "出")}: {fmtCompactUsd(latestExp)}

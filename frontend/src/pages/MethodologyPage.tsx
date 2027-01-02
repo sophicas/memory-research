@@ -13,15 +13,17 @@ export function MethodologyPage() {
   const [domainFilter, setDomainFilter] = useState("");
   const [showAllGlossary, setShowAllGlossary] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
+    setError(null);
     api
       .methodology()
       .then(setData)
       .catch((err) =>
         setError(err instanceof Error ? err.message : tr("Failed to load methodology", "方法学数据加载失败"))
       );
-  }, []);
+  }, [retry]);
 
   const filteredTerms = useMemo(() => {
     const terms = data?.glossary.terms ?? [];
@@ -40,8 +42,22 @@ export function MethodologyPage() {
 
   if (error) {
     return (
-      <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-[#b42318] text-xs">
-        {error}
+      <div className="space-y-4">
+        <div className="pb-4 border-b border-[#dde2e8]">
+          <h1 className="font-editorial text-2xl text-[#051c2c]">
+            {tr("Methodology, Definitions & Glossary", "方法学、口径定义与术语表")}
+          </h1>
+        </div>
+        <div role="alert" className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-[#b42318] text-xs flex flex-wrap items-center justify-between gap-3">
+          <span>{tr(`Failed to load methodology: ${error}`, `无法加载方法学参考：${error}`)}</span>
+          <button
+            type="button"
+            onClick={() => setRetry((n) => n + 1)}
+            className="rounded-sm border border-[#f3c6c2] bg-white px-3 py-1.5 font-medium text-[#b42318] hover:bg-[#fef3f2]"
+          >
+            {tr("Retry", "重试")}
+          </button>
+        </div>
       </div>
     );
   }
@@ -239,11 +255,11 @@ export function MethodologyPage() {
               `全部 ${data.validation_rules.length} 条校验规则（VR-01..VR-${String(data.validation_rules.length).padStart(2, "0")}）`
             )}
           </h2>
-          <span className="code-mono text-xs text-[#64748b]">
+          <span className="code-mono text-xs text-[#475569]">
             {tr(`${data.validation_rules.length} rules`, `${data.validation_rules.length} 条规则`)}
           </span>
         </div>
-        <div className="overflow-x-auto max-h-[420px]">
+        <div className="overflow-x-auto max-h-[420px]" role="region" tabIndex={0} aria-label={tr("Validation rules table", "校验规则表格")}>
           <table className="w-full text-xs border-collapse">
             <thead className="sticky top-0 bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
               <tr>
@@ -285,7 +301,7 @@ export function MethodologyPage() {
               )}
               <StatusBadge status={data.glossary.status} />
             </h2>
-            <p className="text-[11px] text-[#64748b] mt-0.5">{data.glossary.note}</p>
+            <p className="text-[11px] text-[#475569] mt-0.5">{data.glossary.note}</p>
           </div>
           <div className="flex flex-wrap max-w-full items-center gap-2 text-xs">
             <select aria-label={tr("Glossary domain","术语领域")}

@@ -17,6 +17,7 @@ export function MirrorPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(100);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -36,7 +37,7 @@ export function MirrorPage() {
     return () => {
       current = false;
     };
-  }, [discrepancyOnly, search, page, pageSize]);
+  }, [discrepancyOnly, search, page, pageSize, retry]);
 
   const isValidPair = (p: MirrorResponse["pairs"][number]) => {
     const st = (p.compatibility_status || "").toLowerCase();
@@ -74,6 +75,28 @@ export function MirrorPage() {
     activeTab === "valid"
       ? validPairs.filter((p) => errorTypeFilter === "all" || classifyError(p) === errorTypeFilter)
       : unmatchedPairs;
+
+  const pagePairsCount = (data?.pairs ?? []).length;
+  const totalMatching = data?.total_count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalMatching / pageSize));
+
+  // Hoist any repeated boilerplate freight/insurance note above the table once.
+  const commonFreightNote = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of displayedPairs) {
+      const note = p.freight_insurance_note?.trim();
+      if (note) counts.set(note, (counts.get(note) ?? 0) + 1);
+    }
+    let best: string | null = null;
+    let bestCount = 0;
+    for (const [note, count] of counts) {
+      if (count > bestCount) {
+        best = note;
+        bestCount = count;
+      }
+    }
+    return bestCount >= 2 ? best : null;
+  }, [displayedPairs]);
 
   const downloadFile = (format: "csv" | "json") => {
     const rows = displayedPairs;
@@ -144,6 +167,7 @@ export function MirrorPage() {
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <input
             type="text"
+            aria-label={tr("Filter pairs or status", "筛选配对或状态")}
             placeholder={tr("Filter pairs or status…", "筛选配对或状态…")}
             value={search}
             onChange={(e) => { setPage(1); setSearch(e.target.value); }}
@@ -191,72 +215,100 @@ export function MirrorPage() {
         </div>
       </div>
 
-      {/* Clickable Discrepancy Type Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-        {([
-          {
-            key: "large_gap" as const,
-            tab: "valid" as const,
-            label: tr("Large Gap (≥ 10%)", "显著差异 (≥ 10%)"),
-            count: errorCounts.large,
-            hint: tr("Re-exports, timing, or HS mismatch", "转口、船期或 HS 口径差异"),
-            accent: "border-l-[#b42318] text-[#b42318]",
-          },
-          {
-            key: "spread" as const,
-            tab: "valid" as const,
-            label: tr("FOB/CIF Band (2–10%)", "运保费区间 (2–10%)"),
-            count: errorCounts.spread,
-            hint: tr("Normal freight & insurance spread", "正常运保费差异区间"),
-            accent: "border-l-[#9a6700] text-[#9a6700]",
-          },
-          {
-            key: "ok" as const,
-            tab: "valid" as const,
-            label: tr("Close Match (< 2%)", "高度一致 (< 2%)"),
-            count: errorCounts.ok,
-            hint: tr("Both reporters closely agree", "双边申报高度一致"),
-            accent: "border-l-[#0f766e] text-[#0f766e]",
-          },
-          {
-            key: "all" as const,
-            tab: "unmatched" as const,
-            label: tr("Missing Counterpart", "缺少对手方申报"),
-            count: errorCounts.unmatched,
-            hint: tr("Only one side reports directly", "仅单方直报，无法对账"),
-            accent: "border-l-[#486581] text-[#334e68]",
-          },
-        ]).map((card) => {
-          const active =
-            card.tab === "unmatched"
-              ? activeTab === "unmatched"
-              : activeTab === "valid" && errorTypeFilter === card.key;
-          return (
-            <button
-              key={card.label}
-              type="button"
-              aria-pressed={active}
-              onClick={() => {
-                setActiveTab(card.tab);
-                setErrorTypeFilter(card.tab === "valid" ? (active ? "all" : card.key) : "all");
-              }}
-              className={`text-left rounded-sm border border-l-4 bg-white p-3.5 transition-colors ${card.accent} ${
-                active ? "border-[#051c2c] ring-1 ring-[#051c2c]/20" : "border-[#dde2e8] hover:bg-[#fafbfc]"
-              }`}
-            >
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
-                {card.label}
-              </div>
-              <div className="mt-1 font-editorial text-2xl tabular-nums">{card.count}</div>
-              <div className="mt-0.5 text-[10px] text-[#64748b]">{card.hint}</div>
-            </button>
-          );
-        })}
+      {/* Clickable Discrepancy Type Cards (scoped to current page) */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#486581]">
+          <span className="font-medium text-[#051c2c]">
+            {tr(
+              `Current page breakdown (page ${page} of ${totalPages} · ${pagePairsCount.toLocaleString()} loaded rows of ${totalMatching.toLocaleString()} matching)`,
+              `当前页分布（第 ${page} / ${totalPages} 页 · 本页已加载 ${pagePairsCount.toLocaleString()} 条，共 ${totalMatching.toLocaleString()} 条匹配）`
+            )}
+          </span>
+          <span>
+            {tr(
+              "Dataset-wide totals appear in the table header below.",
+              "数据集全局统计见下方表格标题栏。"
+            )}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          {([
+            {
+              key: "large_gap" as const,
+              tab: "valid" as const,
+              label: tr("Large Gap (≥ 10%)", "显著差异 (≥ 10%)"),
+              count: errorCounts.large,
+              hint: tr("Re-exports, timing, or HS mismatch", "转口、船期或 HS 口径差异"),
+              accent: "border-l-[#b42318] text-[#b42318]",
+            },
+            {
+              key: "spread" as const,
+              tab: "valid" as const,
+              label: tr("FOB/CIF Band (2–10%)", "运保费区间 (2–10%)"),
+              count: errorCounts.spread,
+              hint: tr("Normal freight & insurance spread", "正常运保费差异区间"),
+              accent: "border-l-[#9a6700] text-[#9a6700]",
+            },
+            {
+              key: "ok" as const,
+              tab: "valid" as const,
+              label: tr("Close Match (< 2%)", "高度一致 (< 2%)"),
+              count: errorCounts.ok,
+              hint: tr("Both reporters closely agree", "双边申报高度一致"),
+              accent: "border-l-[#0f766e] text-[#0f766e]",
+            },
+            {
+              key: "all" as const,
+              tab: "unmatched" as const,
+              label: tr("Missing Counterpart", "缺少对手方申报"),
+              count: errorCounts.unmatched,
+              hint: tr("Only one side reports directly", "仅单方直报，无法对账"),
+              accent: "border-l-[#486581] text-[#334e68]",
+            },
+          ]).map((card) => {
+            const active =
+              card.tab === "unmatched"
+                ? activeTab === "unmatched"
+                : activeTab === "valid" && errorTypeFilter === card.key;
+            return (
+              <button
+                key={card.label}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setActiveTab(card.tab);
+                  setErrorTypeFilter(card.tab === "valid" ? (active ? "all" : card.key) : "all");
+                }}
+                className={`text-left rounded-sm border border-l-4 bg-white p-3.5 transition-colors ${card.accent} ${
+                  active ? "border-[#051c2c] ring-1 ring-[#051c2c]/20" : "border-[#dde2e8] hover:bg-[#fafbfc]"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#486581]">
+                    {card.label}
+                  </div>
+                  <span className="shrink-0 rounded-sm border border-[#dde2e8] bg-[#f7f8fa] px-1.5 py-0.5 text-[10px] font-medium text-[#475569]">
+                    {tr("This page", "本页")}
+                  </span>
+                </div>
+                <div className="mt-1 font-editorial text-2xl tabular-nums">{card.count.toLocaleString()}</div>
+                <div className="mt-0.5 text-[10px] text-[#475569]">{card.hint}</div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {error && (
-        <div className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-[#b42318] text-xs">
-          {error}
+        <div role="alert" className="rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-4 text-[#b42318] text-xs flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setRetry((n) => n + 1)}
+            className="rounded-sm border border-[#f3c6c2] bg-white px-3 py-1.5 font-medium text-[#b42318] hover:bg-[#fef3f2]"
+          >
+            {tr("Retry", "重试")}
+          </button>
         </div>
       )}
 
@@ -286,33 +338,46 @@ export function MirrorPage() {
         </button>
       </div>
 
+      {/* Single shared reconciliation / FOB-CIF explanation instead of repeating in every row */}
+      <div className="rounded-sm border border-[#dde2e8] bg-[#f8fafc] px-4 py-2.5 text-xs text-[#334e68] flex items-start gap-2">
+        <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#475569]" aria-hidden="true" />
+        <p>
+          <strong className="font-semibold text-[#051c2c]">{tr("Valuation & reconciliation:", "估价口径与对账说明：")}</strong>{" "}
+          {chinese
+            ? "未进行隐式平差或 FOB/CIF 调整；出口方（通常为 FOB）与进口方（通常为 CIF）申报口径保持分列。运保费通常可解释部分“进口 > 出口”差异。"
+            : (commonFreightNote ??
+              data?.reconciliation_policy ??
+              "No silent reconciliation or FOB/CIF adjustment is applied. Reporter (typically FOB) and partner (typically CIF) bases remain explicitly separated.")}
+        </p>
+      </div>
+
       {/* Analytical Table */}
       <div className="rounded-sm border border-[#dde2e8] bg-white overflow-hidden">
         <div className="px-4 py-2.5 bg-[#f7f8fa] border-b border-[#dde2e8] flex flex-wrap items-center justify-between gap-2 text-xs text-[#486581]">
           <span>
             {chinese ? (
               <>
-                当前标签 <strong className="text-[#051c2c]">{displayedPairs.length}</strong> 条 · 共{" "}
-                <strong className="text-[#051c2c]">{data?.counts?.valid_pair_count ?? "—"}</strong> 条有效 ·{" "}
-                {data?.counts?.eligible_trigger_count ?? "—"} 条符合触发条件 ·{" "}
-                {data?.counts?.incompatible_count ?? "—"} 条不兼容 ·{" "}
-                {data?.counts?.unmatched_count ?? "—"} 条未匹配
+                本页当前标签 <strong className="text-[#051c2c]">{displayedPairs.length.toLocaleString()}</strong> 条 · 数据集全部记录：{" "}
+                <strong className="text-[#051c2c]">{data?.counts?.valid_pair_count?.toLocaleString() ?? "—"}</strong> 条有效 ·{" "}
+                {data?.counts?.eligible_trigger_count?.toLocaleString() ?? "—"} 条符合触发条件 ·{" "}
+                {data?.counts?.incompatible_count?.toLocaleString() ?? "—"} 条不兼容 ·{" "}
+                {data?.counts?.unmatched_count?.toLocaleString() ?? "—"} 条未匹配
               </>
             ) : (
               <>
-                Showing <strong className="text-[#051c2c]">{displayedPairs.length}</strong> in tab ·{" "}
-                <strong className="text-[#051c2c]">{data?.counts?.valid_pair_count ?? "—"}</strong> valid ·{" "}
-                {data?.counts?.eligible_trigger_count ?? "—"} eligible ·{" "}
-                {data?.counts?.incompatible_count ?? "—"} incompatible ·{" "}
-                {data?.counts?.unmatched_count ?? "—"} unmatched
+                Showing <strong className="text-[#051c2c]">{displayedPairs.length.toLocaleString()}</strong> on this page · All records (dataset total):{" "}
+                <strong className="text-[#051c2c]">{data?.counts?.valid_pair_count?.toLocaleString() ?? "—"}</strong> valid ·{" "}
+                {data?.counts?.eligible_trigger_count?.toLocaleString() ?? "—"} eligible ·{" "}
+                {data?.counts?.incompatible_count?.toLocaleString() ?? "—"} incompatible ·{" "}
+                {data?.counts?.unmatched_count?.toLocaleString() ?? "—"} unmatched
               </>
             )}
           </span>
-          <span className="code-mono text-[#9a6700] bg-[#fdf6e7] border border-[#e5cfa0] px-2 py-0.5 rounded-sm">
-            {tr("Flagged ≥10%:", "≥10% 异常：")} {data?.flagged_count ?? 0}
+          <span className="code-mono text-[#5c3d00] bg-[#fdf6e7] border border-[#e5cfa0] px-2 py-0.5 rounded-sm">
+            {tr("All records flagged ≥10%:", "全部记录 ≥10% 异常：")} {(data?.flagged_count ?? 0).toLocaleString()}
           </span>
         </div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" role="region" tabIndex={0} aria-label={tr("Mirror comparison table", "镜像对比表格")}>
           <table className="w-full text-xs border-collapse">
             <thead className="bg-[#f1f4f8] border-b border-[#dde2e8] text-[#334e68]">
               <tr>
@@ -346,9 +411,11 @@ export function MirrorPage() {
                       <div className="font-semibold code-mono text-[#051c2c]">
                         {p.reporter_entity_id} ↔ {p.partner_entity_id}
                       </div>
-                      <div className="text-[10px] text-[#64748b] mt-0.5">
-                        {p.freight_insurance_note ?? tr("No adjustment applied", "未做调整")}
-                      </div>
+                      {p.freight_insurance_note && p.freight_insurance_note.trim() !== commonFreightNote && (
+                        <div className="text-[10px] text-[#475569] mt-0.5">
+                          {p.freight_insurance_note}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 code-mono text-[#334e68]">
                       {p.product_equivalence_key} / {p.classification_revision}

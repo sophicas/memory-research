@@ -13,7 +13,18 @@ export default function CorridorPage() {
   const [message, setMessage] = useState<"copied" | "manual">();
   const [origin,destination] = pair.split("-");
   if (!/^[A-Z]{3}-[A-Z]{3}$/.test(pair) || origin === destination || !validScope(scope)) {
-    return <p role="alert">{tr("Invalid corridor or date range.", "走廊或日期范围无效。")} <Link className="underline" to="/">{tr("Overview","总览")}</Link></p>;
+    return (
+      <div role="alert" className="mx-auto max-w-xl rounded-sm border border-[#f3c6c2] bg-[#fef3f2] p-6 space-y-3 text-sm text-[#b42318]">
+        <h1 className="font-editorial text-lg text-[#051c2c]">{tr("Invalid corridor or date range", "走廊或日期范围无效")}</h1>
+        <p className="text-xs text-[#486581]">
+          {tr("Check that the URL specifies two distinct ISO-3 economy codes (for example, DEU-FRA) and valid YYYY-MM dates.", "请确认链接包含两个不同的三位经济体代码（例如 DEU-FRA）以及有效的 YYYY-MM 日期。")}
+        </p>
+        <div className="flex flex-wrap gap-3 text-xs">
+          <Link className="rounded-sm bg-[#051c2c] px-3 py-2 font-medium text-white hover:bg-[#102a43]" to="/">{tr("Back to Overview", "返回总览")}</Link>
+          <Link className="rounded-sm border border-[#c2cbd6] bg-white px-3 py-2 font-medium text-[#132a42] hover:bg-[#f1f5f9]" to="/trade">{tr("Open Trade Explorer", "打开贸易明细")}</Link>
+        </div>
+      </div>
+    );
   }
   const path = corridorPath(origin,destination,scope);
   const query = path.split("?")[1] ?? "";
