@@ -173,6 +173,26 @@ def test_query_history_returns_series_partners_and_null_unit_value(tmp_path: Pat
     ]
 
 
+def test_history_weights_match_values_across_shard_schemas(tmp_path: Path) -> None:
+    folder = tmp_path / "history" / "v20270102_000001"
+    folder.mkdir(parents=True)
+    (folder.parent / "active.txt").write_text(folder.name)
+    (folder / "manifest.json").write_text("{}")
+    base = dict(month="2007-06", revision="HS2007", reporter="SE", flow="export", hs6="854232")
+    legacy = [dict(base, partner="JO", usd=0.0, kg=600.0),
+              dict(base, partner="DE", usd=700.0, kg=100.0)]
+    recent = [dict(base, partner="GB", usd=300.0, kg=1.0, kg_estimated=True),
+              dict(base, partner="FR", usd=400.0, kg=0.0, kg_estimated=False),
+              dict(base, partner="NL", usd=200.0, kg=None, kg_estimated=False)]
+    for name, rows in (("legacy", legacy), ("recent", recent)):
+        pq.write_table(pa.Table.from_pylist(rows), folder / f"{name}.parquet")
+    args = tmp_path, "SE", "854232", "export"
+    assert query_history(*args)["series"] == [("2007-06", "HS2007", 1600.0, 100.0, 1.0)]
+    assert query_history(*args, "JO")["series"][0][-1] == 0.0
+    for partner in ("GB", "FR", "NL"):
+        assert query_history(*args, partner)["series"][0][-1] is None
+
+
 def test_query_cn8_breakdown_keeps_detail_separate(tmp_path: Path) -> None:
     assert query_cn8_breakdown(tmp_path) == []
     vintage = "v20261229_000000_cn"

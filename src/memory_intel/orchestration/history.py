@@ -251,8 +251,14 @@ def query_history(root, reporter, hs6, flow, partner=""):
     meta = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
     with duckdb.connect(config={"threads": 2, "memory_limit": "512MB"}) as db:
         db.execute("SET threads=2")
-        db.read_parquet(str(folder / "*.parquet")).create_view("panel")
-        db.execute("""CREATE TEMP TABLE scoped AS SELECT * FROM panel
+        db.read_parquet(str(folder / "*.parquet"), union_by_name=True).create_view("panel")
+        # Legacy shards predate the weight flag. Keep declarations in trade totals
+        # while matching the same eligible observations on both sides of USD/kg.
+        db.execute("""CREATE TEMP TABLE scoped AS
+            SELECT month, revision, reporter, partner, usd,
+                CASE WHEN NOT coalesce(kg_estimated, false) AND kg>0 AND isfinite(kg)
+                          AND usd>=0 AND isfinite(usd) THEN kg END AS kg
+            FROM (SELECT * FROM panel UNION ALL BY NAME SELECT NULL::BOOLEAN kg_estimated WHERE false)
             WHERE reporter=? AND hs6=? AND flow=?""", [reporter,hs6,flow])
         series = db.execute("""
             WITH groups AS (
