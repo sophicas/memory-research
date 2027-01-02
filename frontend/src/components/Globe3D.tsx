@@ -258,6 +258,7 @@ export function Globe3D({
   const baseLayerRef = useRef<HTMLCanvasElement | null>(null);
   const dirtyBaseRef = useRef(true);
   const requestRenderRef = useRef<() => void>(() => {});
+  const keyboardUntil = useRef(0);
   const gradCacheRef = useRef<{
     cx: number;
     cy: number;
@@ -536,7 +537,7 @@ export function Globe3D({
 
     if (!baseLayerRef.current) return;
     const baseCanvas = baseLayerRef.current;
-    const baseCtx = baseCanvas.getContext("2d");
+    const baseCtx = baseCanvas.getContext("2d", { alpha: false });
     if (!baseCtx) return;
 
     let rafId = 0;
@@ -644,7 +645,7 @@ export function Globe3D({
       }
       baseCtx.stroke();
 
-      const interacting = dragRef.current.active || targetRotRef.current !== null ||
+      const interacting = performance.now() < keyboardUntil.current || dragRef.current.active || targetRotRef.current !== null ||
         targetZoomRef.current !== null || Math.abs(velRef.current[0])+Math.abs(velRef.current[1]) > .1;
       wasMoving = interacting;
       // Draw countries using flat Float32Array rings + precomputed fill colors + sub-pixel decimation
@@ -732,9 +733,6 @@ export function Globe3D({
 
       // Batched static 3D great-circle flow arcs (<= 6 style buckets + optional focused/internal)
       if (showFlowLines && arcCache.length > 0) {
-        baseCtx.lineCap = "round";
-
-
         const strokeArcPath = (targetCtx: CanvasRenderingContext2D, {pts,screen}: ArcCacheEntry) => {
           let started = false;
           for (let i = 0; i < pts.length; i += 3) {
@@ -757,6 +755,7 @@ export function Globe3D({
 
         // Batch white routes by weight. Direction is encoded only on arrowheads.
         baseCtx.save();
+        baseCtx.lineCap = "round";
         baseCtx.shadowColor="rgba(219,242,255,.85)";
         baseCtx.shadowBlur=interacting ? 0 : 3;
         for (const weight of [0,1,2]) {
@@ -943,11 +942,11 @@ export function Globe3D({
         }
       }
 
-      if (cameraMoved || (wasMoving && !dragRef.current.active)) {
+      if (cameraMoved || (wasMoving && !dragRef.current.active && performance.now() >= keyboardUntil.current)) {
         dirtyBaseRef.current = true;
       }
 
-      const overlayDue = animatingArrows && ts - lastOverlayTs >= 24; // fluid ~40fps continuous overlay
+      const overlayDue = animatingArrows && ts - lastOverlayTs >= 24;
 
       if (dirtyBaseRef.current) {
         renderBaseLayer(width, height, dpr);
@@ -964,6 +963,7 @@ export function Globe3D({
       }
 
       const stillMoving =
+        wasMoving ||
         dragRef.current.active ||
         targetZoomRef.current !== null ||
         targetRotRef.current !== null ||
@@ -1186,6 +1186,13 @@ export function Globe3D({
         tabIndex={0}
         onKeyDown={(e) => {
           const step = 8 / Math.max(1, zoomRef.current * 0.6);
+          if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+            e.preventDefault();
+            if ((e.key === "ArrowUp" && rotRef.current[1] <= -75) ||
+                (e.key === "ArrowDown" && rotRef.current[1] >= 75)) return;
+            // Bridge normal key-repeat intervals before restoring full detail.
+            keyboardUntil.current = performance.now() + 90;
+          }
           if (e.key === "ArrowLeft") {
             e.preventDefault();
             targetRotRef.current = null;

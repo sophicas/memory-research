@@ -113,6 +113,7 @@ jobs:
           python -m scripts.review_japan all --weekly-archive --stage-partners
           test -s jp-partner-candidate/verification.json
           mv jp-partner-candidate data/audit/japan-candidate
+          python -m scripts.japan_partner_extension data/audit/japan-candidate
       - name: Encrypt audit results
         if: always() && hashFiles('data/audit/summary.md') != ''
         env:
