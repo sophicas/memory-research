@@ -115,6 +115,8 @@ jobs:
           mv jp-partner-candidate data/audit/japan-candidate
           python -m scripts.japan_partner_extension data/audit/japan-candidate
           python -m scripts.japan_expanded_review data/audit/japan-candidate
+          python -m scripts.stage_japan_expanded data/audit/japan-candidate data/audit/japan-expanded
+          test -s data/audit/japan-expanded/expanded-verification.json
       - name: Encrypt audit results
         if: always() && hashFiles('data/audit/summary.md') != ''
         env:
@@ -125,6 +127,7 @@ jobs:
           find . -maxdepth 1 -name 'comparison-*.json' -exec cp {} data/audit/japan/ \;
           extra=()
           if [[ -s data/audit/japan-candidate/verification.json ]]; then extra+=(japan-candidate); fi
+          if [[ -s data/audit/japan-expanded/expanded-verification.json ]]; then extra+=(japan-expanded); fi
           if [[ -s data/audit/modern_cn8.json ]]; then extra+=(modern_cn8.json); fi
           tar -C data/audit -czf - review_signals.parquet review_queue.parquet zero_conflicts.parquet review_context.parquet coverage.json weekly.json summary.md revisions declaration_calendar.parquet bilateral_coverage.parquet japan "${extra[@]}" |
             gpg --batch --pinentry-mode loopback --passphrase-fd 3 --cipher-algo AES256 --symmetric --output audit.tar.gz.gpg 3<<< "$KEY"

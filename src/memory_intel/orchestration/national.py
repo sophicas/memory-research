@@ -290,11 +290,13 @@ def resolve_partner(r):
     return partner
 
 
-def normalize(records, rates):
+def normalize(records, rates, *, resolver=None):
+    if resolver is None:
+        resolver = resolve_partner
     groups = defaultdict(dict)
     excluded = []
     for r in records:
-        partner = resolve_partner(r)
+        partner = resolver(r)
         month, currency = r["month"], r["currency"]
         rate = 1.0 if currency == "USD" else rates.get((month, currency))
         if not partner or partner == r["reporter"] or rate is None:
