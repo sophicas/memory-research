@@ -21,6 +21,20 @@ from memory_intel.orchestration.jp_trade import release_status
 from memory_intel.orchestration.national import PARTNER_VERSION, active_national, normalize
 from memory_intel.orchestration.national_audit import validate_world, world_totals
 
+# GitHub artifact 18316208903, run 52934398400. These 634 unresolved lines
+# remain outside bilateral panels. Only the four V1_ADDITIONS are remapped.
+EXCLUSION_DIGEST = "3849035d8eb4ef02a80c91e18cc37a17e8091fb59ab218cae55276143347eeac"
+
+
+def check_exclusions(rows):
+    counts = defaultdict(int)
+    for r in rows:
+        counts[r["month"], r["flow"], r["native_code"][:6], r["partner_native"], r["partner_name"]] += 1
+    fingerprint = change_digest([list(k) + [count] for k, count in counts.items()])
+    if fingerprint != EXCLUSION_DIGEST:
+        raise ValueError("Unresolved partner inventory differs from archived exclusions")
+    return fingerprint
+
 
 def read_rates(path):
     rates = {}
@@ -107,8 +121,8 @@ def build_month(month, rows, rates, panel, detail, stats, worlds, reported):
             or any(not math.isfinite(r["usd"]) for r in current + children)
             or stats["excluded"] != len(excluded) + len(added)
             or any(r["reason"] != "unmapped_or_aggregate" or
-                   (r["partner_native"], r["partner_name"]) not in
-                   (GROUP_326, ("50622", "622_米領オセアニア")) for r in excluded)
+                   (r["partner_native"] == GROUP_326[0] and r["partner_name"] != GROUP_326[1])
+                   for r in excluded)
             or any(r["partner_native"] in ("50326", "50622") for r in children)
             or any(r["partner"] != V1_ADDITIONS[r["partner_native"]] for r in declarations)):
         raise ValueError("Unexpected mapping, exclusion or missing FX")
@@ -187,6 +201,8 @@ class Candidate:
 
     def finish(self, changes):
         additions = [r for year in self.years.values() for m in year["months"].values() for r in m["additions"]]
+        unresolved = check_exclusions(r for year in self.years.values()
+                                      for m in year["months"].values() for r in m["excluded"])
         if (self.years.keys() != FILES.keys() or self.changes != changes
                 or change_digest(changes) != V1_CHANGE_DIGEST or len(changes) != 132
                 or len(additions) != 132 or sum(r["yen"] > 0 for r in additions) != 13):
@@ -195,7 +211,7 @@ class Candidate:
         hashes = {p.name: digest(p)
                   for p in self.folder.iterdir()}
         report = dict(base=VINTAGE, candidate=self.folder.name, fx_base=BASE, years=self.years, files=hashes,
-                      key_digest=V1_CHANGE_DIGEST, declaration_digest=change_digest(
+                      exclusion_digest=unresolved, key_digest=V1_CHANGE_DIGEST, declaration_digest=change_digest(
                           [sorted(r.items()) for r in additions]))
         (self.root / "verification.json").write_text(json.dumps(report, sort_keys=True))
 

@@ -91,6 +91,22 @@ def test_staging_requires_explicit_weekly_mode(monkeypatch):
         review.main()
 
 
+def test_canary_islands_kept_outside_iso_and_inventory_pinned(monkeypatch):
+    args = sample()
+    row = args[1][-1]
+    row.update(partner_native="50523", partner_name="523_カナリー諸島(西)")
+    panel, detail, _, audit = jp.build_month(*args)
+    assert "50523" not in detail["partner_native"].to_pylist()
+    assert "ES" not in panel["partner"].to_pylist()
+    expected = review.change_digest([[row["month"], row["flow"], row["native_code"][:6],
+                                      row["partner_native"], row["partner_name"], 1]])
+    monkeypatch.setattr(jp, "EXCLUSION_DIGEST", expected)
+    assert jp.check_exclusions(audit["excluded"]) == expected
+    for invalid in ([], [row, row], [dict(row, partner_name="changed")], [dict(row, flow="import")]):
+        with pytest.raises(ValueError, match="inventory"):
+            jp.check_exclusions(invalid)
+
+
 def test_weekly_isolation_and_round_trip(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(jp, "FILES", {2017: ("a", "b", 10)})
@@ -133,6 +149,9 @@ def test_weekly_isolation_and_round_trip(tmp_path, monkeypatch):
         return 0
 
     target = Path("jp-partner-candidate")
+    monkeypatch.setattr(jp, "EXCLUSION_DIGEST", review.change_digest([
+        [f"2017-{i:02}", "export", jp.PRODUCTS[0], *jp.GROUP_326, 1] for i in range(1, 11)
+    ]))
     with pytest.raises(ValueError, match="scope"):
         jp.stage(run)
     assert not target.exists()
