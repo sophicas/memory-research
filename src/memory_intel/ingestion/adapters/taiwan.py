@@ -64,7 +64,8 @@ def _catalogue(rows):
         if not code.startswith(("854232", "852351")):
             continue
         start = _date(row["實施日期"])
-        end = _date(row["截止日期"]) if row["截止日期"] else None
+        # Dataset 5971 uses seven nines when no end date is specified.
+        end = None if row["截止日期"] in ("", "9999999") else _date(row["截止日期"])
         if end and end < start:
             raise ValueError(f"Reversed validity dates for {code}")
         if not (row["中文貨名"] or row["英文貨名"]):
@@ -121,7 +122,8 @@ def audit_reference(raw: bytes, dataset: int, encoding: str = "utf-8-sig") -> di
     required = LABELS if dataset == 5971 else ("年度", "月份", *(n + "(新臺幣千元)" for n in AMOUNTS.values()))
     if len(headers) != len(set(headers)) or not set(required).issubset(headers):
         raise ValueError(f"Unexpected or duplicate headers for dataset {dataset}")
-    rows = (dict(zip(headers, (v.strip() for v in row), strict=True)) for row in reader if row)
+    rows = (dict(zip(headers, (v.strip() for v in row), strict=True)) for row in reader
+            if row and not (dataset == 5971 and len(row) == 1 and not row[0].strip()))
     records = _catalogue(rows) if dataset == 5971 else _totals(rows)
     if not records:
         raise ValueError("No relevant reference records")

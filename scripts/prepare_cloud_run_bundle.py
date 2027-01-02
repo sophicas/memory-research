@@ -202,6 +202,66 @@ def verify_public_paths(output: Path) -> None:
             raise RuntimeError(f"Forbidden files in bundle: {path}")
 
 
+def verify_prepared_history(bundle: Path, data: Path) -> dict:
+    """Verify the materialized history Parquet cache matches current active shards and builder."""
+    from memory_intel.orchestration.history_panel import _digest, _inputs
+
+    prepared = data / "history/prepared"
+    manifest_path = prepared / "manifest.json"
+    resolved_path = prepared / "resolved.parquet"
+    if not manifest_path.is_file() or not resolved_path.is_file():
+        raise ValueError("Missing prepared history artifacts")
+    meta = json.loads(manifest_path.read_text(encoding="utf8"))
+    if not isinstance(meta, dict):
+        raise ValueError("Invalid prepared history manifest")
+    builder_path = bundle / "src/memory_intel/orchestration/history_panel.py"
+    if not builder_path.is_file():
+        raise ValueError("Missing history_panel builder in bundle")
+    if meta.get("builder") != _digest(builder_path):
+        raise ValueError("Prepared history builder digest mismatch")
+    files = []
+    for name in ("history", "national"):
+        pointer = data / name / "active.txt"
+        if pointer.is_file():
+            vintage = pointer.read_text(encoding="ascii").strip()
+            folder = pointer.parent / vintage
+            if not vintage or folder.resolve().parent != pointer.parent.resolve() or not folder.is_dir():
+                raise ValueError(f"Invalid active {name} vintage")
+            shards = sorted(map(str, folder.glob("panel_*.parquet")))
+            if not shards:
+                raise ValueError(f"Empty active {name} vintage directory: {vintage}")
+            files.extend(shards)
+    if meta.get("inputs") != _inputs(files):
+        raise ValueError("Prepared history inputs mismatch")
+    if meta.get("sha256") != _digest(resolved_path):
+        raise ValueError("Prepared history parquet digest mismatch")
+    return meta
+
+
+def refresh_bundle_overview(bundle: Path) -> dict[str, str]:
+    """Rebuild, normalize permissions for, and verify the bundle's overview cache."""
+    from memory_intel.api.prepared_overview import prepare_overview
+
+    data = bundle / "data"
+    meta = prepare_overview(bundle, data)
+    _normalize_permissions(data)
+    return meta
+
+
+def verify_staged_bundle(output: Path, *, require_overview: bool = False) -> dict[str, str] | None:
+    """Run path hygiene plus prepared history and overview cache validity checks."""
+    verify_public_paths(output)
+    data = output / "data"
+    prepared = data / "history/prepared"
+    has_overview = (prepared / "overview.json").exists() or (prepared / "overview.json.gz").exists()
+    if require_overview or has_overview:
+        from memory_intel.api.prepared_overview import verify_overview
+
+        verify_prepared_history(output, data)
+        return verify_overview(output, data)
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, default=Path.cwd())
@@ -216,9 +276,8 @@ def main() -> int:
     bundle = prepare_bundle(args.source, args.output, precompute=args.prepare_history,
                             financial_fx=args.financial_fx)
     if args.prepare_history:
-        from memory_intel.api.prepared_overview import prepare_overview
-        prepare_overview(bundle, bundle / "data")
-        verify_public_paths(bundle)
+        refresh_bundle_overview(bundle)
+        verify_staged_bundle(bundle, require_overview=True)
     print(bundle)
     return 0
 

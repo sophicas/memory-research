@@ -32,8 +32,9 @@ bash "$tmp/source/scripts/restore_xx.sh" "$tmp/xx" >&2
   python3 scripts/prepare_cloud_run_bundle.py --source "$PWD" --output "$tmp/bundle" --prepare-history
   python3 -m scripts.stage_xx "$tmp/bundle/data" "$tmp/xx"
   mv "$tmp/bundle/data/cn8/v20270101_084147_cn" "$tmp/retained-cn8"
+  python3 -c 'from scripts.prepare_cloud_run_bundle import refresh_bundle_overview, Path; import sys; refresh_bundle_overview(Path(sys.argv[1]))' "$tmp/bundle"
   python3 -c 'from scripts.stage_japan import smoke, Path, sys; smoke(Path(sys.argv[1]), combined=True)' "$tmp/bundle/data"
-  python3 -c 'from scripts.prepare_cloud_run_bundle import verify_public_paths, Path; import sys; verify_public_paths(Path(sys.argv[1]))' "$tmp/bundle"
+  python3 -c 'from scripts.prepare_cloud_run_bundle import verify_staged_bundle, Path; import sys; verify_staged_bundle(Path(sys.argv[1]), require_overview=True)' "$tmp/bundle"
 ) >&2
 for part in snapshots disclosures context policy; do
   diff -qr "$live/data/$part" "$tmp/bundle/data/$part" >&2

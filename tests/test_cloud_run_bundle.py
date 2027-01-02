@@ -14,6 +14,21 @@ def _make_minimal_source(source: Path) -> None:
     (source / "data" / "history" / "active.txt").write_text("v1\n", encoding="utf-8")
 
 
+def _copy_bundle_runtime(source: Path) -> None:
+    import shutil
+
+    repo = Path(__file__).resolve().parents[1]
+    ignore = shutil.ignore_patterns("__pycache__", ".pytest_cache", ".ruff_cache")
+    for rel in ("src/memory_intel", "config", "assets/geo"):
+        dest = source / rel
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(repo / rel, dest, ignore=ignore)
+    snap = source / "data" / "snapshots" / "snap_1"
+    snap.mkdir(parents=True, exist_ok=True)
+    (snap / "manifest.json").write_text('{"data_label":"SYNTHETIC"}', encoding="utf-8")
+
+
 def _gcloudignore_matches(rules: list[str], rel_path: str) -> bool:
     """Evaluate simplified .gcloudignore rules (anchored leading '/', dir trailing '/')."""
     normalized = rel_path.replace("\\", "/").lstrip("/")
@@ -190,13 +205,15 @@ def test_bundle_includes_only_promoted_cn8(tmp_path):
         path.unlink()
 
 
-def test_prepared_history_matches_aliases_mirrors_zeros_and_rejects_stale_cache(tmp_path):
+def test_prepared_history_matches_aliases_mirrors_zeros_and_rejects_stale_cache(tmp_path, monkeypatch):
     import pyarrow as pa
     import pyarrow.parquet as pq
     from memory_intel.orchestration.history_panel import HistoryPanel
+    from scripts.prepare_cloud_run_bundle import refresh_bundle_overview, verify_staged_bundle
 
     source = tmp_path / "repo"
     _make_minimal_source(source)
+    _copy_bundle_runtime(source)
     history = source / "data/history"
     folder = history / "v20261231_123456"
     folder.mkdir()
@@ -209,26 +226,40 @@ def test_prepared_history_matches_aliases_mirrors_zeros_and_rejects_stale_cache(
             dict(base, reporter="DE", partner="FR", flow="import", usd=7.)]
     pq.write_table(pa.Table.from_pylist(rows), folder / "panel_2024-01.parquet")
     bundle = prepare_bundle(source, tmp_path / "bundle", precompute=True)
-    target = bundle / "data/history"
+    meta = refresh_bundle_overview(bundle)
+    assert verify_staged_bundle(bundle, require_overview=True) == meta
+
+    # Relocate the complete isolated bundle and exercise cold API cache reuse without repo root.
+    relocated = tmp_path / "relocated_bundle"
+    bundle.rename(relocated)
+    assert verify_staged_bundle(relocated, require_overview=True) == meta
+
+    target = relocated / "data/history"
     prepared = target / "prepared"
     assert not (prepared / "untrusted.txt").exists()
     files = [str(target / folder.name / "panel_2024-01.parquet")]
-    from memory_intel.api.prepared_overview import prepare_overview, read_overview
+    from memory_intel.api.prepared_overview import read_overview
     from fastapi.testclient import TestClient
     from memory_intel.api.app import create_app
-    repo = Path(__file__).resolve().parents[1]
-    prepare_overview(repo, bundle / "data")
-    assert read_overview(repo, bundle / "data")
-    with TestClient(create_app(repo_root=repo, data_dir=bundle / "data")) as client:
+
+    assert read_overview(relocated, relocated / "data")
+    orig_cursor = HistoryPanel.cursor
+
+    def _forbid_cursor(*_args, **_kwargs):
+        raise AssertionError("Cold API overview must reuse prepared cache")
+
+    monkeypatch.setattr(HistoryPanel, "cursor", _forbid_cursor)
+    with TestClient(create_app(repo_root=relocated, data_dir=relocated / "data")) as client:
         url = "/api/overview/history?compact=true&leaders_only=true"
         assert client.get(url).json()["kpis"]["total_trade_usd"] == 7
+        monkeypatch.setattr(HistoryPanel, "cursor", orig_cursor)
         assert client.get(url + "&counting=declarations").json()["kpis"]["total_trade_usd"] == 15
     pointer = target / "active.txt"
     pointer.write_text("v20270101_000001")
-    assert read_overview(repo, bundle / "data") is None
+    assert read_overview(relocated, relocated / "data") is None
     pointer.write_text(folder.name)
     (prepared / "overview.json.gz").write_bytes(b"bad")
-    assert read_overview(repo, bundle / "data") is None
+    assert read_overview(relocated, relocated / "data") is None
     fast = HistoryPanel(prepared=prepared)
     reference = HistoryPanel()
     for mode in ("routes", "declarations"):
@@ -333,3 +364,267 @@ def test_bundle_financial_embedded_precedence_and_gaps(tmp_path):
     assert not (target / "financial_fx.json").exists()
     assert not (target / "data/financial_fx.json").exists()
     assert (target / "data/context" / path.name).read_bytes() == path.read_bytes()
+
+
+def test_overview_cache_validation_detects_missing_corrupt_and_changed_inputs(tmp_path):
+    import gzip
+    import hashlib
+    import json
+    import pytest
+    from memory_intel.api.prepared_overview import _signature, read_overview, verify_overview
+
+    root = tmp_path / "bundle"
+    (root / "src/memory_intel").mkdir(parents=True)
+    (root / "src/memory_intel/app.py").write_text("# v1\n", encoding="utf8")
+    (root / "config/geography").mkdir(parents=True)
+    (root / "config/geography/globe.json").write_text("{}", encoding="utf8")
+    (root / "assets/geo").mkdir(parents=True)
+    (root / "assets/geo/ne_50m_admin_0_countries.geojson").write_text("{}", encoding="utf8")
+
+    data = root / "data"
+    snap = data / "snapshots/snap_1"
+    snap.mkdir(parents=True)
+    (data / "snapshots/last_good.pointer").write_text("snap_1\n", encoding="utf8")
+    (snap / "manifest.json").write_text('{"data_label":"REAL_PARTIAL"}', encoding="utf8")
+
+    for name, vintage in (("history", "v20261231_010203"),
+                          ("national", "v20261231_040506"),
+                          ("cn8", "v20261231_070809_cn")):
+        folder = data / name / vintage
+        folder.mkdir(parents=True)
+        (data / name / "active.txt").write_text(f"{vintage}\n", encoding="ascii")
+        (folder / "panel_2024-01.parquet").write_bytes(f"{name}-v1".encode())
+        (folder / "manifest.json").write_text(f'{{"vintage":"{vintage}"}}', encoding="utf8")
+
+    prepared = data / "history/prepared"
+    prepared.mkdir()
+    (prepared / "manifest.json").write_text("{}", encoding="utf8")
+    valid_payload = gzip.compress(json.dumps({"kpis": {"total_trade_usd": 1}, "snapshot_meta": {}}).encode())
+
+    def write_cache(body=valid_payload, inputs=None, sha256=None):
+        (prepared / "overview.json.gz").write_bytes(body)
+        meta = {
+            "inputs": _signature(root, data, strict=True) if inputs is None else inputs,
+            "sha256": hashlib.sha256(body).hexdigest() if sha256 is None else sha256,
+        }
+        (prepared / "overview.json").write_text(json.dumps(meta), encoding="utf8")
+
+    write_cache()
+    assert verify_overview(root, data)["sha256"] == hashlib.sha256(valid_payload).hexdigest()
+    assert read_overview(root, data) == valid_payload
+
+    # Missing metadata or missing payload (including partial cache)
+    (prepared / "overview.json").unlink()
+    with pytest.raises(ValueError, match="Missing overview cache metadata"):
+        verify_overview(root, data)
+    assert read_overview(root, data) is None
+
+    write_cache()
+    (prepared / "overview.json.gz").unlink()
+    with pytest.raises(ValueError, match="Missing overview cache payload"):
+        verify_overview(root, data)
+    assert read_overview(root, data) is None
+
+    # Corrupt metadata, invalid metadata schema, wrong digest, corrupt gzip, missing required sections
+    write_cache()
+    (prepared / "overview.json").write_text("{bad", encoding="utf8")
+    with pytest.raises(ValueError, match="Corrupt overview cache metadata"):
+        verify_overview(root, data)
+    (prepared / "overview.json").write_text(json.dumps({"inputs": 123, "sha256": "abc"}), encoding="utf8")
+    with pytest.raises(ValueError, match="Invalid overview cache metadata schema"):
+        verify_overview(root, data)
+    assert read_overview(root, data) is None
+
+    write_cache(sha256="0" * 64)
+    with pytest.raises(ValueError, match="digest mismatch"):
+        verify_overview(root, data)
+    assert read_overview(root, data) is None
+
+    # Digest-matched malformed gzip payloads (non-gzip, truncated EOF, zlib error, missing sections).
+    import zlib
+
+    write_cache(body=b"not-gzip")
+    with pytest.raises(ValueError, match="Corrupt overview cache payload"):
+        verify_overview(root, data)
+    assert read_overview(root, data) is None
+
+    truncated_gzip = valid_payload[:-4]
+    with pytest.raises(EOFError):
+        gzip.decompress(truncated_gzip)
+    write_cache(body=truncated_gzip)
+    with pytest.raises(ValueError, match="Corrupt overview cache payload"):
+        verify_overview(root, data)
+    assert read_overview(root, data) is None
+
+    # Construct a gzip member with invalid deflate stream so gzip.decompress raises zlib.error.
+    corrupt_zlib_bytes = valid_payload[:10] + b"\x07\x00\x00\x00" + b"\x00" * 8
+    with pytest.raises(zlib.error):
+        gzip.decompress(corrupt_zlib_bytes)
+    write_cache(body=corrupt_zlib_bytes)
+    with pytest.raises(ValueError, match="Corrupt overview cache payload"):
+        verify_overview(root, data)
+    assert read_overview(root, data) is None
+
+    write_cache(body=gzip.compress(json.dumps({"only": "partial"}).encode()))
+    with pytest.raises(ValueError, match="missing required sections"):
+        verify_overview(root, data)
+    assert read_overview(root, data) is None
+
+    # Restore valid cache, then mutate every tracked input category
+    write_cache()
+    mutations = [
+        (data / "snapshots/snap_1/manifest.json", '{"data_label":"SYNTHETIC"}'),
+        (data / "history/v20261231_010203/panel_2024-01.parquet", b"history-v2"),
+        (data / "national/v20261231_040506/panel_2024-01.parquet", b"national-v2"),
+        (data / "cn8/v20261231_070809_cn/panel_2024-01.parquet", b"cn8-v2"),
+        (data / "cn8/v20261231_070809_cn/manifest.json", '{"vintage":"changed"}'),
+        (root / "config/geography/globe.json", '{"changed":true}'),
+        (root / "src/memory_intel/app.py", "# v2\n"),
+    ]
+    for path, new_content in mutations:
+        original = path.read_bytes()
+        path.write_bytes(new_content.encode() if isinstance(new_content, str) else new_content)
+        with pytest.raises(ValueError, match="inputs mismatch"):
+            verify_overview(root, data)
+        assert read_overview(root, data) is None
+        path.write_bytes(original)
+        assert verify_overview(root, data)
+
+    # Invalid/missing active vintage pointers (traversal and absent directory)
+    cn8_ptr = data / "cn8/active.txt"
+    old_cn8 = cn8_ptr.read_text(encoding="ascii")
+    for bad in ("../history", "v20990101_000000_cn", ""):
+        cn8_ptr.write_text(bad, encoding="ascii")
+        with pytest.raises(ValueError):
+            verify_overview(root, data)
+        assert read_overview(root, data) is None
+    cn8_ptr.write_text(old_cn8, encoding="ascii")
+    assert verify_overview(root, data)
+
+    # Swap identical basename contents between history and cn8 (must change signature)
+    h_panel = data / "history/v20261231_010203/panel_2024-01.parquet"
+    c_panel = data / "cn8/v20261231_070809_cn/panel_2024-01.parquet"
+    sig_before = _signature(root, data, strict=True)
+    h_bytes, c_bytes = h_panel.read_bytes(), c_panel.read_bytes()
+    h_panel.write_bytes(c_bytes)
+    c_panel.write_bytes(h_bytes)
+    assert _signature(root, data, strict=True) != sig_before
+    h_panel.write_bytes(h_bytes)
+    c_panel.write_bytes(c_bytes)
+    write_cache()
+    assert verify_overview(root, data)
+
+    # Strict mode rejects missing pointed snapshot manifest and empty snapshot pointer.
+    snap_manifest = data / "snapshots/snap_1/manifest.json"
+    snap_manifest_bytes = snap_manifest.read_bytes()
+    snap_manifest.unlink()
+    with pytest.raises(ValueError, match="Missing active snapshot manifest"):
+        verify_overview(root, data)
+    assert read_overview(root, data) is None
+    snap_manifest.write_bytes(snap_manifest_bytes)
+    snap_ptr = data / "snapshots/last_good.pointer"
+    snap_ptr_text = snap_ptr.read_text(encoding="utf8")
+    snap_ptr.write_text("  \n", encoding="utf8")
+    with pytest.raises(ValueError, match="Invalid snapshot pointer"):
+        verify_overview(root, data)
+    assert read_overview(root, data) is None
+    snap_ptr.write_text(snap_ptr_text, encoding="utf8")
+    assert verify_overview(root, data)
+
+    # Strict mode rejects empty active shard directories for every active source.
+    for name, vintage in (("history", "v20261231_010203"),
+                          ("national", "v20261231_040506"),
+                          ("cn8", "v20261231_070809_cn")):
+        shard = data / name / vintage / "panel_2024-01.parquet"
+        shard_bytes = shard.read_bytes()
+        shard.unlink()
+        with pytest.raises(ValueError, match=f"Empty active {name} vintage directory"):
+            verify_overview(root, data)
+        assert read_overview(root, data) is None
+        shard.write_bytes(shard_bytes)
+        assert verify_overview(root, data)
+
+    # Optional sources (national and cn8) may be absent without failing strict mode.
+    (data / "national/active.txt").unlink()
+    (data / "cn8/active.txt").unlink()
+    write_cache()
+    assert verify_overview(root, data)
+    assert read_overview(root, data) == valid_payload
+
+
+def test_staged_bundle_checks_overview_validity_after_post_staging_cn8_update(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    import pytest
+    import shutil
+    from scripts.prepare_cloud_run_bundle import refresh_bundle_overview, verify_prepared_history, verify_staged_bundle
+
+    source = tmp_path / "source"
+    _make_minimal_source(source)
+    _copy_bundle_runtime(source)
+    history = source / "data/history"
+    h_ver = history / "v20261231_123456"
+    h_ver.mkdir()
+    (history / "active.txt").write_text(h_ver.name, encoding="ascii")
+    base = dict(month="2024-01", reporter="EL", partner="FR", hs6="854232",
+                flow="export", revision="HS2022", usd=0., euros=0., kg=1.)
+    pq.write_table(pa.Table.from_pylist([base, dict(base, reporter="FR", partner="GR", flow="import", usd=8.)]),
+                   h_ver / "panel_2024-01.parquet")
+
+    cn8 = source / "data/cn8"
+    cn_old = cn8 / "v20261231_010203_cn"
+    cn_old.mkdir(parents=True)
+    (cn8 / "active.txt").write_text(cn_old.name, encoding="ascii")
+    (cn_old / "manifest.json").write_text("{}", encoding="utf8")
+    pq.write_table(pa.table({"month": ["2024-01"], "reporter": ["FR"], "partner": ["GR"],
+                             "flow": ["import"], "cn8": ["85423231"], "usd": [8.], "euros": [8.]}),
+                   cn_old / "panel_2024-01.parquet")
+
+    bundle = prepare_bundle(source, tmp_path / "bundle", precompute=True)
+    # Before overview is built: optional check passes, required check fails.
+    assert verify_staged_bundle(bundle, require_overview=False) is None
+    with pytest.raises(ValueError, match="Missing overview cache metadata"):
+        verify_staged_bundle(bundle, require_overview=True)
+
+    # Generate overview using the isolated staged bundle itself (not repo).
+    meta = refresh_bundle_overview(bundle)
+    assert verify_staged_bundle(bundle, require_overview=True) == meta
+
+    # Simulate stage_xx updating cn8 active pointer after prepare_cloud_run_bundle.py ran.
+    cn_new = bundle / "data/cn8/v20270102_000000_cn"
+    cn_new.mkdir()
+    (cn_new / "manifest.json").write_text('{"extension":"xx"}', encoding="utf8")
+    pq.write_table(pa.table({"month": ["2024-01"], "reporter": ["FR"], "partner": ["GR"],
+                             "flow": ["import"], "cn8": ["854232XX"], "usd": [0.], "euros": [0.]}),
+                   cn_new / "panel_2024-01.parquet")
+    (bundle / "data/cn8/active.txt").write_text(cn_new.name, encoding="ascii")
+    shutil.rmtree(bundle / "data/cn8" / cn_old.name)
+
+    with pytest.raises(ValueError, match="inputs mismatch"):
+        verify_staged_bundle(bundle, require_overview=True)
+
+    # Refresh overview after the final staging mutation: now valid again, including after relocation.
+    refreshed = refresh_bundle_overview(bundle)
+    assert refreshed["inputs"] != meta["inputs"]
+    relocated = tmp_path / "relocated_bundle"
+    bundle.rename(relocated)
+    assert verify_staged_bundle(relocated, require_overview=True) == refreshed
+
+    # Tampering with resolved.parquet fails verify_staged_bundle even when overview.json is present.
+    resolved = relocated / "data/history/prepared/resolved.parquet"
+    original_bytes = resolved.read_bytes()
+    resolved.write_bytes(b"corrupt")
+    with pytest.raises(ValueError, match="parquet digest mismatch"):
+        verify_staged_bundle(relocated, require_overview=True)
+    with pytest.raises(ValueError, match="parquet digest mismatch"):
+        verify_staged_bundle(relocated, require_overview=False)
+    resolved.write_bytes(original_bytes)
+
+    # Empty active national vintage fails verify_prepared_history and verify_staged_bundle.
+    nat = relocated / "data/national/v20270102_010203"
+    nat.mkdir(parents=True)
+    (relocated / "data/national/active.txt").write_text(nat.name, encoding="ascii")
+    with pytest.raises(ValueError, match="Empty active national vintage directory"):
+        verify_prepared_history(relocated, relocated / "data")
+    with pytest.raises(ValueError, match="Empty active national vintage directory"):
+        verify_staged_bundle(relocated, require_overview=True)

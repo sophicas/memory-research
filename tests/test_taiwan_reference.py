@@ -15,6 +15,16 @@ TOTAL = ("年度,月份,出口總值(新臺幣千元),出口(新臺幣千元),�
          "進口總值(新臺幣千元),進口(新臺幣千元),復進口(新臺幣千元),出入超(新臺幣千元),備註\n")
 
 
+def test_catalogue_open_end_and_whitespace_trailer():
+    raw = (CAT + "85423200216,0980101,9999999,測試,Die\r\n \r\n").encode("utf-8-sig")
+    record, = audit_reference(raw, 5971)["records"]
+    assert record["start"] == "2009-01-01" and record["end"] is None
+    for invalid in (raw.replace(b"0980101", b"9999999"), raw.replace(b"9999999", b"9999998"),
+                    raw + b"854232\n", raw + b",,,,\n", raw + b"85423200216,1130101,,A,B\n"):
+        with pytest.raises(ValueError):
+            audit_reference(invalid, 5971)
+
+
 def test_reference_date_distinguishes_ram_forms_and_check_digits():
     raw = (CAT + "85423200216,1121030,,測試,Die\n85423200225,1121031,,測試,Wafer\n"
            "85423200230,1121030,,測試,Wrong check digit\n85423200332,1120101,1121030,測試,IC\n"

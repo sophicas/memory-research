@@ -7,7 +7,10 @@ import tempfile
 
 import duckdb
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+REPO_ROOT = Path(__file__).resolve().parents[1]
+for _entry in (str(REPO_ROOT), str(REPO_ROOT / "src")):
+    if _entry not in sys.path:
+        sys.path.insert(0, _entry)
 from memory_intel.orchestration.revisions import check_release
 from memory_intel.api.route_metrics import corridor_detail
 
@@ -45,10 +48,25 @@ def conflict_digest(db):
     return len(lines), hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()
 
 
-def verify(previous, staged):
+def verify_staged_caches(staged: Path, bundle_root: Path | None = None) -> dict[str, str] | None:
+    """Check prepared history and overview cache validity when verifying a staged bundle."""
+    root = bundle_root if bundle_root is not None else staged.parent
+    if bundle_root is None and not (root / "src/memory_intel").is_dir():
+        return None
+    from memory_intel.api.prepared_overview import verify_overview
+    from scripts.prepare_cloud_run_bundle import verify_prepared_history
+
+    verify_prepared_history(root, staged)
+    return verify_overview(root, staged)
+
+
+def verify(previous, staged, bundle_root=None):
     with tempfile.TemporaryDirectory() as tmp:
         report = check_release(previous, staged, Path(tmp) / "changes")
         validate_revisions(report)
+    overview = verify_staged_caches(staged, bundle_root=bundle_root)
+    if overview is not None:
+        report["overview_cache"] = overview
     with duckdb.connect(config={"threads": 2, "memory_limit": "512MB"}) as db:
         path = staged / "history/prepared/resolved.parquet"
         db.read_parquet(str(path)).create_view("keyed")
