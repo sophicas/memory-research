@@ -11,7 +11,7 @@ from test_japan_expanded_review import candidate  # noqa: F401
 
 
 @pytest.fixture
-def weekly(candidate, tmp_path):  # noqa: F811
+def weekly(candidate, tmp_path, monkeypatch):  # noqa: F811
     run, audit, panel, detail, _ = candidate
     review = run()
     folder = tmp_path / "national" / review["candidate"]
@@ -19,9 +19,12 @@ def weekly(candidate, tmp_path):  # noqa: F811
     report = json.loads(path.read_bytes())
     stats = dict(stage._stats(panel, detail, audit["excluded"]), partner_version=2,
                  publication=stage.release_status("2018-01"))
-    manifest = {"JP_201801": stats, "US_201801": {"untouched": True}}
+    monkeypatch.setattr(stage, "EARLY_MONTHS", ("2007-01",))
+    manifest = {"JP_201801": stats, "US_201801": {"untouched": True},
+                "JP_200701": {"memory_only": True}}
     for kind in ("detail", "panel"):
         pq.write_table(pa.table({"test": [123]}), folder / f"{kind}_US_2018-01.parquet")
+        pq.write_table(pa.table({"history": [456]}), folder / f"{kind}_JP_2007-01.parquet")
     rates = [dict(month="2018-01", currency="JPY", usd_per_unit=0.007),
              dict(month="2018-02", currency="JPY", usd_per_unit=0.008)]
 
@@ -51,7 +54,7 @@ def test_isolated_expansion(weekly):
     assert stage._hashes(source) == before
     assert stage.review_expanded(root) == review
     for name in before:
-        if "_US_" in name or name == stage.FX:
+        if "_US_" in name or "2007-01" in name or name == stage.FX:
             assert stage.digest(folder / name) == before[name]
     for kind in ("panel", "detail"):
         name = f"{kind}_JP_2018-01.parquet"
@@ -63,6 +66,7 @@ def test_isolated_expansion(weekly):
     assert all(r["usd"] == r["amount"] * 0.007 and resolve_partner(r) is None for r in lines)
     manifest = json.loads((folder / "manifest.json").read_bytes())
     assert manifest["US_201801"] == {"untouched": True}
+    assert manifest["JP_200701"] == {"memory_only": True}
     stats = manifest["JP_201801"]
     assert (stats["imports"], stats["panel"], stats["detail"], stats["excluded"]) == (2, 4, 278, 358)
     assert {r["bilateral"] for r in stats["world_checks"]} == {1000250, 1000000}
@@ -70,11 +74,13 @@ def test_isolated_expansion(weekly):
         stage.stage(root, target)
 
 
-@pytest.mark.parametrize("fault", ["rate", "missing", "count", "stale", "us", "nested", "label", "roundtrip"])
+@pytest.mark.parametrize("fault", ["rate", "missing", "count", "stale", "us", "nested", "label", "roundtrip", "early"])
 def test_rejects_changed_inputs(weekly, fault, monkeypatch):
     root, target, source, stats, rates, finish = weekly
     if fault == "rate":
         rates[0]["usd_per_unit"] = 0.008
+    elif fault == "early":
+        (source / "detail_JP_2007-01.parquet").unlink()
     elif fault == "missing":
         rates.pop(0)
     elif fault == "count":

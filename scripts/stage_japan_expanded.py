@@ -10,6 +10,7 @@ import pyarrow.parquet as pq
 from scripts import japan_partner_extension as extension
 from scripts.japan_expanded_review import review_expanded
 from scripts.review_japan import change_digest
+from scripts.stage_japan import MONTHS as EARLY_MONTHS
 from scripts.stage_japan_partners import digest, extend, index, read_rates, unique_fields
 
 from memory_intel.orchestration.jp_trade import release_status
@@ -130,9 +131,15 @@ def stage(root, target):
         if reporter not in ("US", "JP") or len(date) != 6 or not date.isdigit():
             raise ValueError("Invalid weekly manifest key")
         expected.update(f"{kind}_{reporter}_{date[:4]}-{date[4:]}.parquet" for kind in ("panel", "detail"))
-    if (expected != report["files"].keys() or {k for k in manifest if k.startswith("JP_")}
-            != {"JP_" + m.replace("-", "") for m in months}):
+    # The weekly vintage includes the pinned 2007–2016 memory-only history.
+    # Only the later, seven-product months are eligible for expansion.
+    early = set(EARLY_MONTHS)
+    if (early.intersection(months) or expected != report["files"].keys()
+            or {k for k in manifest if k.startswith("JP_")}
+            != {"JP_" + m.replace("-", "") for m in early.union(months)}):
         raise ValueError("Unexpected weekly inventory")
+    writable = {f"{kind}_JP_{r['month']}.parquet" for r in review["groups"] for kind in ("panel", "detail")}
+    writable.add("manifest.json")
 
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         output = Path(temp) / "private"
@@ -158,7 +165,7 @@ def stage(root, target):
         hashes = _hashes(folder)
         if (_load(path) != manifest or hashes.keys() != expected
                 or any(hashes[k] != v for k, v in report["files"].items()
-                       if k != "manifest.json" and "_JP_" not in k)
+                       if k not in writable)
                 or _hashes(source) != report["files"] or digest(verification) != review["verification_sha256"]):
             raise ValueError("Unexpected weekly or staged file changes")
         evidence = dict(review, files=hashes, excluded=remaining, private_only=True,
